@@ -237,6 +237,48 @@ pub fn declarations() -> &'static [Command] {
     &DECLARATIONS
 }
 
+/// `command_names!({} [a b])`: `&["a", "b"]`, from a domain's `@names`.
+macro_rules! command_names {
+    ({} [$($n:ident)*]) => { &[$(stringify!($n)),*] };
+}
+pub(crate) use command_names;
+
+/// Domains of the application development tools the desktop no longer offers. `openidea-server`
+/// still serves them; T6 of the reduction plan removes them.
+const RETIRED_DOMAINS: &[&[&str]] = &[
+    ide_host::__domain_assembly!(@names [crate::commands::command_names] {}),
+    ide_host::__domain_coverage!(@names [crate::commands::command_names] {}),
+    ide_host::__domain_debug!(@names [crate::commands::command_names] {}),
+    ide_host::__domain_dependencies!(@names [crate::commands::command_names] {}),
+    ide_host::__domain_flutter!(@names [crate::commands::command_names] {}),
+    ide_host::__domain_heap!(@names [crate::commands::command_names] {}),
+    ide_host::__domain_http!(@names [crate::commands::command_names] {}),
+    ide_host::__domain_ios!(@names [crate::commands::command_names] {}),
+    ide_host::__domain_run!(@names [crate::commands::command_names] {}),
+    ide_host::__domain_run_commands!(@names [crate::commands::command_names] {}),
+    ide_host::__domain_stream_trace!(@names [crate::commands::command_names] {}),
+    ide_host::__domain_thread_dump!(@names [crate::commands::command_names] {}),
+    ide_host::__domain_unity!(@names [crate::commands::command_names] {}),
+    ide_host::__domain_xcode_clean!(@names [crate::commands::command_names] {}),
+    ide_host::__domain_xcode_files!(@names [crate::commands::command_names] {}),
+    android::__desktop_domain!(@names [crate::commands::command_names] {}),
+    debug::__desktop_domain!(@names [crate::commands::command_names] {}),
+    http::__desktop_domain!(@names [crate::commands::command_names] {}),
+    mobile::__desktop_domain!(@names [crate::commands::command_names] {}),
+    nav::__desktop_domain!(@names [crate::commands::command_names] {}),
+    profiler::__desktop_domain!(@names [crate::commands::command_names] {}),
+];
+
+/// Commands of a retired domain that a retained view still calls: detected run configurations
+/// (project tree, bytecode viewer), the terminal's system environment, GraphQL requests and the
+/// proxy check of Settings › HTTP Proxy, which data sources use.
+const RETAINED: &[&str] = &["run_configs", "run_system_env", "http_execute", "proxy_check_connection"];
+
+/// Whether the desktop refuses `command` because its tool was retired.
+pub fn retired(command: &str) -> bool {
+    !RETAINED.contains(&command) && RETIRED_DOMAINS.iter().any(|domain| domain.contains(&command))
+}
+
 /// The trust class `command` declares; `None` for a name no command has.
 pub fn trust_of(command: &str) -> Option<TrustClass> {
     let declarations = declarations();
@@ -257,6 +299,29 @@ mod tests {
         let mut served = ide_host::rpc::Dispatcher::standard().commands();
         served.sort_unstable();
         assert_eq!(super::routed(), served);
+    }
+
+    /// The database client refuses the retired tools and keeps what its views call.
+    #[test]
+    fn retires_application_development_commands_only() {
+        for name in ["debug_start", "run_start", "coverage_collect", "profiler_collect", "mobile_pair", "http_history"]
+        {
+            assert!(super::trust_of(name).is_some() && super::retired(name), "{name}");
+        }
+        for name in [
+            "run_configs",
+            "run_system_env",
+            "http_execute",
+            "proxy_check_connection",
+            "db_sources",
+            "db_execute",
+            "db_test_external_tunnel",
+            "ssh_askpass_answer",
+            "settings_get",
+            "open_project",
+        ] {
+            assert!(super::trust_of(name).is_some() && !super::retired(name), "{name}");
+        }
     }
 
     /// Reading the clipboard executes nothing, and a refused native read only falls back to the

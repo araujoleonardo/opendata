@@ -905,6 +905,20 @@ export function hiddenMenuEntries(settings: WorkflowSettings = workflowSettings(
   return otherVcs ? ["vcs.cloneProject"] : ["git", "vcs.cloneProject"];
 }
 
+export function desktopHiddenMenuEntries(otherVcs: boolean): string[] {
+  return [
+    "build",
+    "run",
+    "deployment",
+    "file.projectStructure",
+    "file.newProject",
+    "code.saveAsLiveTemplate",
+    "http.newRequest",
+    "http.showToolWindow",
+    ...hiddenMenuEntries(undefined, otherVcs),
+  ];
+}
+
 /** Calls `listener` whenever a section changes (deep-compared by JSON), not initially. */
 export function onWorkflowSettingsChange<T>(
   select: (s: WorkflowSettings) => T,

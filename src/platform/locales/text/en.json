@@ -5,7 +5,6 @@
   "Open Folder": "Open Folder",
   "Recent SQL Files": "Recent SQL Files",
   "No recent SQL files": "No recent SQL files",
-  "Workbench": "Workbench",
   "Data Source from File…": "Data Source from File…",
   "1 memory read": "1 memory read",
   "API key limit": "API key limit",
@@ -1696,7 +1695,6 @@
   "Create Test for {file}": "Create Test for {file}",
   "Create a new scheduled or manual agent automation.": "Create a new scheduled or manual agent automation.",
   "Create a persistent scheduled automation from this session": "Create a persistent scheduled automation from this session",
-  "Create a project, open a folder from disk or clone a repository from version control.": "Create a project, open a folder from disk or clone a repository from version control.",
   "Create and Open": "Create and Open",
   "Create and Push": "Create and Push",
   "Create and change files in the open project": "Create and change files in the open project",
@@ -4609,7 +4607,6 @@
   "Python unittest": "Python unittest",
   "Python version:": "Python version:",
   "Python: only your code (justMyCode). JavaScript: skips node_modules and Node.js internals. .NET: Just My Code; turned off, symbols for NuGet packages and the framework are downloaded from the Microsoft and NuGet symbol servers.": "Python: only your code (justMyCode). JavaScript: skips node_modules and Node.js internals. .NET: Just My Code; turned off, symbols for NuGet packages and the framework are downloaded from the Microsoft and NuGet symbol servers.",
-  "Query Output": "Query Output",
   "Query Workspace": "Query Workspace",
   "Query language server symbol definitions, types, references and outlines in trusted projects": "Query language server symbol definitions, types, references and outlines in trusted projects",
   "Question": "Question",
@@ -5738,7 +5735,6 @@
   "Show plots in tool window": "Show plots in tool window",
   "Show post #{seq} on board": "Show post #{seq} on board",
   "Show project window tabs": "Show project window tabs",
-  "Show query results in": "Show query results in",
   "Show query results in the editor, under the statements that produced them": "Show query results in the editor, under the statements that produced them",
   "Show status bar": "Show status bar",
   "Show sticky folders while scrolling": "Show sticky folders while scrolling",
@@ -7669,5 +7665,6 @@
   "No runs yet": "No runs yet",
   "1 run": "1 run",
   "{runCountDisplay} runs": "{runCountDisplay} runs",
-  "Resize inspector": "Resize inspector"
+  "Resize inspector": "Resize inspector",
+  "Remote Development is not available in this app. The project stays in Recent Projects.": "Remote Development is not available in this app. The project stays in Recent Projects."
 }

@@ -212,25 +212,29 @@ const desktop = (run: () => Promise<void>) => () => {
   notifications().notify({ level: "warning", title: "This needs the desktop app" });
 };
 
-export function projectActions(): Action[] {
+const developmentProjectActions: Action[] = [
+  {
+    id: "project.newModule",
+    title: "New Module…",
+    category: "Project",
+    icon: "module",
+    when: "projectOpen",
+    keywords: ["create module", "submodule"],
+    run: ({ arg }) => showNewModule(arg),
+  },
+  {
+    id: "file.newProject",
+    title: "New Project…",
+    category: "File",
+    icon: "folder-open",
+    keywords: ["create project", "empty project", "git init"],
+    run: desktop(async () => showNewProject()),
+  },
+];
+
+export function projectActions(development = false): Action[] {
   return [
-    {
-      id: "project.newModule",
-      title: "New Module…",
-      category: "Project",
-      icon: "module",
-      when: "projectOpen",
-      keywords: ["create module", "submodule"],
-      run: ({ arg }) => showNewModule(arg),
-    },
-    {
-      id: "file.newProject",
-      title: "New Project…",
-      category: "File",
-      icon: "folder-open",
-      keywords: ["create project", "empty project", "git init"],
-      run: desktop(async () => showNewProject()),
-    },
+    ...(development ? developmentProjectActions : []),
     {
       id: "file.renameProject",
       title: "Rename Project…",

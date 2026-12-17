@@ -4,8 +4,8 @@ test("result grid keeps row numbers at the left edge while scrolling sideways", 
   await page.evaluate(async () => {
     const storePath = "/src/features/database/store.ts";
     const contributionsPath = "/src/workbench/contributions.ts";
-    const { useDatabase, RESULTS_VIEW } = await import(storePath);
-    const { showServiceView } = await import(contributionsPath);
+    const { useDatabase } = await import(storePath);
+    const { toolWindowService } = await import(contributionsPath);
     const text = "SELECT * FROM wide";
     const columns = Array.from({ length: 30 }, (_, i) => ({ name: `column_${i}`, typeName: "TEXT" }));
     useDatabase.setState({
@@ -37,7 +37,7 @@ test("result grid keeps row numbers at the left edge while scrolling sideways", 
       ],
       activeResult: 1,
     });
-    showServiceView(RESULTS_VIEW);
+    toolWindowService().show("databaseOutput", false);
   });
   const grid = page.getByRole("grid", { name: "Result 1", exact: true });
   await expect(grid.getByRole("gridcell").first()).toBeVisible();

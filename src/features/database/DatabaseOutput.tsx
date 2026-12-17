@@ -6,7 +6,7 @@ import { basename } from "@/platform/project";
 import { IconButton, Select } from "@/ui";
 import { editorService } from "@/workbench/contributions";
 import { sourceIcon } from "./model";
-import { onOutputReveal } from "./outputDestination";
+import { clearSharedOutputReveal, onOutputReveal, SHARED_OUTPUT, sharedOutputRevealPending } from "./outputDestination";
 import { ResultsContent } from "./ResultsView";
 import { SQL_LANGUAGE } from "./sqlLanguage";
 import { consoleSource, sourceById, targetLabel, useDatabase } from "./store";
@@ -20,14 +20,19 @@ function sqlPath(active: TextEditorHandle | null) {
 export function DatabaseOutput() {
   const [{ editor, manual }, setClient] = useState(() => ({
     editor: sqlPath(useEditorRegistry.getState().active),
-    manual: null as string | null,
+    manual: (sharedOutputRevealPending() ? SHARED_OUTPUT : null) as string | null,
   }));
   useEffect(() => {
+    clearSharedOutputReveal();
     const followEditor = useEditorRegistry.subscribe(({ active }) => {
       const path = sqlPath(active);
       if (path) setClient((prev) => (prev.editor === path ? prev : { editor: path, manual: null }));
     });
     const followReveal = onOutputReveal((path) => {
+      if (path === SHARED_OUTPUT) {
+        setClient((prev) => ({ ...prev, manual: SHARED_OUTPUT }));
+        return;
+      }
       // Parsing may have finished after the user switched editors.
       if (sqlPath(useEditorRegistry.getState().active) === path) setClient({ editor: path, manual: null });
     });
@@ -41,16 +46,17 @@ export function DatabaseOutput() {
     useShallow((s) => [
       ...new Set([
         ...s.results.map((tab) => tab.path),
-        ...s.output.flatMap((line) => (line.path ? [line.path] : [])),
+        ...s.output.map((line) => line.path ?? SHARED_OUTPUT),
         ...Object.keys(s.executions),
       ]),
     ]),
   );
   const path = manual ?? editor ?? clients.at(-1) ?? null;
-  const paths = [...new Set(path ? [path, ...clients] : clients)];
+  const paths = [...new Set(path !== null ? [path, ...clients] : clients)];
   const labels = useDatabase(
     useShallow(() =>
       paths.map((value) => {
+        if (value === SHARED_OUTPUT) return tx("Output");
         const target = consoleSource(value);
         const name = basename(value);
         const source = target && sourceById(target);
@@ -73,7 +79,7 @@ export function DatabaseOutput() {
   });
   return (
     <ResultsContent
-      path={path ?? ""}
+      path={path === SHARED_OUTPUT ? undefined : (path ?? "")}
       clientSelector={
         <>
           <Select

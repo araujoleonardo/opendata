@@ -15,7 +15,17 @@ use ide_db::{
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+/// The Java the JDBC bridge runs on: the newest installed JDK 17 or later, as for the IDE's tools.
+pub(crate) fn jdbc_runtime(cache: &Path) -> IdeResult<ide_db::JdbcRuntime> {
+    let jdks = ide_sdk::java::installed_jdks();
+    let java = ide_sdk::java::java_runtime(&jdks, 17)
+        .ok_or_else(|| IdeError::invalid("Install a Java 17 or newer runtime to use custom JDBC drivers"))?;
+    let bridge_jar = ide_sdk::java::jdbc_bridge_jar(cache)
+        .ok_or_else(|| IdeError::invalid("Cannot install the JDBC bridge in the application data directory"))?;
+    Ok(ide_db::JdbcRuntime { java: ide_sdk::java::java_executable(&java.home), bridge_jar })
+}
 
 #[command(trust = trusted)]
 pub async fn db_workspace_join(

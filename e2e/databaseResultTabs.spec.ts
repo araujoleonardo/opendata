@@ -35,10 +35,10 @@ test("managed console tabs identify their data source and ordinary SQL tabs keep
   );
 });
 
-const edgeTitle = "Result 3 — a long query result at the edge of the Services pane";
+const edgeTitle = "Result 3 — a long query result at the edge of the Database Output pane";
 const bindings = { "alpha-console.sql": "alpha", "beta-console.sql": "beta" };
 
-/** Seed query outcomes, but use the production Services host, tabs, menus and dialogs. */
+/** Seed query outcomes, but use the production Database Output host, tabs, menus and dialogs. */
 async function seedResults(page: Page, edge = false) {
   await page.evaluate(
     async ({ edge, edgeTitle, bindings }) => {
@@ -47,8 +47,8 @@ async function seedResults(page: Page, edge = false) {
       const projectPath = "/src/platform/project.ts";
       const { useProject } = await import(projectPath);
       useProject.setState({ settings: { database: { outputDestination: "services" } } });
-      const { useDatabase, RESULTS_VIEW } = await import(storePath);
-      const { showServiceView } = await import(contributionsPath);
+      const { useDatabase } = await import(storePath);
+      const { toolWindowService } = await import(contributionsPath);
       useDatabase.setState({
         loaded: true,
         sources: [
@@ -83,7 +83,7 @@ async function seedResults(page: Page, edge = false) {
         activeResult: 2,
         output: [{ id: 1, time: 0, kind: "info", text: "Seeded query output" }],
       });
-      showServiceView(RESULTS_VIEW);
+      toolWindowService().show("databaseOutput", false);
     },
     { edge, edgeTitle, bindings },
   );
@@ -143,9 +143,6 @@ test("result context menu fits the viewport, responds to hover and keyboard, and
       return !!box && box.x >= 0 && box.y >= 0 && box.x + box.width <= 800 && box.y + box.height <= 600;
     })
     .toBe(true);
-  const popupBounds = await popup.boundingBox();
-  if (!popupBounds) throw new Error("Result menu is not visible");
-  expect(popupBounds.x).toBeLessThan(point.x);
   // A bounded menu can still be clipped by a tool-window ancestor. Hit-test every row.
   for (const item of await popup.getByRole("menuitem").all()) {
     await expect(item).toBeVisible();
@@ -282,25 +279,24 @@ test("accents the selected tabs only in the part holding focus, as IDEA does", a
   expect(inactive).not.toBe(accent);
   const surfaces = [
     page.getByRole("tablist", { name: "Editor tabs" }).getByRole("tab", { name: "README.md" }),
-    page.getByRole("tab", { name: "Database", exact: true }),
     tab(page, "Result 2"),
   ].map((tab) => tab.locator(".."));
   const colors = () =>
     Promise.all(surfaces.map((surface) => surface.evaluate((element) => getComputedStyle(element).backgroundColor)));
 
   await page.getByRole("gridcell", { name: "beta rows", exact: true }).click();
-  await expect.poll(colors).toEqual([inactive, accent, accent]);
+  await expect.poll(colors).toEqual([inactive, accent]);
   // A menu opened from a result tab keeps the results active.
   await tab(page, "Result 2").click({ button: "right" });
   await expect(menu(page)).toBeVisible();
-  await expect.poll(colors).toEqual([inactive, accent, accent]);
+  await expect.poll(colors).toEqual([inactive, accent]);
   await page.keyboard.press("Escape");
   await expect(menu(page)).toHaveCount(0);
 
   await page.locator(".cm-content").first().click();
-  await expect.poll(colors).toEqual([accent, inactive, inactive]);
+  await expect.poll(colors).toEqual([accent, inactive]);
   await page.getByRole("tree", { name: "Project", exact: true }).click({ position: { x: 10, y: 10 } });
-  await expect.poll(colors).toEqual([inactive, inactive, inactive]);
+  await expect.poll(colors).toEqual([inactive, inactive]);
 });
 
 test("renames the clicked inactive result without changing its rows and navigates through Output with wraparound", async ({
@@ -559,17 +555,15 @@ test("console runs replace their unpinned results; pinned results stay until Clo
   await pin.click();
   await expect(pin).toHaveAttribute("aria-pressed", "true");
   await runConsole(page, "alpha-console.sql", "SELECT 'three'; SELECT 'four'");
-  await runConsole(page, "beta-console.sql", "SELECT 'beta'");
-  await expect(strip).toHaveText(["Output", result(1), result(2), result(2, 2), result(3)]);
-  await selected(page, result(3), "beta");
+  await expect(strip).toHaveText(["Output", result(1), result(2), result(2, 2)]);
 
   await tab(page, result(2)).click({ button: "right" });
   await expect(menu(page).getByRole("menuitem", { name: "Close All but Pinned", exact: true })).toBeEnabled();
   await menu(page).getByRole("menuitem", { name: "Pin Tab", exact: true }).click();
   await expect(menu(page)).toHaveCount(0);
   await runConsole(page, "alpha-console.sql", "SELECT 'five'");
-  await expect(strip).toHaveText(["Output", result(1), result(2), result(4), result(3)]);
-  await selected(page, result(4), "five");
+  await expect(strip).toHaveText(["Output", result(1), result(2), result(3)]);
+  await selected(page, result(3), "five");
   await expect(pin).toHaveAttribute("aria-pressed", "false");
 
   await tab(page, result(2)).click();
@@ -612,8 +606,10 @@ test("Tab goes from a result tab to its first cell, and the result toolbar is on
   await expect(toolbar.getByRole("button", { name: "Table", exact: true })).toBeFocused();
   await page.keyboard.press("ArrowRight");
   await expect(toolbar.getByRole("button", { name: "Chart", exact: true })).toBeFocused();
+  // The SQL client controls sit between the result tabs and the toolbar.
   await page.keyboard.press("Shift+Tab");
-  await expect(tab(page, "Result 2")).toBeFocused();
+  await expect(page.getByRole("button", { name: "Open Client in Editor", exact: true })).toBeFocused();
+  await tab(page, "Result 2").focus();
   // The toolbar is entered at the control used last.
   await page.keyboard.press("Tab");
   await expect(grid).toBeFocused();

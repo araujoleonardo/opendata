@@ -194,6 +194,16 @@ async function openRecentNow(
     }
   }
   const remote = await resolveRemoteLocation(project.path);
+  if (remote && !getAction("remote.connect")) {
+    notifications().notify({
+      level: "warning",
+      title: tx`Cannot open ${project.name}`,
+      body: "Remote Development is not available in this app. The project stays in Recent Projects.",
+      key: `welcome.open:${project.path}`,
+      actions: [{ label: "Remove from Recent Projects", run: () => void removeRecent(project.path) }],
+    });
+    return false;
+  }
   if (remote) return openRemote(project, remote, override);
   const current = useProject.getState().project;
   if (current?.root === project.path) return true;

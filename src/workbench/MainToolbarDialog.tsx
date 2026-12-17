@@ -1,5 +1,4 @@
 /** Customize Main Toolbar dialog: the entries of each side, reorderable, plus added actions. */
-import { useProductMode } from "@/platform/product";
 import { useMemo, useState } from "react";
 import clsx from "clsx";
 import { create } from "zustand";
@@ -65,8 +64,7 @@ function remove(layout: ToolbarLayout, side: Side, index: number): ToolbarLayout
 function CustomizeDialog({ onClose }: { onClose: () => void }) {
   const items = useContributions((s) => s.titleItems);
   const saved = useMainToolbarSettings();
-  const databaseMode = useProductMode((s) => s.database);
-  const [layout, setLayout] = useState<ToolbarLayout>(() => editableToolbar(saved, items.values(), databaseMode));
+  const [layout, setLayout] = useState<ToolbarLayout>(() => editableToolbar(saved, items.values(), true));
   const [sel, setSel] = useState<{ side: Side; index: number }>({ side: "left", index: 0 });
   const [adding, setAdding] = useState(false);
   const selected = layout[sel.side][sel.index];
@@ -157,7 +155,7 @@ function CustomizeDialog({ onClose }: { onClose: () => void }) {
             title="Restore Defaults"
             size="small"
             onClick={() => {
-              setLayout(defaultToolbar(items.values(), databaseMode));
+              setLayout(defaultToolbar(items.values(), true));
               setSel({ side: "left", index: 0 });
             }}
           />

@@ -101,7 +101,7 @@ describe("Welcome › Projects", () => {
     expect(within(rows[0]!).getByText("~/repo/acme-api")).toBeTruthy();
     expect(within(rows[0]!).getByText("dev")).toBeTruthy();
     expect(within(rows[2]!).getByText("/tmp/py-demo")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Open" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Open Folder" })).toBeTruthy();
   });
 
   it("creates or opens a workspace from More Actions", async () => {
@@ -293,7 +293,7 @@ describe("Welcome › Projects", () => {
   it("shows the landing page without recent projects", async () => {
     recent = [];
     await renderWelcome();
-    expect(screen.getByText("Welcome to OpenData")).toBeTruthy();
+    expect(screen.getByText("Database Workbench")).toBeTruthy();
     expect(screen.queryByLabelText("Search projects")).toBeNull();
   });
 

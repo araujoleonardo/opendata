@@ -334,7 +334,7 @@ impl SnowflakePool {
             .redirect(reqwest::redirect::Policy::none())
             .user_agent(concat!("OpenIDEA/", env!("CARGO_PKG_VERSION")));
         let proxy = ide_core::proxy_settings::proxy();
-        let http = ide_http::client::with_proxy(builder, &proxy)
+        let http = ide_net::client::with_proxy(builder, &proxy)
             .build()
             .map_err(|e| IdeError::new(ErrorKind::Io, format!("Snowflake: cannot start the HTTP client: {e}")))?;
         let api = Api::new(http, endpoint.base);

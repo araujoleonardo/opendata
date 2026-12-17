@@ -205,6 +205,9 @@ pub fn run() {
             let label = AppState::owner_window(webview.label());
             let command = request.message.command();
             let authorized = match commands::trust_of(command) {
+                Some(_) if commands::retired(command) => {
+                    Err(ide_core::IdeError::not_found(format!("{command} is not available in OpenData")))
+                }
                 Some(trust) => match state.remote_dev.get(label) {
                     Some(connection) => connection.authorize(&state.host.trust, trust),
                     None => state.host.authorize(webview.label(), trust),
@@ -260,7 +263,6 @@ pub fn run() {
         let menu_state = menu::MenuState::default();
         menu::install(app.handle(), &menu_state, &state.recent.list());
         app.manage(state);
-        mobile::start_if_paired(app.handle());
         {
             let state = app.state::<AppState>();
             state.host.mcp.apply(&state.host);

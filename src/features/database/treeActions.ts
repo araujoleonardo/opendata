@@ -9,7 +9,8 @@ import { call, commands, type DataSource, type DbDriver, type DbTableInfo } from
 import { hasMachineRoute } from "@/platform/tauriCore";
 import { readDesktopText } from "@/platform/desktopFiles";
 import { registerActions, type Action } from "@/platform/actions";
-import { editorService, notifications, showServiceView, toolWindowService } from "@/workbench/contributions";
+import { revealDatabaseResults, SHARED_OUTPUT } from "./outputDestination";
+import { editorService, notifications, toolWindowService } from "@/workbench/contributions";
 import { splitTarget } from "./model";
 import { nodeTarget, objectOf, schemaObjectOf, tableFolder, tableOf, type DbNode } from "./nodes";
 import { canDrop, canModifyTable, canRename, quoteIdent, reference, scriptSql, type ScriptKind } from "./objects";
@@ -20,7 +21,6 @@ import {
   connectedTargets,
   createsDatabases,
   databaseDropTarget,
-  RESULTS_VIEW,
   detailsKey,
   disconnect,
   duplicateSource,
@@ -390,7 +390,7 @@ async function runScriptFile(ids: string[]) {
   });
   if (text === undefined) return;
   useDatabase.setState({ activeResult: OUTPUT_TAB });
-  showServiceView(RESULTS_VIEW, false);
+  revealDatabaseResults(SHARED_OUTPUT);
   const outcomes: ScriptOutcome[] = [];
   for (const id of ids) {
     // oxlint-disable-next-line no-await-in-loop -- one database at a time: its script runs before the next one connects

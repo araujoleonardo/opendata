@@ -293,6 +293,14 @@ describe("keymap", () => {
       expect(chord).toHaveBeenCalledOnce();
     });
 
+    it("leaves the first keystroke alone when no action for the chord is registered", () => {
+      useKeymap.setState({ overrides: { "t.inactive": ["Meta+K Meta+C"] } });
+      uninstall = installKeyboardDispatcher(window);
+      const event = new KeyboardEvent("keydown", { key: "k", code: "KeyK", metaKey: true, cancelable: true });
+      window.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+    });
+
     it("finishes a chord whose second stroke still holds the first stroke's modifiers", async () => {
       const push = vi.fn();
       const comment = vi.fn();

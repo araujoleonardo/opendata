@@ -145,7 +145,7 @@ fn cached_client(
 
 /// `url`, with `http://` in front unless it starts with a scheme: a `://` later
 /// on (`localhost:8080/login?next=http://…`) does not count.
-pub(crate) fn with_scheme(url: &str) -> String {
+pub fn with_scheme(url: &str) -> String {
     let has_scheme = url.split_once("://").is_some_and(|(scheme, _)| {
         scheme.starts_with(|c: char| c.is_ascii_alphabetic())
             && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))

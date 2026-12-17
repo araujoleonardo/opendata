@@ -19,7 +19,6 @@ import { executeAction } from "@/platform/actions";
 import { setContext } from "@/platform/context";
 import { commands } from "@/platform/ipc";
 import { useProject } from "@/platform/project";
-import { provideToolWindowService } from "@/workbench/contributions";
 import type { MenuItem } from "@/ui";
 import { nodeMenu } from "./treeMenu";
 import { useDatabase } from "./store";
@@ -36,8 +35,7 @@ const goodOutcome = { statement: { from: 0, to: 7, text: "SELECT 1" }, result: n
 let dispose: () => void;
 
 beforeEach(() => {
-  // `showServiceView` reaches the real service, not the mocked accessor above.
-  provideToolWindowService({ show: ui.show } as never);
+  ui.show.mockClear();
   setContext("projectOpen", true);
   useProject.setState({ project: { name: "p", root: "/p", trusted: true } as never });
   useDatabase.setState({
@@ -91,6 +89,7 @@ describe("Run SQL Script on a selection", () => {
       { level: "info", title: "Script finished: 2 statements on 2 databases." },
     ]);
     expect(summary()).toBe("2 statements ran on 2 databases.");
+    expect(ui.show).toHaveBeenCalledWith("databaseOutput", false);
   });
 
   it("runs the script on every selected database node", async () => {

@@ -1,13 +1,16 @@
-import { useProject } from "@/platform/project";
-import { showServiceView, toolWindowService } from "@/workbench/contributions";
+import { toolWindowService } from "@/workbench/contributions";
 
 export const DB_OUTPUT_WINDOW = "databaseOutput";
-export const RESULTS_VIEW = "dbResults";
+export const SHARED_OUTPUT = "";
 
-export function outputDestination(settings: unknown = useProject.getState().settings): "databaseOutput" | "services" {
-  return (settings as { database?: { outputDestination?: unknown } } | null)?.database?.outputDestination === "services"
-    ? "services"
-    : "databaseOutput";
+let pendingSharedOutput = false;
+
+export function sharedOutputRevealPending(): boolean {
+  return pendingSharedOutput;
+}
+
+export function clearSharedOutputReveal() {
+  pendingSharedOutput = false;
 }
 
 const outputRevealListeners = new Set<(path: string) => void>();
@@ -20,10 +23,7 @@ export function onOutputReveal(listener: (path: string) => void) {
 }
 
 export function revealDatabaseResults(path?: string) {
-  if (outputDestination() === "services") {
-    showServiceView(RESULTS_VIEW, false);
-  } else {
-    if (path !== undefined) for (const listener of outputRevealListeners) listener(path);
-    toolWindowService().show(DB_OUTPUT_WINDOW, false);
-  }
+  if (path === SHARED_OUTPUT && !outputRevealListeners.size) pendingSharedOutput = true;
+  if (path !== undefined) for (const listener of outputRevealListeners) listener(path);
+  toolWindowService().show(DB_OUTPUT_WINDOW, false);
 }

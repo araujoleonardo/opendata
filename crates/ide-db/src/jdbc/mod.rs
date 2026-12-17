@@ -18,6 +18,7 @@ mod bridge;
 mod ducklake;
 
 use bridge::Bridge;
+pub use bridge::{JdbcRuntime, LocateJdbcRuntime, set_jdbc_runtime};
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]

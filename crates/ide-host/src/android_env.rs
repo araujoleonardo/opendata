@@ -139,7 +139,7 @@ pub fn apply_before_sync(project: &Project) -> bool {
 
 fn apply_with(project: &Project, trust_sync: bool) -> bool {
     // A window of loose files has no environment, and its folder may be a project's.
-    if project.light {
+    if project.light || !project.development_tools {
         return false;
     }
     // One at a time per folder, each reading the trust and the settings afresh.

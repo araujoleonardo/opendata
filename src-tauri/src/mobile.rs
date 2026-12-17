@@ -105,11 +105,6 @@ impl Mobile {
         }
     }
 
-    /// Whether a phone has been paired, so the listener should run from start-up.
-    pub fn has_devices(&self) -> bool {
-        !DeviceStore::load(&self.devices_file).is_empty()
-    }
-
     async fn listener(&self, app: &AppHandle) -> IdeResult<&Listener> {
         self.listener
             .get_or_try_init(|| async {
@@ -131,19 +126,6 @@ impl Mobile {
             })
             .await
     }
-}
-
-/// Starts accepting paired phones in the background, when there are any.
-pub fn start_if_paired(app: &AppHandle) {
-    if !app.state::<AppState>().mobile.has_devices() {
-        return;
-    }
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        if let Err(e) = app.state::<AppState>().mobile.listener(&app).await {
-            tracing::warn!("cannot accept paired phones: {}", e.message);
-        }
-    });
 }
 
 fn desktop_name() -> String {

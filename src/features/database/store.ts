@@ -84,7 +84,6 @@ import { tx } from "@/platform/i18n";
 import { vendorOf } from "./vendors";
 import { rememberRecentVendor } from "./recentVendors";
 import { revealDatabaseResults } from "./outputDestination";
-export { RESULTS_VIEW } from "./outputDestination";
 
 export const DB_TOOL_WINDOW = "database";
 const BINDINGS_KEY = "openidea.database.consoles";

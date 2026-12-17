@@ -30,6 +30,7 @@ import { activate as build } from "./build";
 import { activate as templates } from "./templates";
 import { activate as todo } from "./todo";
 import { activate as settings } from "./settings";
+import { activateSettingsPages as templateSettings } from "./templates/settingsPages";
 import { deferredSettingsPages } from "./deferredSettingsPages";
 import { activate as app } from "./app";
 import { activate as perf } from "./perf";
@@ -167,8 +168,42 @@ const PHONE_STARTUP = new Set([
   "agents",
 ]);
 
+const GENERAL_IDE_FEATURES = new Set([
+  "dependencies",
+  "run",
+  "dotnet",
+  "unity",
+  "run-anything",
+  "debugger",
+  "coverage",
+  "profiler",
+  "logcat",
+  "build-tools",
+  "build",
+  "templates",
+  "libraries",
+  "python-console",
+  "django",
+  "jinja",
+  "python-packages",
+  "services",
+  "http-client",
+  "cucumber",
+  "pytest",
+  "rails",
+  "aspnet",
+  "thymeleaf",
+  "jni",
+  "deployment",
+  "mobile-pairing",
+  "remote-dev",
+]);
+
 export function activateFeatures(): () => void {
-  return activateAll("feature", features);
+  return activateAll(
+    "feature",
+    features.filter(([name]) => !GENERAL_IDE_FEATURES.has(name)),
+  );
 }
 
 /** Features of the tool windows people pin to the phone's bar, so a pinned one starts alone. */
@@ -198,15 +233,23 @@ const TOOL_WINDOW_FEATURE: Readonly<Record<string, string>> = {
  * tool window, or every other one when it is not known (More lists them all).
  */
 export function activatePhoneFeatures(): { dispose: () => void; start: (toolWindow?: string) => void } {
-  const started = new Set(PHONE_STARTUP);
+  const phoneOverrides: Record<string, Activate> = {
+    app: () => app({ development: true }),
+    settings: () => settings({ development: true }),
+  };
+  const phoneFeatures: Array<[string, Activate]> = [
+    ...features.map(([name, activate]): [string, Activate] => [name, phoneOverrides[name] ?? activate]),
+    ["templates.settings", templateSettings],
+  ];
+  const started = new Set([...PHONE_STARTUP, "templates.settings"]);
   const disposers = [
     activateAll(
       "feature",
-      features.filter(([name]) => started.has(name)),
+      phoneFeatures.filter(([name]) => started.has(name)),
     ),
   ];
   const startOnly = (names: (name: string) => boolean) => {
-    const list = features.filter(([name]) => !started.has(name) && names(name));
+    const list = phoneFeatures.filter(([name]) => !started.has(name) && names(name));
     list.forEach(([name]) => started.add(name));
     if (list.length) disposers.push(activateAll("feature", list));
   };

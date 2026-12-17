@@ -108,6 +108,10 @@ impl HostConfig {
 pub struct Host {
     pub(crate) local_desktop: bool,
     local_database_tunnels: bool,
+    /// Projects start the services of application development (deployment, Unity, the Kotlin
+    /// build bridge, Android and Xcode environments, container interpreters); see
+    /// [`Host::without_development_tools`].
+    pub(crate) development_tools: bool,
     /// Finders of non-Git working copies ([`Host::with_vcs_provider`]); Git is built in.
     pub(crate) vcs_providers: Vec<Arc<dyn ide_vcs::BackendProvider>>,
     /// Subversion is on ([`Host::with_subversion`]); `Some(true)` shows svn's prompts in dialogs.
@@ -274,6 +278,13 @@ impl Host {
         self
     }
 
+    /// Opens projects without the services of application development: the database client
+    /// keeps the editor, files, settings, repositories, agents and data sources only.
+    pub fn without_development_tools(mut self) -> Self {
+        self.development_tools = false;
+        self
+    }
+
     /// Adds a version control system besides Git: projects opened afterwards look for its
     /// working copies (when trusted) and route the Changes view, status and log to them.
     pub fn with_vcs_provider(mut self, provider: Arc<dyn ide_vcs::BackendProvider>) -> Self {
@@ -325,6 +336,7 @@ impl Host {
             Box::new(move |window| window_sink_for(window))
         });
         let global_settings = SettingsStore::load(&config_dir, None);
+        ide_db::set_jdbc_runtime(ops::db::jdbc_runtime);
         let ssh = Arc::new(ide_ssh::SshManager::new(data_dir.join("ssh-passwords.json")));
         let migration = ssh.clone();
         runtime.spawn_blocking(move || migration.start_password_migration());
@@ -336,6 +348,7 @@ impl Host {
             plugin_host: Arc::default(),
             local_desktop: false,
             local_database_tunnels: false,
+            development_tools: true,
             vcs_providers: Vec::new(),
             subversion: None,
             mcp_executable: Arc::default(),

@@ -195,6 +195,9 @@ pub struct Project {
     /// A LightEdit window's loose files ([`Host::open_light`]): global settings only,
     /// nothing indexed, no language servers, repositories or project services.
     pub light: bool,
+    /// From [`Host::without_development_tools`]: off, the Android, Xcode and container
+    /// interpreter environments are never prepared.
+    pub(crate) development_tools: bool,
 }
 
 /// clangd reads the active CMake profile's `compile_commands.json`, as CLion's code insight follows
@@ -719,29 +722,39 @@ impl Host {
         documents.add_observer(Arc::new(SyntaxObserver(syntax.clone())));
         documents.add_observer(Arc::new(LspObserver(lsp.clone())));
         documents.add_observer(Arc::new(HistoryObserver::new(history.clone())));
-        documents.add_observer(Arc::new(DeployObserver {
-            remote: self.remote.clone(),
-            settings: settings.clone(),
-            root: root.clone(),
-            sink: sink.clone(),
-            runtime: self.runtime.clone(),
-            trusted: trusted.clone(),
-        }));
+        let development_tools = self.development_tools;
+        if development_tools {
+            documents.add_observer(Arc::new(DeployObserver {
+                remote: self.remote.clone(),
+                settings: settings.clone(),
+                root: root.clone(),
+                sink: sink.clone(),
+                runtime: self.runtime.clone(),
+                trusted: trusted.clone(),
+            }));
+        }
         let closed = CancellationToken::new();
         let unity_editor = UnityEditor::new(root.clone(), sink.clone(), trusted.clone(), closed.clone());
         let unity_pipeline = UnityPipeline::new(root.clone(), sink.clone(), trusted.clone(), closed.clone());
-        documents.add_observer(Arc::new(UnityObserver { editor: unity_editor.clone(), settings: settings.clone() }));
+        if development_tools {
+            documents
+                .add_observer(Arc::new(UnityObserver { editor: unity_editor.clone(), settings: settings.clone() }));
+        }
 
-        let kotlin_bridge = crate::kotlin_bridge::KotlinBridge::new(
-            root.clone(),
-            build_cache.clone(),
-            &self.local_data_dir,
-            settings.clone(),
-            lsp.clone(),
-            sink.clone(),
-            trusted.clone(),
-        );
-        documents.add_observer(kotlin_bridge.clone());
+        let kotlin_bridge = development_tools.then(|| {
+            crate::kotlin_bridge::KotlinBridge::new(
+                root.clone(),
+                build_cache.clone(),
+                &self.local_data_dir,
+                settings.clone(),
+                lsp.clone(),
+                sink.clone(),
+                trusted.clone(),
+            )
+        });
+        if let Some(bridge) = &kotlin_bridge {
+            documents.add_observer(bridge.clone());
+        }
         let phpstan = crate::phpstan::Phpstan::new(
             root.clone(),
             self.config_dir.clone(),
@@ -851,7 +864,9 @@ impl Host {
                     let (ignored, ignored_gone) = ignored_changes(batch);
                     index.ignore_rules_changed(&batch.ignore_rules);
                     index.update(&[&changed[..], &ignored].concat(), &[&batch.removed[..], &ignored_gone].concat());
-                    kotlin_bridge.files_changed(changed.iter().chain(&batch.removed));
+                    if let Some(bridge) = &kotlin_bridge {
+                        bridge.files_changed(changed.iter().chain(&batch.removed));
+                    }
                     phpstan.files_removed(batch.removed.iter());
                     swiftlint.files_removed(batch.removed.iter());
                     lsp.project_files_changed(batch.created.iter().chain(&batch.removed));
@@ -889,7 +904,7 @@ impl Host {
                         documents.redetect_languages();
                     }
                     record_external_changes(&history, &changed, &batch.removed);
-                    if trusted.load(Ordering::Acquire) && !batch.removed.is_empty() {
+                    if development_tools && trusted.load(Ordering::Acquire) && !batch.removed.is_empty() {
                         delete_deployed(
                             &runtime,
                             remote.clone(),
@@ -1151,7 +1166,7 @@ impl Host {
                     &documents,
                     &history,
                     &lsp,
-                    Some(&kotlin_bridge),
+                    kotlin_bridge.as_ref(),
                     Some(&phpstan),
                     &repos,
                 )?;
@@ -1265,7 +1280,7 @@ impl Host {
             http_globals: Arc::default(),
             agents,
             notebooks,
-            kotlin_bridge: Some(kotlin_bridge),
+            kotlin_bridge,
             phpstan: Some(phpstan),
             swiftlint: Some(swiftlint),
             tsc_watch: Some(tsc_watch),
@@ -1288,6 +1303,7 @@ impl Host {
             files_events_active,
             revision_documents,
             light: false,
+            development_tools,
         });
         project.revision_documents.bind(&project);
         {
@@ -1794,6 +1810,7 @@ impl Host {
             files_events_active: Arc::new(AtomicBool::new(false)),
             revision_documents,
             light: true,
+            development_tools: self.development_tools,
             root: dir,
         });
         project.revision_documents.bind(&project);
@@ -5198,6 +5215,34 @@ mod content_roots_tests {
         let members = member_excludes(&store(&ws), &ws);
         assert_eq!(members[&other], ["/dist", "/gen"]);
         assert_eq!(members[&root], ["/dist", "/target"]);
+    }
+}
+
+#[cfg(test)]
+mod development_tools_tests {
+    use crate::{Host, HostConfig};
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_database_client_opens_projects_without_application_services() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = dunce::canonicalize(temp.path()).unwrap();
+        let root = base.join("project");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(root.join("query.sql"), "select 1;\n").unwrap();
+
+        let ide = Host::new(HostConfig::for_test(&base));
+        let project = ide.open_project("main", &root).unwrap();
+        assert!(project.kotlin_bridge.is_some());
+        ide.close_project("main");
+
+        let client = Host::new(HostConfig::for_test(&base.join("client"))).without_development_tools();
+        let project = client.open_project("main", &root).unwrap();
+        assert!(project.kotlin_bridge.is_none());
+        assert!(!crate::android_env::apply(&project));
+        assert!(!crate::xcode_env::apply(&project));
+        assert!(project.db.sources().unwrap().is_empty());
+        assert!(project.documents.open(&root.join("query.sql")).is_ok());
+        client.close_project("main");
     }
 }
 

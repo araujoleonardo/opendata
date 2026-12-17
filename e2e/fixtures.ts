@@ -14,6 +14,13 @@ export const test = base.extend<{ workbench: Page }>({
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.stack ?? e.message));
     await page.goto("/");
+    await expect(page.locator("[data-editor-area]")).toBeVisible({ timeout: 30_000 });
+    await page.evaluate(async () => {
+      const module = "/src/workbench/contributions.ts";
+      const { toolWindowService } = await import(/* @vite-ignore */ module);
+      toolWindowService().hide("database");
+      toolWindowService().show("project", false);
+    });
     await expect(page.getByRole("tree", { name: "Project" })).toBeVisible();
     await expect(page.getByRole("treeitem", { name: /acme-api/ })).toBeVisible();
     // The start-up splash swallows raw mouse presses until it has faded out.

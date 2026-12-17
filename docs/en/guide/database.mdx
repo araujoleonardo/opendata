@@ -5,7 +5,7 @@ description: "Connect to SQL databases, browse schemas, run queries in a console
 
 The **Database** tool window connects to SQLite, PostgreSQL, MySQL/MariaDB, Microsoft SQL Server, Oracle, ClickHouse and Snowflake, plus databases that speak one of their protocols. These presets use built-in drivers. You can also connect with a vendor JDBC driver installed locally.
 
-Open it from **Tools › Database** or **View › Tool Windows › Database**. The **Tools** menu also has **New Data Source…** and **Open Query Console**.
+The **Database** tool window opens by default. Reopen it from **Tools › Database** or **View › Tool Windows › Database**. The **Tools** menu also has **New Data Source…** and **Open Query Console**.
 
 ## Supported databases
 
@@ -179,7 +179,7 @@ The **Database** tree lists each attached catalog with its schemas, tables, and 
 
 Query results open in **Database Output** without taking focus from the editor. The window follows the active SQL console or file. Use the **SQL client** selector to inspect another client's output, results or query plans. The selector includes the data source when available. Choose **Open Client in Editor** to focus the selected file. Running or explaining a query in the active editor returns the window to that client.
 
-**Output** logs the client's statements and errors. Each result set gets a **Result N** tab (up to 12, pinned tabs excepted). To return to the **Database** tab in **Services**, change **Settings** → **Tools** → **Database** → **Show query results in**. Switching windows or clients keeps the results and pending grid edits.
+**Output** logs the client's statements and errors. Each result set gets a **Result N** tab (up to 12, pinned tabs excepted). For scripts run from the Database explorer, choose **Output** from the **SQL client** selector to see the execution log. Switching windows or clients keeps the results and pending grid edits.
 
 Running a console again replaces its previous results: its unpinned result tabs make way for the new run, which gets one tab per result set (**Result N**, or **Result N**, **Result N-2**, … when several selected statements return rows). A run with no result sets, such as an `UPDATE`, keeps the previous results. Results from other consoles stay.
 

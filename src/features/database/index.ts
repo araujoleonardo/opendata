@@ -27,11 +27,8 @@ import {
   registerEditorKind,
   registerOverlay,
   registerProjectViewRoot,
-  registerServiceView,
   registerTextEditorWrapper,
   registerToolWindow,
-  SERVICES_WINDOW,
-  useActiveServiceView,
   setFileDecorations,
   toolWindowService,
   notifyTabTintsChanged,
@@ -74,50 +71,19 @@ import {
   watchIdleConnections,
 } from "./store";
 
-import { useProductMode } from "@/platform/product";
-import { DB_OUTPUT_WINDOW, outputDestination, RESULTS_VIEW, revealDatabaseResults } from "./outputDestination";
+import { DB_OUTPUT_WINDOW } from "./outputDestination";
 
-function registerResultsDestination() {
-  const registerOutput = () =>
-    registerToolWindow({
-      id: DB_OUTPUT_WINDOW,
-      title: "Database Output",
-      icon: "db-table",
-      anchor: "bottom",
-      stripe: "onUse",
-      sessionContent: true,
-      order: 9,
-      component: lazyComponent(() => import("./DatabaseOutput").then((m) => m.DatabaseOutput)),
-    });
-  const disposeServices = registerServiceView({
-    id: RESULTS_VIEW,
-    title: "Database",
-    icon: "toolwindow-database",
-    order: 20,
-    onUse: true,
-    component: lazyComponent(() => import("./ResultsView").then((m) => m.ResultsView)),
+function registerDatabaseOutput() {
+  return registerToolWindow({
+    id: DB_OUTPUT_WINDOW,
+    title: "Database Output",
+    icon: "db-table",
+    anchor: "bottom",
+    stripe: "onUse",
+    sessionContent: true,
+    order: 9,
+    component: lazyComponent(() => import("./DatabaseOutput").then((m) => m.DatabaseOutput)),
   });
-  let destination = outputDestination();
-  let disposeOutput = destination === "databaseOutput" ? registerOutput() : undefined;
-  const off = useProject.subscribe((s) => {
-    const next = outputDestination(s.settings);
-    if (destination === next) return;
-    const windows = toolWindowService();
-    const previous = destination === "databaseOutput" ? DB_OUTPUT_WINDOW : SERVICES_WINDOW;
-    const reopen =
-      windows.isVisible(previous) &&
-      (destination === "databaseOutput" || useActiveServiceView.getState().active === RESULTS_VIEW);
-    if (reopen) windows.hide(previous);
-    disposeOutput?.();
-    destination = next;
-    disposeOutput = destination === "databaseOutput" ? registerOutput() : undefined;
-    if (reopen) revealDatabaseResults();
-  });
-  return () => {
-    off();
-    disposeOutput?.();
-    disposeServices();
-  };
 }
 
 /**
@@ -167,60 +133,17 @@ function tableTarget(arg: unknown): TableCommandTarget {
   return { rows: activeCellGrid()?.selectedRows() ?? [], editor: null };
 }
 
-/** The Database window, on the stripe by default only while the project has data sources. */
 function registerDatabaseWindow(): () => void {
-  let onStripe: boolean | null = null;
-  let dispose = () => {};
-  const sync = (next: boolean) => {
-    if (next === onStripe) return;
-    onStripe = next;
-    // Registering the same id again replaces the contribution in place.
-    dispose = registerToolWindow({
-      id: DB_TOOL_WINDOW,
-      title: "Database",
-      icon: "toolwindow-database",
-      anchor: "right",
-      order: 20,
-      ...(next ? {} : { stripe: "onUse" as const }),
-      component: lazyComponent(() => import("./DatabaseView").then((m) => m.DatabaseView)),
-      headerMenu: useDatabaseHeaderMenu,
-      headerActions: lazyComponent(() => import("./DatabaseView").then((m) => m.DatabaseHeaderActions)),
-    });
-  };
-  // Until the window loads the sources, a quiet probe decides; a failed one leaves it under "…".
-  let probe = 0;
-  const check = () => {
-    const seq = ++probe;
-    const { database } = useProductMode.getState();
-    sync(database);
-    if (database || !useProject.getState().project) return;
-    Promise.resolve()
-      .then(() => call(commands.dbSources()))
-      .then(
-        (sources) => seq === probe && !useDatabase.getState().loaded && sync(sources.length > 0),
-        () => {},
-      );
-  };
-  check();
-  const offSources = useDatabase.subscribe((s) => {
-    if (s.loaded)
-      sync(useProductMode.getState().database || s.sources.length > 0 || (s.foldersLoaded && s.folders.length > 0));
+  return registerToolWindow({
+    id: DB_TOOL_WINDOW,
+    title: "Database",
+    icon: "toolwindow-database",
+    anchor: "right",
+    order: 20,
+    component: lazyComponent(() => import("./DatabaseView").then((m) => m.DatabaseView)),
+    headerMenu: useDatabaseHeaderMenu,
+    headerActions: lazyComponent(() => import("./DatabaseView").then((m) => m.DatabaseHeaderActions)),
   });
-  const offProject = useProject.subscribe((s, prev) => {
-    if (s.project?.root !== prev.project?.root) check();
-  });
-  const offMode = useProductMode.subscribe(({ database }) => {
-    const s = useDatabase.getState();
-    if (s.loaded) sync(database || s.sources.length > 0 || (s.foldersLoaded && s.folders.length > 0));
-    else check();
-  });
-  return () => {
-    probe++;
-    offMode();
-    offSources();
-    offProject();
-    dispose();
-  };
 }
 
 export function activate(): () => void {
@@ -265,7 +188,7 @@ export function activate(): () => void {
       void loadSourceFolders();
     }),
     registerDatabaseWindow(),
-    registerResultsDestination(),
+    registerDatabaseOutput(),
     // Dropping column rows on an editor inserts their names at the drop position, one per caret.
     registerEditorDropHandler({
       accepts: (type) => type === DB_COLUMNS_DRAG,

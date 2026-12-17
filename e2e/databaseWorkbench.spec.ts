@@ -1,28 +1,12 @@
 import { expect, stubDesktop, test } from "./fixtures";
 
-test("the database workbench is opt-in, opens the explorer and filters recent SQL files", async ({ page }, info) => {
+test("the database workbench opens by default, exposes SQL actions, and filters recent SQL files", async ({
+  page,
+}, info) => {
   await page.setViewportSize({ width: 1024, height: 700 });
   await page.goto("/");
   const projectTree = page.getByRole("tree", { name: "Project" });
   const editorArea = page.locator("[data-editor-area]");
-  await expect(projectTree).toBeVisible();
-  await expect(editorArea.getByRole("button", { name: "Recent Files" })).toBeVisible();
-  await expect(editorArea.getByRole("button", { name: "Recent SQL Files" })).toHaveCount(0);
-  await expect(page.locator("#splash")).toHaveCount(0);
-  await page.screenshot({ path: info.outputPath("before-light.png"), animations: "disabled" });
-  await page.evaluate(async () => {
-    const themeModule = "/src/workbench/theme.ts";
-    const { applyThemeAttributes } = await import(/* @vite-ignore */ themeModule);
-    applyThemeAttributes("dark");
-  });
-  await page.screenshot({ path: info.outputPath("before-dark.png"), animations: "disabled" });
-
-  await page.evaluate(async () => {
-    const actionModule = "/src/platform/actions.ts";
-    const { executeAction } = await import(/* @vite-ignore */ actionModule);
-    await executeAction("workbench.toggleDatabaseMode");
-  });
-  await page.reload();
   await expect(projectTree).toBeHidden();
   const explorer = page.locator('section[aria-label="Database"]');
   await expect(explorer).toBeVisible();
@@ -65,14 +49,22 @@ test("the database workbench is opt-in, opens the explorer and filters recent SQ
     const { applyThemeAttributes } = await import(/* @vite-ignore */ themeModule);
     applyThemeAttributes("dark");
   });
+  await page.setViewportSize({ width: 820, height: 700 });
+  await expect(explorer).toBeVisible();
+  await expect(editorArea.getByRole("button", { name: "New Data Source…" })).toBeVisible();
   await page.screenshot({ path: info.outputPath("after-dark.png"), animations: "disabled" });
 
-  await page.evaluate(async () => {
+  const actions = await page.evaluate(async () => {
     const actionModule = "/src/platform/actions.ts";
-    const { executeAction } = await import(/* @vite-ignore */ actionModule);
-    await executeAction("workbench.toggleDatabaseMode");
+    const { useActions } = await import(/* @vite-ignore */ actionModule);
+    return [...useActions.getState().actions.keys()];
   });
-  await page.reload();
-  await expect(projectTree).toBeVisible();
-  await expect(editorArea.getByRole("button", { name: "Recent Files" })).toBeVisible();
+  expect(actions).toContain("db.execute");
+  expect(actions).toContain("agents.newTask");
+  expect(actions).toContain("agents.mcpServers");
+  expect(actions).not.toContain("workbench.toggleDatabaseMode");
+  expect(actions).not.toContain("mobile.pair");
+  expect(actions).not.toContain("debugger.stop");
+  expect(actions).not.toContain("http.showToolWindow");
+  expect(actions).not.toContain("file.newProject");
 });

@@ -8,8 +8,8 @@ test("Copy Aggregation Result copies the selection's Sum, or the aggregate picke
     window.__ipc.handlers.clipboard_write_text = () => null;
     const storePath = "/src/features/database/store.ts";
     const contributionsPath = "/src/workbench/contributions.ts";
-    const { useDatabase, RESULTS_VIEW } = await import(storePath);
-    const { showServiceView } = await import(contributionsPath);
+    const { useDatabase } = await import(storePath);
+    const { toolWindowService } = await import(contributionsPath);
     const text = "SELECT city, amount FROM orders";
     useDatabase.setState({
       loaded: true,
@@ -47,7 +47,7 @@ test("Copy Aggregation Result copies the selection's Sum, or the aggregate picke
       ],
       activeResult: 1,
     });
-    showServiceView(RESULTS_VIEW);
+    toolWindowService().show("databaseOutput", false);
   });
   const grid = page.getByRole("grid", { name: "Result 1", exact: true });
   const amounts = grid.getByRole("gridcell").filter({ hasText: /^(10|2\.5)$/ });

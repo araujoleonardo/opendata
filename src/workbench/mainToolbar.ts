@@ -50,7 +50,7 @@ function defaultWidgets(items: Iterable<TitleItemContribution>): { left: string[
 }
 
 const DATABASE_TOOLBAR_ACTIONS = ["db.newDataSource", "db.openConsole", "navigate.recentSqlFiles"];
-const GENERAL_WORKBENCH_WIDGETS = new Set(["run.widget", "agents.newTask"]);
+const GENERAL_WORKBENCH_WIDGETS = new Set(["run.widget"]);
 
 export function defaultToolbar(items: Iterable<TitleItemContribution>, databaseMode = false): ToolbarLayout {
   const { left, right } = defaultWidgets(items);

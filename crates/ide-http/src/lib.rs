@@ -2,26 +2,24 @@
 //!
 //! [`parse`] splits a file into requests, [`env`] resolves `{{variables}}` from
 //! `http-client(.private).env.json`, [`exec`] sends a request (cancellable,
-//! timed) and [`history`] keeps the responses. [`client`] builds every HTTP client
-//! of the backend, with the proxy of System Settings › HTTP Proxy.
+//! timed) and [`history`] keeps the responses. Requests go through the clients of
+//! [`ide_net`], re-exported here for the crates that have not moved to it yet.
 
 mod body;
 mod budget;
 mod charset;
-pub mod client;
 mod crypto;
 pub mod curl;
 pub mod env;
 pub mod exec;
 pub mod history;
 mod import_run;
-#[cfg(target_os = "macos")]
-mod pac;
-#[cfg(target_os = "macos")]
-pub use pac::system_pac_route;
 pub mod parse;
 mod script;
-pub mod tunnel;
+
+#[cfg(target_os = "macos")]
+pub use ide_net::system_pac_route;
+pub use ide_net::{client, tunnel};
 
 pub use body::RequestBody;
 pub use env::Environments;

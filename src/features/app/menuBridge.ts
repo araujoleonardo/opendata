@@ -22,7 +22,7 @@ import {
 } from "@/platform/keymap";
 import { auxiliaryWindow } from "@/platform/auxWindow";
 import { useProject } from "@/platform/project";
-import { hiddenMenuEntries, onWorkflowSettingsChange } from "@/platform/workflowSettings";
+import { desktopHiddenMenuEntries, onWorkflowSettingsChange } from "@/platform/workflowSettings";
 import { useOtherVcsRoots } from "@/platform/gitEnabled";
 import { syncRemoteRecentMenu } from "@/platform/remote";
 import { useContributions, useMenuSlotItems, useStandaloneEditor } from "@/workbench/contributions";
@@ -130,7 +130,7 @@ export function buildMenuConfig(os: HostOs): MenuConfig {
     accelerators,
     dynamic: dynamicMenuItems(),
     checked: toggledActions(),
-    hidden: hiddenMenuEntries(undefined, useOtherVcsRoots.getState().present),
+    hidden: desktopHiddenMenuEntries(useOtherVcsRoots.getState().present),
   };
 }
 

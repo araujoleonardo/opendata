@@ -1,9 +1,7 @@
-/** Welcome › Projects: search, New Project / Open / Clone Repository / Remote Development, and the recent projects list. */
+/** Welcome › Projects: open a folder, clone a repository, connect remotely, or reopen a recent project. */
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import clsx from "clsx";
 import { executeAction, useActions } from "@/platform/actions";
-import { shortcutLabel } from "@/platform/keymap";
-import { useProductMode } from "@/platform/product";
 import { useProject } from "@/platform/project";
 import { useRemoteProgress } from "@/platform/remote";
 import { stageLabel } from "@/features/remote-dev/model";
@@ -12,7 +10,6 @@ import {
   HighlightedText,
   Icon,
   IconButton,
-  Kbd,
   Menu,
   type MenuItem,
   SearchField,
@@ -34,20 +31,15 @@ function HeaderButtons() {
   const canClone = useActions((s) => s.actions.has("vcs.clone"));
   const canRemote = useActions((s) => s.actions.has("remote.connect"));
   const opening = useProject((s) => s.opening);
-  const canCreate = useActions((s) => s.actions.has("file.newProject"));
-  const openKey = shortcutLabel("file.openProject");
-  const databaseMode = useProductMode((s) => s.database);
   const [moreOpen, setMoreOpen] = useState(false);
   const more = useRef<HTMLButtonElement>(null);
   const open = {
     id: "file.openProject",
-    label: databaseMode ? "Open Folder" : "Open",
+    label: "Open Folder",
     icon: "folder-open",
-    title: openKey && !databaseMode ? tx`Open (${openKey})` : undefined,
     available: true,
     disabled: opening,
   };
-  const create = { id: "file.newProject", label: "New Project", icon: "plus", available: canCreate, disabled: opening };
   const primary: {
     id: string;
     label: string;
@@ -56,7 +48,7 @@ function HeaderButtons() {
     available: boolean;
     disabled?: boolean;
   }[] = [
-    ...(databaseMode ? [open, create] : [create, open]),
+    open,
     { id: "vcs.clone", label: "Clone Repository", icon: "branch", available: canClone },
     { id: "remote.connect", label: "Remote Development", icon: "remote", available: canRemote, disabled: opening },
   ];
@@ -113,112 +105,24 @@ function HeaderButtons() {
   );
 }
 
-/** Shown when there are no recent projects (IntelliJ's empty welcome). */
 function Landing() {
-  const canCreate = useActions((s) => s.actions.has("file.newProject"));
-  const canClone = useActions((s) => s.actions.has("vcs.clone"));
-  const canRemote = useActions((s) => s.actions.has("remote.connect"));
   const opening = useProject((s) => s.opening);
-  const shortcut = shortcutLabel("file.openProject");
-  const databaseMode = useProductMode((s) => s.database);
-  if (databaseMode) {
-    return (
-      <div className={styles.landing}>
-        <div className={styles.landingTitle}>
-          <T>Database Workbench</T>
-        </div>
-        <p className={styles.landingText}>
-          <T>Open a folder for your data sources and SQL files.</T>
-        </p>
-        <Button
-          variant="primary"
-          icon="folder-open"
-          disabled={opening}
-          onClick={() => void executeAction("file.openProject")}
-        >
-          <T>Open Folder</T>
-        </Button>
-      </div>
-    );
-  }
   return (
     <div className={styles.landing}>
       <div className={styles.landingTitle}>
-        <T>Welcome to OpenData</T>
+        <T>Database Workbench</T>
       </div>
       <p className={styles.landingText}>
-        {canCreate && canClone
-          ? tx("Create a project, open a folder from disk or clone a repository from version control.")
-          : canClone
-            ? tx("Open a folder from disk or clone a repository from version control.")
-            : tx("Open a folder from disk.")}
-        <br />
-        <T>You can also drop a folder onto this window.</T>
+        <T>Open a folder for your data sources and SQL files.</T>
       </p>
-      <div className={styles.landingActions}>
-        <button type="button" className={styles.landingAction} onClick={() => void executeAction("file.newUntitled")}>
-          <span className={styles.landingIcon}>
-            <Icon name="file-new" size={20} />
-          </span>
-          <T>New File</T>
-        </button>
-        {canCreate && (
-          <button
-            type="button"
-            className={styles.landingAction}
-            disabled={opening}
-            onClick={() => void executeAction("file.newProject")}
-          >
-            <span className={styles.landingIcon}>
-              <Icon name="plus" size={20} />
-            </span>
-            <T>New Project</T>
-          </button>
-        )}
-        <button
-          type="button"
-          className={styles.landingAction}
-          disabled={opening}
-          onClick={() => void executeAction("file.openProject")}
-        >
-          <span className={styles.landingIcon}>
-            <Icon name="folder-open" size={20} />
-          </span>
-          <T>Open</T>
-        </button>
-        <button type="button" className={styles.landingAction} onClick={() => void executeAction("file.openFile")}>
-          <span className={styles.landingIcon}>
-            <Icon name="file" size={20} />
-          </span>
-          <T>Open File</T>
-        </button>
-        {canClone && (
-          <button type="button" className={styles.landingAction} onClick={() => void executeAction("vcs.clone")}>
-            <span className={styles.landingIcon}>
-              <Icon name="branch" size={20} />
-            </span>
-            <T>Clone Repository</T>
-          </button>
-        )}
-        {canRemote && (
-          <button
-            type="button"
-            className={styles.landingAction}
-            disabled={opening}
-            onClick={() => void executeAction("remote.connect")}
-          >
-            <span className={styles.landingIcon}>
-              <Icon name="remote" size={20} />
-            </span>
-            <T>Remote Development</T>
-          </button>
-        )}
-      </div>
-      {shortcut && (
-        <div className={styles.landingHint}>
-          <T>Open a folder</T> <Kbd>{shortcut}</Kbd>
-        </div>
-      )}
+      <Button
+        variant="primary"
+        icon="folder-open"
+        disabled={opening}
+        onClick={() => void executeAction("file.openProject")}
+      >
+        <T>Open Folder</T>
+      </Button>
     </div>
   );
 }

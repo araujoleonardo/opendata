@@ -7,7 +7,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
-import type { DbDatabases, DbTableDetails } from "@/platform/ipc";
+import { isTauri, type DbDatabases, type DbTableDetails } from "@/platform/ipc";
 import { executeAction } from "@/platform/actions";
 import { shortcutLabel } from "@/platform/keymap";
 import {
@@ -205,10 +205,10 @@ export function DatabaseView() {
   const treeHost = useRef<HTMLDivElement>(null);
   const [dropFolder, setDropFolder] = useState<string | null>(null);
   useEffect(() => {
-    if (!st.loaded) void loadSources();
+    if (!st.loaded && isTauri()) void loadSources();
   }, [st.loaded]);
   useEffect(() => {
-    if (!st.foldersLoaded) void loadSourceFolders();
+    if (!st.foldersLoaded && isTauri()) void loadSourceFolders();
   }, [st.foldersLoaded]);
   useEffect(() => {
     const host = treeHost.current;

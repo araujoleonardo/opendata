@@ -15,9 +15,13 @@ export function preloadBuiltinRegistry(): Promise<unknown> {
 }
 
 /** Registers the built-in pages once and preloads `pageId`'s body; resolves with their disposer. */
-export async function loadBuiltinPages(opts: { pageId?: string; updates?: boolean } = {}): Promise<() => void> {
+export async function loadBuiltinPages(
+  opts: { pageId?: string; updates?: boolean; development?: boolean } = {},
+): Promise<() => void> {
   const mod = await (registry ??= import("../pages/registry"));
-  const dispose = await (pages ??= Promise.resolve(mod.registerBuiltinPages({ updates: opts.updates })));
+  const dispose = await (pages ??= Promise.resolve(
+    mod.registerBuiltinPages({ updates: opts.updates, development: opts.development }),
+  ));
   const target = opts.pageId ? splitPageTarget(opts.pageId).pageId : DEFAULT_PAGE;
   const preload = mod.preloadBuiltinPage(target);
   if (preload) await preload;

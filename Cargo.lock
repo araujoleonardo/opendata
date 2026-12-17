@@ -4604,7 +4604,7 @@ dependencies = [
  "flate2",
  "futures",
  "ide-core",
- "ide-http",
+ "ide-net",
  "ide-sdk",
  "ide-ssh",
  "libc",
@@ -4835,18 +4835,13 @@ dependencies = [
  "base64 0.22.1",
  "encoding_rs",
  "hmac",
- "http",
- "hyper-util",
  "ide-core",
+ "ide-net",
  "ide-vfs",
  "md-5",
- "objc2-cf-network",
- "objc2-core-foundation",
  "parking_lot 0.12.5",
  "reqwest",
  "rquickjs",
- "rustls",
- "rustls-platform-verifier",
  "serde",
  "serde_json",
  "sha1 0.11.0",
@@ -5040,6 +5035,24 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+]
+
+[[package]]
+name = "ide-net"
+version = "0.1.60"
+dependencies = [
+ "base64 0.22.1",
+ "http",
+ "hyper-util",
+ "ide-core",
+ "objc2-cf-network",
+ "objc2-core-foundation",
+ "parking_lot 0.12.5",
+ "reqwest",
+ "rustls",
+ "rustls-platform-verifier",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

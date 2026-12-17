@@ -8,8 +8,8 @@ import { breadcrumb, buildPageTree, flatten } from "./model/pages";
 
 let cached: { pages: unknown; entries: SettingsSearchEntry[] } | null = null;
 
-export async function settingsSearchEntries(): Promise<SettingsSearchEntry[]> {
-  await loadBuiltinPages();
+export async function settingsSearchEntries(development = false): Promise<SettingsSearchEntry[]> {
+  await loadBuiltinPages({ development });
   const { optionLabels } = await import("./pages/registry");
   const pages = useSettingsPages.getState().pages;
   if (cached?.pages === pages) return cached.entries;

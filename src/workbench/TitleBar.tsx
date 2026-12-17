@@ -1,4 +1,3 @@
-import { useProductMode } from "@/platform/product";
 import { ContributedToolbar } from "./ContributedToolbar";
 import { useMemo, useRef, useState } from "react";
 import clsx from "clsx";
@@ -193,7 +192,7 @@ export function customizeToolbarItems(
 }
 
 /**
- * IDEA's main toolbar gear: Run Anything, Project Structure, Settings, Plugins, mobile pairing, quick switches,
+ * Main toolbar gear: Settings, Plugins, quick switches,
  * toolbar customization, updates. With `preview`, a theme under the pointer shows as in Quick Switch.
  */
 export function gearMenuItems(
@@ -205,12 +204,8 @@ export function gearMenuItems(
 ): MenuItem[] {
   const restore = preview && (() => preview.restore());
   return [
-    { kind: "action", action: "runAnything.show" },
-    { kind: "separator" },
-    { kind: "action", action: "file.projectStructure" },
     { kind: "action", action: "file.settings" },
     { kind: "action", action: "plugins.settings" },
-    { kind: "action", action: "mobile.pair" },
     { kind: "separator" },
     {
       id: "gear.theme",
@@ -243,10 +238,9 @@ export function gearMenuItems(
 function useToolbar() {
   const map = useContributions((s) => s.titleItems);
   const saved = useMainToolbarSettings();
-  const databaseMode = useProductMode((s) => s.database);
-  const shown = useMemo(() => resolveToolbar(saved, map.values(), databaseMode), [saved, map, databaseMode]);
+  const shown = useMemo(() => resolveToolbar(saved, map.values(), true), [saved, map]);
   const toggle = (id: string) => {
-    const layout = editableToolbar(saved, map.values(), databaseMode);
+    const layout = editableToolbar(saved, map.values(), true);
     const side = map.get(id)?.align ?? (id === SEARCH_ENTRY ? "right" : "left");
     void saveToolbar(toggleWidget(layout, id, side));
   };

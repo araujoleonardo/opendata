@@ -12,8 +12,8 @@ async function seedResult(page: Page) {
     window.__ipc.handlers["plugin:path|resolve_directory"] = () => "/tmp";
     const storePath = "/src/features/database/store.ts";
     const contributionsPath = "/src/workbench/contributions.ts";
-    const { useDatabase, RESULTS_VIEW } = await import(storePath);
-    const { showServiceView } = await import(contributionsPath);
+    const { useDatabase } = await import(storePath);
+    const { toolWindowService } = await import(contributionsPath);
     const text = "SELECT id, amount, note, empty FROM numbers";
     useDatabase.setState({
       loaded: true,
@@ -49,7 +49,7 @@ async function seedResult(page: Page) {
       ],
       activeResult: 1,
     });
-    showServiceView(RESULTS_VIEW);
+    toolWindowService().show("databaseOutput", false);
   });
   await expect(page.getByRole("grid", { name: "Result 1", exact: true }).getByRole("gridcell")).toHaveCount(4);
 }

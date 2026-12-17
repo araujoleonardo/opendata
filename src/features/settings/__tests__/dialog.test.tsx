@@ -60,7 +60,7 @@ beforeEach(() => {
   settingsGet.mockReset().mockImplementation(async () => current);
   settingsGetGlobal.mockReset().mockImplementation(async () => current);
   useProject.setState({ settings: current, project: null });
-  dispose = activate();
+  dispose = activate({ development: true });
 });
 
 afterEach(() => {
@@ -711,7 +711,7 @@ describe("Settings dialog", () => {
     it("Settings for New Projects edits the global layer on every page", async () => {
       render(<SettingsDialog />);
       await act(async () => {
-        await executeAction("file.newProjectsSettings");
+        await executeAction("file.newProjectsSettings", "languages.java");
       });
       const dialog = screen.getByRole("dialog", { name: "Settings for New Projects" });
       expect(within(dialog).queryByRole("radiogroup", { name: "Settings scope" })).toBeNull();
@@ -1098,7 +1098,7 @@ describe("Open Settings in a separate window (#3797)", () => {
     ["file.settings", "editor.inlayHints", "editor.inlayHints", false],
     ["settings.keymap", undefined, "keymap", false],
     ["settings.appearance", undefined, "appearance", false],
-    ["file.newProjectsSettings", undefined, "languages.java", true],
+    ["file.newProjectsSettings", undefined, "appearance", true],
   ];
 
   it.each(actions)("off: %s %s opens the in-page dialog, with no new window", async (id, arg, page, newProjects) => {

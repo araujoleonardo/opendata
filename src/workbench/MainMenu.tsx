@@ -8,7 +8,7 @@ import { commands, type MenuNode } from "@/platform/ipc";
 import { usePlatform } from "@/platform/platformInfo";
 import { keyboardDispatchSuspended, letterOf } from "@/platform/keymap";
 import { isImeKey } from "@/platform/ime";
-import { hiddenMenuEntries, useWorkflowSettings } from "@/platform/workflowSettings";
+import { desktopHiddenMenuEntries, useWorkflowSettings } from "@/platform/workflowSettings";
 import { useOtherVcsRoots } from "@/platform/gitEnabled";
 import { Icon, MenuList, Popup, mnemonicIndex, type MenuItem } from "@/ui";
 import { useChromeIconSize } from "@/ui/density";
@@ -132,7 +132,7 @@ function withoutHidden(nodes: MenuNode[], hidden: readonly string[]): MenuNode[]
 
 async function loadMenus(): Promise<Submenu[]> {
   const model: MenuNode[] = await commands.menuModel().catch(() => []);
-  return withoutHidden(model, hiddenMenuEntries(undefined, useOtherVcsRoots.getState().present)).filter(isSubmenu);
+  return withoutHidden(model, desktopHiddenMenuEntries(useOtherVcsRoots.getState().present)).filter(isSubmenu);
 }
 
 /** The right edges include the gaps between titles. Only reserve the chevron when needed. */

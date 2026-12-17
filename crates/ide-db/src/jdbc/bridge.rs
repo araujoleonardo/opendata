@@ -2,10 +2,10 @@ use ide_core::{CancellationToken, IdeError, IdeResult, error::ErrorKind};
 use parking_lot::Mutex;
 use std::{
     collections::HashMap,
-    path::Path,
+    path::{Path, PathBuf},
     process::Stdio,
     sync::{
-        Arc,
+        Arc, OnceLock,
         atomic::{AtomicU64, Ordering},
     },
     time::Duration,
@@ -21,6 +21,23 @@ const LIMIT: usize = 16 * 1024 * 1024;
 const HEADER: usize = 16;
 const CANCEL_GRACE: Duration = Duration::from_secs(3);
 type Replies = Arc<Mutex<HashMap<u64, mpsc::Sender<Vec<u8>>>>>;
+
+/// What the JDBC bridge runs: a Java 17 or newer executable, and the bridge's JAR.
+pub struct JdbcRuntime {
+    pub java: PathBuf,
+    pub bridge_jar: PathBuf,
+}
+
+/// Finds the [`JdbcRuntime`], extracting the JAR into the given cache folder.
+pub type LocateJdbcRuntime = fn(&Path) -> IdeResult<JdbcRuntime>;
+
+static RUNTIME: OnceLock<LocateJdbcRuntime> = OnceLock::new();
+
+/// Installs how custom JDBC drivers find Java; the host does it once at start-up. Without it,
+/// connecting through a custom driver fails.
+pub fn set_jdbc_runtime(locate: LocateJdbcRuntime) {
+    let _ = RUNTIME.set(locate);
+}
 
 pub(super) struct Bridge {
     closed: CancellationToken,
@@ -60,17 +77,14 @@ impl Pending<'_> {
 
 impl Bridge {
     pub(super) fn start(cache: &Path, jars: &[String]) -> IdeResult<Self> {
-        let jdks = ide_sdk::java::installed_jdks();
-        let java = ide_sdk::java::java_runtime(&jdks, 17)
-            .ok_or_else(|| IdeError::invalid("Install a Java 17 or newer runtime to use custom JDBC drivers"))?;
-        let jar = ide_sdk::java::jdbc_bridge_jar(cache)
-            .ok_or_else(|| IdeError::invalid("Cannot install the JDBC bridge in the application data directory"))?;
-        let classpath = std::env::join_paths(std::iter::once(jar.as_path()).chain(jars.iter().map(Path::new)))
+        let locate = RUNTIME.get().ok_or_else(|| IdeError::invalid("Custom JDBC drivers are not available here"))?;
+        let JdbcRuntime { java, bridge_jar } = locate(cache)?;
+        let classpath = std::env::join_paths(std::iter::once(bridge_jar.as_path()).chain(jars.iter().map(Path::new)))
             .map_err(|_| IdeError::invalid("A JDBC JAR path contains the system classpath separator"))?;
         // Embedded databases can resolve file URLs against the JVM's working directory.
         let files = cache.join("files");
         std::fs::create_dir_all(&files)?;
-        let mut command = Command::new(ide_sdk::java::java_executable(&java.home));
+        let mut command = Command::new(java);
         command.current_dir(files);
         ide_core::process::prepare(command.as_std_mut());
         let mut child = command

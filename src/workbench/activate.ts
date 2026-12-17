@@ -30,7 +30,6 @@ import { MainToolbarDialogHost } from "./MainToolbarDialog";
 import { BackgroundTasksHost, StatusInfo, TaskStatus } from "./StatusBar";
 import { installTaskEvents } from "./tasks";
 import { installToolWindowActions } from "./toolwindows/actions";
-import { installProductModeSync } from "@/platform/product";
 import { installToolWindowLayoutsSync, loadProjectToolWindowLayout } from "./toolwindows/layouts";
 import { installToolWindowLayoutSync, setFocusedToolWindow, toolWindowServiceImpl } from "./toolwindows/store";
 import { TabColorPicker } from "./TabColorPicker";
@@ -76,7 +75,6 @@ export function activateWorkbench(): () => void {
     registerShellActions(),
     installToolWindowActions(),
     installToolWindowLayoutsSync(),
-    installProductModeSync(),
     installToolWindowLayoutSync(),
     installToolWindowAvailability(),
     installDistractionFree(),

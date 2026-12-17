@@ -29,13 +29,18 @@ vi.mock("@/workbench/projectWindow", () => ({
   openRemoteProject: (...a: unknown[]) => openRemoteProject(...a),
 }));
 const executeAction = vi.fn(async (_id: string, _arg?: unknown) => true);
+let remoteDevelopment = true;
 vi.mock("@/platform/actions", async (orig) => {
   const real = await orig<typeof import("@/platform/actions")>();
   return {
     ...real,
-    // The app feature is not loaded here: stand in for its Open Recent action.
+    // The app and remote development features are not loaded here: stand in for their actions.
     getAction: (id: string) =>
-      id === "file.openRecentProject" ? (real.getAction("file.openRecentProject") ?? {}) : real.getAction(id),
+      id === "file.openRecentProject"
+        ? (real.getAction("file.openRecentProject") ?? {})
+        : id === "remote.connect"
+          ? remoteDevelopment && {}
+          : real.getAction(id),
     executeAction: (id: string, arg?: unknown) =>
       id === "file.openRecentProject" ? executeAction(id, arg) : real.executeAction(id, arg),
   };
@@ -50,9 +55,19 @@ beforeEach(() => {
   executeAction.mockClear();
   openRemoteProject.mockReset().mockResolvedValue(true);
   useProject.setState({ project: null, lightEdit: false });
+  remoteDevelopment = true;
 });
 
 describe("openRecent", () => {
+  it("keeps a remote recent without connecting when remote development is unavailable", async () => {
+    remoteDevelopment = false;
+    expect(await openRecent({ path: "ssh://box/srv/app", name: "app" })).toBe(false);
+    expect(await openRecent({ path: UNC, name: "app" })).toBe(false);
+    expect(openRemoteProject).not.toHaveBeenCalled();
+    expect(openWindow).not.toHaveBeenCalled();
+    expect(openProject).not.toHaveBeenCalled();
+  });
+
   it("switches the phone to a paired SSH project and remembers its full location", async () => {
     vi.stubEnv("VITE_OPENIDEA_PHONE", "1");
     const path = "ssh://box/srv/app";

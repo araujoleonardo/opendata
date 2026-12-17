@@ -255,8 +255,6 @@ describe("main menu mnemonics", () => {
       ["navigate", "Navigate", "N"],
       ["code", "Code", "C"],
       ["refactor", "Refactor", "R"],
-      ["build", "Build", "B"],
-      ["run", "Run", "U"],
       ["git", "Git", "S"],
       ["tools", "Tools", "T"],
       ["window", "Window", "W"],
@@ -602,17 +600,9 @@ it.each(["windows", "linux"] as const)("renders toggle and widget checks in the 
   }
 });
 
-it("shows Recompile '<file>.java' when a Java file is active and disabled Recompile otherwise", async () => {
-  const off = registerActions([
-    {
-      id: "build.compileFile",
-      title: "Recompile",
-      when: "projectOpen",
-      enabled: ({ ctx }) => typeof ctx.editorPath === "string" && ctx.editorPath.endsWith(".java"),
-      run: () => {},
-    },
-  ]);
+it("omits the application Build menu from the database workbench", async () => {
   vi.mocked(commands.menuModel).mockResolvedValue([
+    { kind: "submenu", id: "file", label: "File", children: [] },
     {
       kind: "submenu",
       id: "build",
@@ -620,22 +610,8 @@ it("shows Recompile '<file>.java' when a Java file is active and disabled Recomp
       children: [{ kind: "action", id: "build.compileFile", label: "Recompile", hint: null, arg: null, checked: null }],
     },
   ]);
-  setContext("projectOpen", true);
-  setContext("editorPath", "/p/src/Main.java");
   setStyle("merged");
-  try {
-    render(<MainMenu />);
-    await screen.findByRole("menubar");
-    fireEvent.click(titles().getByRole("menuitem", { name: "Build" }));
-    const activeItem = await screen.findByRole("menuitem", { name: /Recompile 'Main\.java'/ });
-    expect(activeItem).not.toHaveAttribute("aria-disabled", "true");
-
-    act(() => setContext("editorPath", "/p/pom.xml"));
-    const disabledItem = await screen.findByRole("menuitem", { name: /^Recompile/ });
-    expect(disabledItem).toHaveAttribute("aria-disabled", "true");
-  } finally {
-    off();
-    clearContext("projectOpen");
-    clearContext("editorPath");
-  }
+  render(<MainMenu />);
+  await screen.findByRole("menuitem", { name: "File" });
+  expect(screen.queryByRole("menuitem", { name: "Build" })).not.toBeInTheDocument();
 });

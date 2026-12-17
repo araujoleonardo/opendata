@@ -1,7 +1,6 @@
 import { executeAction, useActions } from "@/platform/actions";
 import { shortcutLabel } from "@/platform/keymap";
 import { useFormFactor } from "@/platform/formFactor";
-import { useProductMode } from "@/platform/product";
 import { useProject } from "@/platform/project";
 import { T } from "@/ui";
 import { useWorkbenchSlots } from "./contributions";
@@ -42,11 +41,10 @@ export function EmptyEditor() {
   const actions = useActions((s) => s.actions);
   const lightEdit = useProject((s) => s.lightEdit);
   const hasProject = useProject((s) => !!s.project);
-  const databaseMode = useProductMode((s) => s.database) && hasProject;
   const visible = useEffectiveVisible(useToolWindows());
   const touch = useFormFactor((s) => s.touch);
   const showProject = hasProject && actions.has("toolwindow.project") && !Object.values(visible).includes("project");
-  const hints = lightEdit ? LIGHT_EDIT_HINTS : databaseMode ? DATABASE_HINTS : HINTS;
+  const hints = lightEdit ? LIGHT_EDIT_HINTS : hasProject ? DATABASE_HINTS : HINTS;
   return (
     <div className={styles.empty}>
       <dl className={styles.hints}>
@@ -55,7 +53,7 @@ export function EmptyEditor() {
           if (touch && h.pointer) return null;
           const keys = h.action ? (shortcutLabel(h.action) ?? h.fallback) : undefined;
           const runnable = !!h.action && actions.has(h.action);
-          if (databaseMode && !lightEdit && !runnable) return null;
+          if (hasProject && !lightEdit && !runnable) return null;
           return (
             <div key={h.label} className={styles.hint}>
               <dt>

@@ -141,7 +141,7 @@ impl ClickhousePool {
             builder = builder.identity(identity);
         }
         let proxy = ide_core::proxy_settings::proxy();
-        let client = ide_http::client::with_proxy(builder, &proxy).build().map_err(http_error)?;
+        let client = ide_net::client::with_proxy(builder, &proxy).build().map_err(http_error)?;
         let database = if source.options.default_schema.trim().is_empty() {
             source.database.trim()
         } else {

@@ -48,8 +48,6 @@ import { activateSettingsWindow, relaunchSettings } from "./settingsWindow";
 import { installSettingsHost } from "./window/bridge";
 import { showAssignShortcut, useAssignShortcut } from "./keymap/assignShortcutStore";
 import { settingsSearchEntries } from "./searchIndex";
-import { activatePythonStatus } from "./languages/PythonStatus";
-import { activatePhpStatus } from "./languages/PhpStatus";
 import { trackIconThemePages } from "./iconThemePages";
 
 export { activateSettingsWindow };
@@ -57,7 +55,7 @@ export { activateSettingsWindow };
 const separateWindow = () => useProject.getState().settings?.appearance?.settingsInSeparateWindow !== false;
 
 /** The native Settings window when it is enabled and the backend can make one, else the dialog. */
-async function showSettings(page?: string, newProjects = false) {
+async function showSettings(page?: string, newProjects = false, development = false) {
   if (isTauri() && !isWebMode() && !hasMachineRoute() && separateWindow()) {
     try {
       await call(commands.windowOpenSettings(page ?? null, newProjects, windowBackgroundHex()));
@@ -67,7 +65,7 @@ async function showSettings(page?: string, newProjects = false) {
     }
   }
   const targetPage = page ?? (newProjects ? NEW_PROJECTS_PAGE : useSettingsDialog.getState().pageId);
-  await loadBuiltinPages({ pageId: targetPage });
+  await loadBuiltinPages({ pageId: targetPage, development });
   // Like a launch into the open window: go to the page, keep the edits not applied yet.
   if (useSettingsDialog.getState().open) relaunchSettings({ page, newProjects });
   else openSettings(page, { newProjects });
@@ -75,16 +73,13 @@ async function showSettings(page?: string, newProjects = false) {
 
 const useAssignShortcutOpen = () => useAssignShortcut((s) => s.actionId !== null);
 
-export function activate(): () => void {
+export function activate({ development = false } = {}): () => void {
   const disposers = [
     trackRuntimeSettings({ probeSystemHotkeys: true }),
     startSettingsWarnings(),
     trackIconThemePages(),
-    activatePythonStatus(),
-    activatePhpStatus(),
     unloadBuiltinPages,
     registerOverlay({ id: "settings.dialog", component: LazySettingsDialog }),
-    registerOverlay({ id: "settings.projectStructure", component: LazyProjectStructureDialog }),
     registerOverlay({ id: "settings.presentationAssistant", component: PresentationAssistant }),
     activateFileTypes(),
     registerOverlay({
@@ -98,28 +93,8 @@ export function activate(): () => void {
       ...appearanceToggleActions(),
       presentationAssistantAction(),
       ...navigationBarActions(),
-      ...settingsActions((page, newProjects) => showSettings(page, newProjects)),
+      ...settingsActions((page, newProjects) => showSettings(page, newProjects, development)),
       {
-        id: "file.projectStructure",
-        title: "Project Structure…",
-        category: "File",
-        icon: "project-structure",
-        keywords: ["project structure", "sdk", "jdk", "modules", "libraries", "facets", "artifacts", "sources"],
-        run: ({ arg }) => openProjectStructure(typeof arg === "string" ? arg : undefined),
-      },
-      {
-        // IDEA's Open Module Settings (F4 / ⌘↓ on a module in the Project view): Project
-        // Structure › Modules with the module holding `arg` (a path) selected.
-        id: "project.openModuleSettings",
-        title: "Open Module Settings",
-        category: "Project View",
-        icon: "project-structure",
-        when: "projectOpen",
-        keywords: ["module settings", "project structure", "module"],
-        run: ({ arg }) => openModuleSettings(typeof arg === "string" ? arg : undefined),
-      },
-      {
-        // Search Everywhere's ⌥↵ on an action (arg: the action id).
         id: "settings.assignShortcut",
         title: "Assign Shortcut…",
         category: "Settings",
@@ -129,10 +104,32 @@ export function activate(): () => void {
         },
       },
     ]),
-    provideSettingsSearchIndex(settingsSearchEntries),
+    provideSettingsSearchIndex(() => settingsSearchEntries(development)),
     // navigate.back / forward drive the page history while Settings is open.
     trackPageHistoryActions(),
     isTauri() ? installSettingsHost() : () => {},
   ];
+  if (development) {
+    disposers.push(
+      registerOverlay({ id: "settings.projectStructure", component: LazyProjectStructureDialog }),
+      registerActions([
+        {
+          id: "file.projectStructure",
+          title: "Project Structure…",
+          category: "File",
+          icon: "project-structure",
+          run: ({ arg }) => openProjectStructure(typeof arg === "string" ? arg : undefined),
+        },
+        {
+          id: "project.openModuleSettings",
+          title: "Open Module Settings",
+          category: "Project View",
+          icon: "project-structure",
+          when: "projectOpen",
+          run: ({ arg }) => openModuleSettings(typeof arg === "string" ? arg : undefined),
+        },
+      ]),
+    );
+  }
   return () => disposers.reverse().forEach((d) => d());
 }

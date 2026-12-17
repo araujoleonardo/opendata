@@ -4,7 +4,17 @@ use ide_db::{
 };
 use std::{path::Path, sync::Arc};
 
+/// As the host finds it.
+fn jdbc_runtime(cache: &Path) -> IdeResult<ide_db::JdbcRuntime> {
+    let jdks = ide_sdk::java::installed_jdks();
+    let java = ide_sdk::java::java_runtime(&jdks, 17)
+        .ok_or_else(|| ide_core::IdeError::invalid("Install a Java 17 or newer runtime"))?;
+    let bridge_jar = ide_sdk::java::jdbc_bridge_jar(cache).expect("JDBC bridge installed");
+    Ok(ide_db::JdbcRuntime { java: ide_sdk::java::java_executable(&java.home), bridge_jar })
+}
+
 fn manager(dir: &Path) -> DbManager {
+    ide_db::set_jdbc_runtime(jdbc_runtime);
     let ssh = Arc::new(ide_ssh::SshManager::new(dir.join("ssh.json")));
     DbManager::new(dir.join("project"), dir.join("passwords.json"), dir.join("history.json"), ssh)
         .with_global_sources(dir.join("global"))
