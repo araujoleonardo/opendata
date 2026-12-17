@@ -1,6 +1,7 @@
 import { showBackgroundTasks } from "./StatusBar";
 import { executeAction, getAction, registerActions } from "@/platform/actions";
 import { call, commands, isCancelled, isTauri } from "@/platform/ipc";
+import { setDatabaseWorkbench, useProductMode } from "@/platform/product";
 import { projectLocation } from "@/platform/remote";
 import { confirmProjectTrust } from "@/platform/projectTrust";
 import { closeProject, confirmLeaveProject, openProject, useProject } from "@/platform/project";
@@ -59,6 +60,15 @@ export function stopBackgroundProcesses() {
 /** Generic actions owned by the shell. */
 export function registerShellActions(): () => void {
   return registerActions([
+    {
+      id: "workbench.toggleDatabaseMode",
+      title: "Database Workbench",
+      category: "Window",
+      icon: "toolwindow-database",
+      keywords: ["sql", "data sources"],
+      toggled: () => useProductMode.getState().database,
+      run: () => setDatabaseWorkbench(!useProductMode.getState().database),
+    },
     {
       id: "file.openProject",
       title: "Open…",

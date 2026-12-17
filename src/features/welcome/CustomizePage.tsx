@@ -7,6 +7,7 @@ import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { executeAction } from "@/platform/actions";
 import { call, commands, isTauri } from "@/platform/ipc";
 import { defaultPreset, PRESET_TITLES } from "@/platform/keymap";
+import { useProductMode } from "@/platform/product";
 import { useProject } from "@/platform/project";
 import { Checkbox, Select, type SelectOption, T } from "@/ui";
 import { notifications } from "@/workbench/contributions";
@@ -80,6 +81,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 export function CustomizePage() {
   const settings = useProject((s) => s.settings);
+  const databaseMode = useProductMode((s) => s.database);
   const pref = useSession((s) => s.reopenPref);
   const v = customizeView(settings);
   // Optimistic value while a write is in flight (and the only value outside Tauri).
@@ -108,6 +110,13 @@ export function CustomizePage() {
 
   return (
     <div className={styles.customize}>
+      <Section title={tx("Workbench")}>
+        <Checkbox
+          checked={databaseMode}
+          label="Database Workbench"
+          onChange={() => void executeAction("workbench.toggleDatabaseMode")}
+        />
+      </Section>
       <Section title="Color theme">
         <Field label="Theme">
           <Select<Theme>

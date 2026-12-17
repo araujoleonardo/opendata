@@ -74,6 +74,7 @@ import {
   watchIdleConnections,
 } from "./store";
 
+import { useProductMode } from "@/platform/product";
 import { DB_OUTPUT_WINDOW, outputDestination, RESULTS_VIEW, revealDatabaseResults } from "./outputDestination";
 
 function registerResultsDestination() {
@@ -168,11 +169,11 @@ function tableTarget(arg: unknown): TableCommandTarget {
 
 /** The Database window, on the stripe by default only while the project has data sources. */
 function registerDatabaseWindow(): () => void {
-  let withSources: boolean | null = null;
+  let onStripe: boolean | null = null;
   let dispose = () => {};
   const sync = (next: boolean) => {
-    if (next === withSources) return;
-    withSources = next;
+    if (next === onStripe) return;
+    onStripe = next;
     // Registering the same id again replaces the contribution in place.
     dispose = registerToolWindow({
       id: DB_TOOL_WINDOW,
@@ -190,8 +191,9 @@ function registerDatabaseWindow(): () => void {
   let probe = 0;
   const check = () => {
     const seq = ++probe;
-    sync(false);
-    if (!useProject.getState().project) return;
+    const { database } = useProductMode.getState();
+    sync(database);
+    if (database || !useProject.getState().project) return;
     Promise.resolve()
       .then(() => call(commands.dbSources()))
       .then(
@@ -201,13 +203,20 @@ function registerDatabaseWindow(): () => void {
   };
   check();
   const offSources = useDatabase.subscribe((s) => {
-    if (s.loaded) sync(s.sources.length > 0 || (s.foldersLoaded && s.folders.length > 0));
+    if (s.loaded)
+      sync(useProductMode.getState().database || s.sources.length > 0 || (s.foldersLoaded && s.folders.length > 0));
   });
   const offProject = useProject.subscribe((s, prev) => {
     if (s.project?.root !== prev.project?.root) check();
   });
+  const offMode = useProductMode.subscribe(({ database }) => {
+    const s = useDatabase.getState();
+    if (s.loaded) sync(database || s.sources.length > 0 || (s.foldersLoaded && s.folders.length > 0));
+    else check();
+  });
   return () => {
     probe++;
+    offMode();
     offSources();
     offProject();
     dispose();
@@ -438,6 +447,15 @@ export function activate(): () => void {
           if (!current()) return;
           openSourceDialog(null);
         },
+      },
+      {
+        id: "db.newDataSourceFromFile",
+        title: "Data Source from File…",
+        category: "Tools",
+        icon: "folder",
+        keywords: ["sqlite", "duckdb", "database file"],
+        when: "projectOpen",
+        run: async () => (await import("./treeMenu")).sourceFromFile(),
       },
       {
         id: "db.openConsole",

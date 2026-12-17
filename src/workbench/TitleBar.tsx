@@ -1,3 +1,4 @@
+import { useProductMode } from "@/platform/product";
 import { ContributedToolbar } from "./ContributedToolbar";
 import { useMemo, useRef, useState } from "react";
 import clsx from "clsx";
@@ -242,9 +243,10 @@ export function gearMenuItems(
 function useToolbar() {
   const map = useContributions((s) => s.titleItems);
   const saved = useMainToolbarSettings();
-  const shown = useMemo(() => resolveToolbar(saved, map.values()), [saved, map]);
+  const databaseMode = useProductMode((s) => s.database);
+  const shown = useMemo(() => resolveToolbar(saved, map.values(), databaseMode), [saved, map, databaseMode]);
   const toggle = (id: string) => {
-    const layout = editableToolbar(saved, map.values());
+    const layout = editableToolbar(saved, map.values(), databaseMode);
     const side = map.get(id)?.align ?? (id === SEARCH_ENTRY ? "right" : "left");
     void saveToolbar(toggleWidget(layout, id, side));
   };

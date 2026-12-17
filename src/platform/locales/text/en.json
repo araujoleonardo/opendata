@@ -1,4 +1,11 @@
 {
+  "Database Workbench": "Database Workbench",
+  "Open a folder for your data sources and SQL files.": "Open a folder for your data sources and SQL files.",
+  "Open Folder": "Open Folder",
+  "Recent SQL Files": "Recent SQL Files",
+  "No recent SQL files": "No recent SQL files",
+  "Workbench": "Workbench",
+  "Data Source from File…": "Data Source from File…",
   "1 memory read": "1 memory read",
   "API key limit": "API key limit",
   "Additional command line parameters": "Additional command line parameters",

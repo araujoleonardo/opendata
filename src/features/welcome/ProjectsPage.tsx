@@ -3,6 +3,7 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type M
 import clsx from "clsx";
 import { executeAction, useActions } from "@/platform/actions";
 import { shortcutLabel } from "@/platform/keymap";
+import { useProductMode } from "@/platform/product";
 import { useProject } from "@/platform/project";
 import { useRemoteProgress } from "@/platform/remote";
 import { stageLabel } from "@/features/remote-dev/model";
@@ -35,18 +36,27 @@ function HeaderButtons() {
   const opening = useProject((s) => s.opening);
   const canCreate = useActions((s) => s.actions.has("file.newProject"));
   const openKey = shortcutLabel("file.openProject");
+  const databaseMode = useProductMode((s) => s.database);
   const [moreOpen, setMoreOpen] = useState(false);
   const more = useRef<HTMLButtonElement>(null);
-  const primary = [
-    { id: "file.newProject", label: "New Project", icon: "plus", available: canCreate, disabled: opening },
-    {
-      id: "file.openProject",
-      label: "Open",
-      icon: "folder-open",
-      title: openKey ? tx`Open (${openKey})` : undefined,
-      available: true,
-      disabled: opening,
-    },
+  const open = {
+    id: "file.openProject",
+    label: databaseMode ? "Open Folder" : "Open",
+    icon: "folder-open",
+    title: openKey && !databaseMode ? tx`Open (${openKey})` : undefined,
+    available: true,
+    disabled: opening,
+  };
+  const create = { id: "file.newProject", label: "New Project", icon: "plus", available: canCreate, disabled: opening };
+  const primary: {
+    id: string;
+    label: string;
+    icon: string;
+    title?: string;
+    available: boolean;
+    disabled?: boolean;
+  }[] = [
+    ...(databaseMode ? [open, create] : [create, open]),
     { id: "vcs.clone", label: "Clone Repository", icon: "branch", available: canClone },
     { id: "remote.connect", label: "Remote Development", icon: "remote", available: canRemote, disabled: opening },
   ];
@@ -110,6 +120,27 @@ function Landing() {
   const canRemote = useActions((s) => s.actions.has("remote.connect"));
   const opening = useProject((s) => s.opening);
   const shortcut = shortcutLabel("file.openProject");
+  const databaseMode = useProductMode((s) => s.database);
+  if (databaseMode) {
+    return (
+      <div className={styles.landing}>
+        <div className={styles.landingTitle}>
+          <T>Database Workbench</T>
+        </div>
+        <p className={styles.landingText}>
+          <T>Open a folder for your data sources and SQL files.</T>
+        </p>
+        <Button
+          variant="primary"
+          icon="folder-open"
+          disabled={opening}
+          onClick={() => void executeAction("file.openProject")}
+        >
+          <T>Open Folder</T>
+        </Button>
+      </div>
+    );
+  }
   return (
     <div className={styles.landing}>
       <div className={styles.landingTitle}>

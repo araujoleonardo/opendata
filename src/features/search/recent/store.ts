@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-export type RecentPopupKind = "files" | "locations";
+export type RecentPopupKind = "files" | "sql" | "locations";
 
 interface RecentPopupState {
   open: RecentPopupKind | null;
@@ -27,8 +27,8 @@ export const useRecentPopup = create<RecentPopupState>(() => ({
 export function showRecentPopup(kind: RecentPopupKind) {
   const s = useRecentPopup.getState();
   if (s.open === kind) {
-    if (kind === "files") useRecentPopup.setState({ editedOnly: !s.editedOnly });
-    else useRecentPopup.setState({ changedOnly: !s.changedOnly });
+    if (kind === "locations") useRecentPopup.setState({ changedOnly: !s.changedOnly });
+    else useRecentPopup.setState({ editedOnly: !s.editedOnly });
     return;
   }
   useRecentPopup.setState({

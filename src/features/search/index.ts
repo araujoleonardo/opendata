@@ -423,6 +423,18 @@ export function activate(): void | (() => void) {
         },
       },
       {
+        id: "navigate.recentSqlFiles",
+        title: "Recent SQL Files",
+        category: "Navigate",
+        icon: "history",
+        keywords: ["database", "query console"],
+        when: "projectOpen",
+        run: () => {
+          closeAllPopups("recent");
+          showRecentPopup("sql");
+        },
+      },
+      {
         id: "navigate.switcher",
         title: "Switcher",
         category: "Navigate",

@@ -12,6 +12,7 @@ import { flushSync } from "react-dom";
 import clsx from "clsx";
 import { editorsFor, getNavigationHistory } from "@/editor/api";
 import { call, commands, type OutlineItem } from "@/platform/ipc";
+import { hasFileType } from "@/platform/fileTypes";
 import { monoFontFamily } from "@/platform/fonts";
 import { shortcutLabel } from "@/platform/keymap";
 import { useProject } from "@/platform/project";
@@ -75,7 +76,7 @@ function textAfterCaret(target: EventTarget): boolean {
 export function RecentPopupsOverlay() {
   const open = useRecentPopup((s) => s.open);
   const session = useRecentPopup((s) => s.session);
-  if (open === "files") return <RecentFilesDialog key={session} />;
+  if (open === "files" || open === "sql") return <RecentFilesDialog key={session} sqlOnly={open === "sql"} />;
   if (open === "locations") return <RecentLocationsDialog />;
   return null;
 }
@@ -133,12 +134,15 @@ function rememberFilesSize(size: { w: number; h: number }) {
 // ---------------------------------------------------------------------------
 // ⌘E — Recent Files; ⌃⇥ — Switcher (open editors only, no speed search)
 
-function RecentFilesDialog() {
+const SQL_EXTENSIONS = new Set(["sql", "ddl", "dml", "psql", "pgsql", "mysql"]);
+
+function RecentFilesDialog({ sqlOnly }: { sqlOnly: boolean }) {
   const editedOnly = useRecentPopup((s) => s.editedOnly);
   const switcher = useRecentPopup((s) => s.switcher);
   const step = useRecentPopup((s) => s.step);
   const edited = useTracking((s) => s.edited);
   const root = useProject((s) => s.project?.root ?? null);
+  const fileSettings = useProject((s) => (sqlOnly ? s.settings?.files : undefined));
   const viewRoots = useProjectViewRoots((s) => s.roots);
   const labelled = useMemo(
     () =>
@@ -195,14 +199,19 @@ function RecentFilesDialog() {
     return tabs
       ? switcherItems(paths ?? [], tabs, query, root, labelled).filter((f) => !removed.has(f.path))
       : filterRecentFiles(
-          (paths ?? []).filter((p) => !removed.has(p)),
+          (paths ?? []).filter(
+            (p) => !removed.has(p) && (!sqlOnly || hasFileType(p, ["sql"], SQL_EXTENSIONS, fileSettings, root)),
+          ),
           query,
           { root, labelled, edited, editedOnly },
         );
-  }, [paths, tabs, removed, query, root, labelled, edited, editedOnly, originVersion]);
+  }, [paths, tabs, removed, query, root, labelled, edited, editedOnly, originVersion, sqlOnly, fileSettings]);
   const sharedNames = useMemo(() => sharedFileNames(files), [files]);
   const fileRows = useMemo(() => files.map((f) => ({ ...f, key: f.path })), [files]);
-  const tools = useMemo(() => switcherToolWindows(toolWindows.values(), !!root, query), [toolWindows, root, query]);
+  const tools = useMemo(
+    () => (sqlOnly ? [] : switcherToolWindows(toolWindows.values(), !!root, query)),
+    [sqlOnly, toolWindows, root, query],
+  );
   const fIndex = files.length
     ? Math.min(fileIndex ?? initialFileIndex(files, activePath, query), files.length - 1)
     : -1;
@@ -323,7 +332,7 @@ function RecentFilesDialog() {
       void removeSelected();
       return;
     }
-    if (e.key === "Tab" || ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !query)) {
+    if (!sqlOnly && (e.key === "Tab" || ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !query))) {
       e.preventDefault();
       e.stopPropagation();
       setFileSelection(SINGLE_FIRST);
@@ -349,9 +358,15 @@ function RecentFilesDialog() {
     }
   };
 
-  const recentShortcut = shortcutLabel("navigate.recentFiles");
+  const recentShortcut = shortcutLabel(sqlOnly ? "navigate.recentSqlFiles" : "navigate.recentFiles");
   const locationsShortcut = shortcutLabel("navigate.recentLocations");
-  const title = switcher ? "Switcher" : editedOnly ? "Recently Edited Files" : "Recent Files";
+  const title = sqlOnly
+    ? "Recent SQL Files"
+    : switcher
+      ? "Switcher"
+      : editedOnly
+        ? "Recently Edited Files"
+        : "Recent Files";
   const footerPath = (selected?.editor ? selected.rel : selected?.path) ?? (selectedTool ? "" : (root ?? ""));
   return (
     <Dialog
@@ -395,7 +410,7 @@ function RecentFilesDialog() {
             <Checkbox
               checked={editedOnly}
               onChange={() => {
-                showRecentPopup("files");
+                showRecentPopup(sqlOnly ? "sql" : "files");
                 inputRef.current?.focus();
               }}
               label={
@@ -413,34 +428,36 @@ function RecentFilesDialog() {
         data-autofocus={switcher ? "" : undefined}
         onKeyDown={switcher ? onKeyDown : undefined}
       >
-        <div className={styles.tools}>
-          <List
-            items={tools}
-            getKey={(t) => t.tw.id}
-            activeIndex={effectiveColumn === "tools" ? tIndex : -1}
-            onActiveChange={(i) => {
-              setFileSelection(SINGLE_FIRST);
-              setToolIndex(i);
-              setColumn("tools");
-            }}
-            onActivate={(t) => openTool(t.tw)}
-            focusable={false}
-            aria-label="Tool windows"
-            renderItem={(t) => <ToolRow tw={t.tw} title={t.title} indices={t.indices} />}
-          />
-          {!switcher && (
-            <button
-              type="button"
-              className={styles.locationsLink}
-              onClick={() => afterClose(() => showRecentPopup("locations"))}
-            >
-              <span className={styles.name}>
-                <T>Recent Locations</T>
-              </span>
-              {locationsShortcut && <span className={styles.shortcut}>{locationsShortcut}</span>}
-            </button>
-          )}
-        </div>
+        {!sqlOnly && (
+          <div className={styles.tools}>
+            <List
+              items={tools}
+              getKey={(t) => t.tw.id}
+              activeIndex={effectiveColumn === "tools" ? tIndex : -1}
+              onActiveChange={(i) => {
+                setFileSelection(SINGLE_FIRST);
+                setToolIndex(i);
+                setColumn("tools");
+              }}
+              onActivate={(t) => openTool(t.tw)}
+              focusable={false}
+              aria-label="Tool windows"
+              renderItem={(t) => <ToolRow tw={t.tw} title={t.title} indices={t.indices} />}
+            />
+            {!switcher && (
+              <button
+                type="button"
+                className={styles.locationsLink}
+                onClick={() => afterClose(() => showRecentPopup("locations"))}
+              >
+                <span className={styles.name}>
+                  <T>Recent Locations</T>
+                </span>
+                {locationsShortcut && <span className={styles.shortcut}>{locationsShortcut}</span>}
+              </button>
+            )}
+          </div>
+        )}
         <div className={styles.files}>
           <List
             items={files}
@@ -461,7 +478,9 @@ function RecentFilesDialog() {
                       ? tx("No edited files")
                       : query
                         ? tx("No matching files")
-                        : tx("No recent files")}
+                        : sqlOnly
+                          ? tx("No recent SQL files")
+                          : tx("No recent files")}
                 </span>
               )
             }

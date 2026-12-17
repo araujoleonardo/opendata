@@ -27,6 +27,7 @@ import {
 } from "./store";
 import { readClipboardPlainText } from "@/platform/clipboard";
 import { commandSession } from "@/platform/hostCommands";
+import { projectRequest } from "./requests";
 import { dumpScope, mysqlDumpScope } from "./dumpTools";
 
 const act = (
@@ -42,9 +43,10 @@ const act = (
 
 const sep: MenuItem = { kind: "separator" };
 
-async function sourceFromFile() {
+export async function sourceFromFile() {
+  const current = projectRequest();
   const file = await choosePath({ directory: false, title: tx("Database File") });
-  if (file === null) return;
+  if (file === null || !current()) return;
   const preset = /\.duckdb$/i.test(file) ? vendorPreset(vendorById("duckdb")!) : { driver: "sqlite" as const };
   openSourceDialog(null, { ...preset, file, name: fileSourceName(file) });
 }
@@ -82,7 +84,7 @@ function dataSourceItems(): MenuItem[] {
         ...VENDORS.filter((v) => !recentIds.has(v.id)).map(vendorItem),
       ],
     },
-    { label: "Data Source from File…", icon: "folder", run: () => void sourceFromFile() },
+    { kind: "action", action: "db.newDataSourceFromFile" },
     { label: "Data Source from URL…", icon: "external-link", run: () => openDialog({ kind: "sourceUrl" }) },
     { label: "Import from Clipboard", icon: "paste", run: () => void sourceFromClipboard() },
   ];

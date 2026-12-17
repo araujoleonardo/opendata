@@ -1,4 +1,9 @@
 {
+  "Database Workbench": "数据库工作台",
+  "Open a folder for your data sources and SQL files.": "打开用于存放数据源和 SQL 文件的文件夹。",
+  "Recent SQL Files": "最近的 SQL 文件",
+  "No recent SQL files": "暂无最近的 SQL 文件",
+  "Workbench": "工作台",
   "1 memory read": "读取记忆 1 次",
   "API key limit": "API 密钥限额",
   "Additional command line parameters": "附加命令行参数",

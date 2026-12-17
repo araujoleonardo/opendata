@@ -49,9 +49,14 @@ function defaultWidgets(items: Iterable<TitleItemContribution>): { left: string[
   return { left: [PROJECT_WIDGET, ...(left.includes(VCS_WIDGET) ? [] : [VCS_WIDGET]), ...left], right };
 }
 
-export function defaultToolbar(items: Iterable<TitleItemContribution>): ToolbarLayout {
+const DATABASE_TOOLBAR_ACTIONS = ["db.newDataSource", "db.openConsole", "navigate.recentSqlFiles"];
+const GENERAL_WORKBENCH_WIDGETS = new Set(["run.widget", "agents.newTask"]);
+
+export function defaultToolbar(items: Iterable<TitleItemContribution>, databaseMode = false): ToolbarLayout {
   const { left, right } = defaultWidgets(items);
-  return { left, center: [], right: [...right, SEARCH_ENTRY], hidden: [] };
+  const hidden = databaseMode ? right.filter((id) => GENERAL_WORKBENCH_WIDGETS.has(id)) : [];
+  const actions = databaseMode ? DATABASE_TOOLBAR_ACTIONS.map((id) => ACTION_PREFIX + id) : [];
+  return { left, center: [], right: [...actions, ...right.filter((id) => !hidden.includes(id)), SEARCH_ENTRY], hidden };
 }
 
 /**
@@ -61,10 +66,11 @@ export function defaultToolbar(items: Iterable<TitleItemContribution>): ToolbarL
 export function resolveToolbar(
   saved: MainToolbarSettings | null | undefined,
   items: Iterable<TitleItemContribution>,
+  databaseMode = false,
 ): ShownToolbar {
   const list = [...items];
   if (!saved) {
-    const d = defaultToolbar(list);
+    const d = defaultToolbar(list, databaseMode);
     return { left: d.left, center: d.center, right: d.right };
   }
   const left = [...(saved.left ?? [])];
@@ -94,9 +100,10 @@ function insertAtDefault(side: string[], id: string, defaults: readonly string[]
 export function editableToolbar(
   saved: MainToolbarSettings | null | undefined,
   items: Iterable<TitleItemContribution>,
+  databaseMode = false,
 ): ToolbarLayout {
-  const list = [...items];
-  return { ...resolveToolbar(saved, list), hidden: saved ? [...(saved.hidden ?? [])] : [] };
+  if (!saved) return defaultToolbar(items, databaseMode);
+  return { ...resolveToolbar(saved, items), hidden: [...(saved.hidden ?? [])] };
 }
 
 export function widgetTitle(id: string, items: ReadonlyMap<string, TitleItemContribution>): string {

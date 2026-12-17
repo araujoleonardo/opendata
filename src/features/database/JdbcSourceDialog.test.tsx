@@ -8,7 +8,7 @@ import { SourceDialog } from "./SourceDialog";
 import { DatabaseDialogs } from "./Dialogs";
 import { JdbcDriverProfiles } from "./JdbcDriverProfiles";
 import { sourceIcon, sourceLabel } from "./model";
-import { newMenu, nodeMenu } from "./treeMenu";
+import { newMenu, nodeMenu, sourceFromFile } from "./treeMenu";
 import { useDatabase } from "./store";
 
 const backend = vi.hoisted(() => ({
@@ -306,7 +306,8 @@ describe("DuckDB data sources", () => {
   ])("opens $file as $type from the File action", async ({ file, type }) => {
     backend.pick.mockResolvedValueOnce(file);
     render(<DatabaseDialogs />);
-    openFromMenu("Data Source from File…");
+    expect(newMenu()).toContainEqual({ kind: "action", action: "db.newDataSourceFromFile" });
+    await act(sourceFromFile);
     const picker = await screen.findByRole("button", { name: "Data source type" });
     expect(picker).toHaveTextContent(type);
     expect(screen.getByLabelText("File:")).toHaveValue(file);
