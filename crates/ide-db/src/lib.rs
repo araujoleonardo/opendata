@@ -711,7 +711,7 @@ impl DbManager {
     }
 
     /// Where the saved passwords of data source `id` live: app-wide for a global one.
-    fn saved_for(&self, id: &str) -> &SecretStore {
+    fn saved_for(&self, id: &str) -> &Arc<SecretStore> {
         match &self.global {
             Some((_, store)) if self.sources().is_ok_and(|sources| sources.iter().any(|s| s.id == id && s.global)) => {
                 store
@@ -911,8 +911,8 @@ impl DbManager {
             return reject_duck_lake_password(password.as_deref());
         }
         let (store, key) = match source.as_ref() {
-            Some(source) => (self.store_of(source), self.password_key(source)),
-            None => (&self.saved_passwords, id.to_owned()),
+            Some(source) => (Arc::clone(self.store_of(source)), self.password_key(source)),
+            None => (Arc::clone(&self.saved_passwords), id.to_owned()),
         };
         self.remember(store, key, password, save).await
     }
@@ -929,10 +929,19 @@ impl DbManager {
             let save = self.ssh.config(&c).map(|c| c.save_secret).unwrap_or(save);
             return self.ssh.set_secret(&c, secret, save);
         }
-        self.remember(self.saved_for(id), secrets::ssh_key(id), secret, save).await
+        match self.remember(Arc::clone(self.saved_for(id)), secrets::ssh_key(id), secret, save).await {
+            Err(e) if e.kind == ErrorKind::Unavailable => Ok(()),
+            result => result,
+        }
     }
 
-    async fn remember(&self, store: &SecretStore, key: String, secret: Option<String>, save: bool) -> IdeResult<()> {
+    async fn remember(
+        &self,
+        store: Arc<SecretStore>,
+        key: String,
+        secret: Option<String>,
+        save: bool,
+    ) -> IdeResult<()> {
         match &secret {
             Some(p) => {
                 self.session_passwords.lock().insert(key.clone(), p.clone());
@@ -941,18 +950,18 @@ impl DbManager {
                 self.session_passwords.lock().remove(&key);
             }
         }
-        let result = match (secret, save) {
-            (Some(p), true) => store.set(&key, &p),
+        tokio::task::spawn_blocking(move || match (secret, save) {
+            (Some(p), true) => store.set(&key, &p).map_err(|e| {
+                tracing::warn!("could not save the password: {}", e.message);
+                IdeError::unavailable(format!("The credential was kept for this session only. {}", e.message))
+            }),
             _ => {
                 store.delete(&key);
                 Ok(())
             }
-        };
-        if let Err(e) = result {
-            // The session copy still works; the user is asked again next time.
-            tracing::warn!("could not save the password: {}", e.message);
-        }
-        Ok(())
+        })
+        .await
+        .map_err(|e| IdeError::internal(e.to_string()))?
     }
 
     async fn secret(&self, source: &DataSource, key: String, saved: bool) -> Option<String> {
@@ -2712,6 +2721,22 @@ mod tests {
         {
             assert!(db.external_config(&DataSource { driver, ..source.clone() }).is_ok(), "{driver:?}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_failed_password_save_is_reported_and_keeps_the_session_copy() -> IdeResult<()> {
+        let tmp = tempfile::tempdir()?;
+        let db = manager(tmp.path());
+        // An unreadable index makes persistence fail even with a working credential store.
+        std::fs::create_dir_all(tmp.path().join("data/db-passwords.json"))?;
+        let error = db.set_password("s1", Some("fixture-password".into()), true).await.unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Unavailable);
+        assert!(error.message.contains("kept for this session only"));
+        let source =
+            DataSource { id: "s1".into(), driver: DbDriver::Postgres, save_password: true, ..Default::default() };
+        assert_eq!(db.password(&source).await.as_deref(), Some("fixture-password"));
+        assert_eq!(manager(tmp.path()).password(&source).await, None);
+        Ok(())
     }
 
     #[tokio::test]

@@ -28,22 +28,23 @@
   font-size: var(--fs-tiny);
   line-height: 15px;
 }
-.logo {
-  flex: none;
-  width: 40px;
-  height: 40px;
+.brandLogo {
+  width: 128px;
+  max-width: 100%;
+}
+.logo,
+.darkLogo {
+  display: block;
+  width: 100%;
+  height: auto;
   -webkit-user-drag: none;
 }
-.brandText {
-  display: flex;
-  flex-direction: column;
-  align-self: stretch;
-  justify-content: center;
-  min-width: 0;
-  line-height: 18px;
+.darkLogo,
+:global([data-theme^="dark"]) .logo {
+  display: none;
 }
-.appName {
-  color: var(--fg-strong);
+:global([data-theme^="dark"]) .darkLogo {
+  display: block;
 }
 .version {
   color: var(--fg-muted);
@@ -95,6 +96,11 @@
 @media (max-width: 560px) {
   .sidebar {
     width: 160px;
+  }
+  .brand {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 0;
   }
   .tagline {
     display: none;

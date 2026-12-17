@@ -10,7 +10,8 @@ import { stageLabel, useConnectDialog } from "@/features/remote-dev/model";
 import { Icon, IconButton, Menu, ProgressBar, Spinner, type MenuItem, Button, T } from "@/ui";
 import { useSettingsPages } from "@/workbench/contributions";
 import { ErrorBoundary, Slot } from "@/workbench/ErrorBoundary";
-import logo from "@/assets/openidea-logo.svg";
+import wordmark from "@/assets/opendata-wordmark.svg";
+import darkWordmark from "@/assets/opendata-wordmark-dark.svg";
 import { CustomizePage } from "./CustomizePage";
 import { ProjectsPage } from "./ProjectsPage";
 import { loadRecent, useRecent } from "./recent";
@@ -162,13 +163,11 @@ export function WelcomeView() {
     <div className={styles.welcome}>
       <aside className={styles.sidebar}>
         <div className={styles.brand}>
-          <img className={styles.logo} src={logo} alt="" draggable={false} />
-          <span className={styles.brandText}>
-            <span className={styles.appName}>
-              <T>OpenIDEA</T>
-            </span>
-            {version && <span className={styles.version}>{version}</span>}
+          <span className={styles.brandLogo} role="img" aria-label="OpenData">
+            <img className={styles.logo} src={wordmark} alt="" draggable={false} />
+            <img className={styles.darkLogo} src={darkWordmark} alt="" draggable={false} />
           </span>
+          {version && <span className={styles.version}>{version}</span>}
         </div>
         <p className={styles.tagline}>{t("app.about.tagline")}</p>
         <nav className={styles.nav} aria-label={tx("Welcome")}>

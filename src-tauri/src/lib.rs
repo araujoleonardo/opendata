@@ -1,4 +1,4 @@
-//! OpenIDEA desktop shell: wires the backend crates into Tauri.
+//! OpenData desktop shell: wires the backend crates into Tauri.
 //!
 //! This crate is glue only. `commands/<domain>.rs` holds the commands only the desktop runs; the
 //! Tauri adapters of project-host commands are derived from their `ide-host` declarations. No
@@ -242,7 +242,7 @@ pub fn run() {
                 let handle = app.handle().clone();
                 app.dialog()
                     .message(error)
-                    .title("OpenIDEA")
+                    .title("OpenData")
                     .kind(tauri_plugin_dialog::MessageDialogKind::Error)
                     .show(move |_| handle.exit(1));
                 return Ok(());
@@ -380,7 +380,7 @@ pub fn run() {
         _ => {}
     })
     .build(context)
-    .expect("error while running OpenIDEA")
+    .expect("error while running OpenData")
     .run(move |app, event| {
         match &event {
             tauri::RunEvent::ExitRequested { code: None, api, .. }

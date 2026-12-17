@@ -518,7 +518,7 @@ test("creates, validates cron, runs, inspects provenance, exports/imports .autom
   // Verify dashboard row, default-off login service, inline toggle registration, and status bar item
   await expect(page.getByTestId("scheduler-host-pill")).toContainText("1 active schedule");
   await expect(page.getByTestId("scheduler-host-pill")).not.toContainText("Auto-starts on login");
-  await editor.getByRole("checkbox", { name: "Keep automations running when OpenIDEA is closed" }).click();
+  await editor.getByRole("checkbox", { name: "Keep automations running when OpenData is closed" }).click();
   await expect(page.getByTestId("scheduler-host-pill")).toContainText("Auto-starts on login");
   await expect(page.getByTestId("status-scheduler-button")).toContainText("1 scheduled");
 
@@ -941,7 +941,7 @@ test("manages status-bar scheduler popover, Settings › Agents › Automations 
   await expect(settingsPage).toBeVisible();
   await expect(settingsPage).toContainText("OS login service idle");
 
-  await settingsPage.getByRole("checkbox", { name: "Keep automations running when OpenIDEA is closed" }).click();
+  await settingsPage.getByRole("checkbox", { name: "Keep automations running when OpenData is closed" }).click();
   await settingsPage.getByRole("button", { name: "Default missed schedule policy" }).click();
   await page.getByRole("option", { name: "Skip missed runs until next scheduled tick" }).click();
 
@@ -1138,7 +1138,7 @@ test("requires McpConfirmHost confirmation even when MCP brave mode is enabled a
       {
         type: "tool",
         id: "mcp-preview-1",
-        title: "OpenIDEA · preview_automation_schedule",
+        title: "OpenData · preview_automation_schedule",
         kind: "read",
         status: "completed",
         locations: [],
@@ -1150,7 +1150,7 @@ test("requires McpConfirmHost confirmation even when MCP brave mode is enabled a
       {
         type: "tool",
         id: "mcp-save-live-1",
-        title: "OpenIDEA · save_automation (Weekday PR & CI Triage)",
+        title: "OpenData · save_automation (Weekday PR & CI Triage)",
         kind: "other",
         status: "running",
         locations: [],
@@ -1269,7 +1269,7 @@ test("requires McpConfirmHost confirmation even when MCP brave mode is enabled a
       {
         type: "tool",
         id: "mcp-list-1",
-        title: "OpenIDEA · list_automations",
+        title: "OpenData · list_automations",
         kind: "read",
         status: "completed",
         locations: [],
@@ -1295,7 +1295,7 @@ test("requires McpConfirmHost confirmation even when MCP brave mode is enabled a
       {
         type: "tool",
         id: "mcp-save-blocked-1",
-        title: "OpenIDEA · save_automation (Follow-up CI Sweep)",
+        title: "OpenData · save_automation (Follow-up CI Sweep)",
         kind: "other",
         status: "failed",
         locations: [],
@@ -1306,7 +1306,7 @@ test("requires McpConfirmHost confirmation even when MCP brave mode is enabled a
       },
       {
         type: "agent",
-        text: "Triaged **3 open pull requests** (all green except `#7319`, which has 1 macOS check still running).\n\nOpenIDEA rejected the `save_automation` tool call because unattended scheduled runs cannot create, modify, enable, delete, or trigger automations recursively. Ask in an interactive session if you want to add a separate follow-up schedule.",
+        text: "Triaged **3 open pull requests** (all green except `#7319`, which has 1 macOS check still running).\n\nOpenData rejected the `save_automation` tool call because unattended scheduled runs cannot create, modify, enable, delete, or trigger automations recursively. Ask in an interactive session if you want to add a separate follow-up schedule.",
       },
     ];
 
@@ -1330,7 +1330,7 @@ test("requires McpConfirmHost confirmation even when MCP brave mode is enabled a
   await expect(processGroup).toBeVisible();
   await processGroup.click();
 
-  const failedSummary = page.locator("summary", { hasText: "OpenIDEA · save_automation (Follow-up CI Sweep)" });
+  const failedSummary = page.locator("summary", { hasText: "OpenData · save_automation (Follow-up CI Sweep)" });
   await expect(failedSummary).toBeVisible();
   await failedSummary.click();
   await expect(
@@ -1456,7 +1456,7 @@ test("requires McpConfirmHost confirmation even when MCP brave mode is enabled a
   await editDialog.getByRole("button", { name: "Cancel" }).click();
   await expect(editDialog).toHaveCount(0);
 
-  // Open self-chaining Run #2 showing `OpenIDEA · schedule_next_run` succeeding unattended (`completed`, no dialog!)
+  // Open self-chaining Run #2 showing `OpenData · schedule_next_run` succeeding unattended (`completed`, no dialog!)
   await page.evaluate(async () => {
     const storeMod = "/src/features/agents/store.ts";
     const { useAgents, openTask } = await import(/* @vite-ignore */ storeMod);
@@ -1515,7 +1515,7 @@ test("requires McpConfirmHost confirmation even when MCP brave mode is enabled a
       {
         type: "tool",
         id: "mcp-next-run-ok",
-        title: "OpenIDEA · schedule_next_run (delayMinutes: 137)",
+        title: "OpenData · schedule_next_run (delayMinutes: 137)",
         kind: "other",
         status: "completed",
         locations: [],
@@ -1558,7 +1558,7 @@ test("requires McpConfirmHost confirmation even when MCP brave mode is enabled a
     await openTask("farm-bot-run-2");
   });
 
-  const nextRunSummary = page.locator("summary", { hasText: "OpenIDEA · schedule_next_run (delayMinutes: 137)" });
+  const nextRunSummary = page.locator("summary", { hasText: "OpenData · schedule_next_run (delayMinutes: 137)" });
   await expect(nextRunSummary).toBeVisible();
   await nextRunSummary.click();
   await expect(page.locator("pre", { hasText: '"allowAgentSchedule": true' })).toBeVisible();

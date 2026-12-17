@@ -123,7 +123,7 @@ describe("Gradle task debugging", () => {
     }) as unknown as RunConfig;
 
   it("gives every forked JVM of any other task the agent through an init script, and attaches to it", async () => {
-    // A custom JavaExec task (#8824): no name OpenIDEA knows, so not `--debug-jvm`.
+    // A custom JavaExec task (#8824): no name OpenData knows, so not `--debug-jvm`.
     expect(await debugWithAgent(gradle([":app:runServer"]))).toBe(true);
     expect(h.launch!.args[0]).toBe("--init-script");
     expect(h.launch!.args.slice(2)).toEqual([":app:runServer"]);

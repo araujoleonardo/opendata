@@ -611,6 +611,44 @@ describe("unsubmitted edits", () => {
     expect(screen.getByRole("textbox", { name: "Edit name" })).toBeVisible();
   });
 
+  it("keeps the current page and its draft when an earlier page arrives late", async () => {
+    await edited();
+    fireEvent.click(button("Revert"));
+    let finish!: (result: unknown) => void;
+    backend.page.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    fireEvent.click(button("Next Page"));
+    fireEvent.click(screen.getByRole("columnheader", { name: /name/ }));
+    await act(async () => {});
+
+    fireEvent.doubleClick(await screen.findByRole("gridcell", { name: "Ann" }));
+    const input = screen.getByRole("textbox", { name: "Edit name" });
+    fireEvent.change(input, { target: { value: "Draft" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await act(async () =>
+      finish({ status: "ok", data: { ...page, result: { ...page.result, rows: [["2", "Earlier"]] } } }),
+    );
+    expect(screen.getByRole("gridcell", { name: "Draft" })).toBeVisible();
+    expect(screen.queryByRole("gridcell", { name: "Earlier" })).toBeNull();
+    expect(button("Submit")).toBeEnabled();
+  });
+
+  it("blocks repeated submissions and keeps the draft after a conflict", async () => {
+    await edited();
+    let finish!: (result: unknown) => void;
+    backend.applyEdits.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    const before = requests();
+    fireEvent.click(button("Submit"));
+    expect(button("Submit")).toBeDisabled();
+    expect(button("Reload Page")).toBeDisabled();
+    fireEvent.click(button("Submit"));
+    expect(backend.applyEdits).toHaveBeenCalledTimes(1);
+
+    await act(async () => finish({ status: "error", error: { kind: "invalidInput", message: "The row changed" } }));
+    expect(requests()).toBe(before);
+    expect(screen.getByRole("gridcell", { name: "Bob" })).toBeVisible();
+    expect(button("Submit")).toBeEnabled();
+  });
+
   it("submits them without asking", async () => {
     await edited();
     const before = requests();

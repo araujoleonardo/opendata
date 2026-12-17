@@ -272,7 +272,7 @@ export function PhoneGate({
             {screen.host ? (
               <T>Make sure the host is on. After it restarts, open one of its projects from the computer once.</T>
             ) : (
-              <T>Make sure OpenIDEA is running on the computer and it is online.</T>
+              <T>Make sure OpenData is running on the computer and it is online.</T>
             )}
           </p>
           <p className={styles.detail}>{screen.error}</p>
@@ -353,7 +353,7 @@ function PairScreen({
         setScanning(false);
         setFailed(
           e instanceof CameraDenied
-            ? t("OpenIDEA can't use the camera. Allow it in Settings, or paste the pairing code.")
+            ? t("OpenData can't use the camera. Allow it in Settings, or paste the pairing code.")
             : phoneError(e),
         );
       });
@@ -385,7 +385,7 @@ function PairScreen({
       </h1>
       <p className={styles.hint}>
         <T>
-          In OpenIDEA, choose Pair Mobile Device from the settings menu or the remote host menu. Scan the QR code or
+          In OpenData, choose Pair Mobile Device from the settings menu or the remote host menu. Scan the QR code or
           paste the pairing code here.
         </T>
       </p>

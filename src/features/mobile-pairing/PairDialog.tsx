@@ -163,12 +163,12 @@ function PairDialog({ remote }: { remote: RemoteSession | null }) {
               <p className={styles.lead} role="status">
                 {paired && remote
                   ? devices?.some((d) => d.id === paired.id) && tx`${paired.name} paired with ${remote.host}.`
-                  : t("Open OpenIDEA on your phone and scan this code.")}
+                  : t("Open OpenData on your phone and scan this code.")}
               </p>
             )}
             <p className={styles.hint}>
               {remote
-                ? tx`Your phone connects directly to ${remote.host}. This computer can be off while OpenIDEA Server is running on the host.`
+                ? tx`Your phone connects directly to ${remote.host}. This computer can be off while OpenData Server is running on the host.`
                 : t("The phone works with this computer's projects, agents, databases and repositories.")}
             </p>
             <p className={styles.hint}>

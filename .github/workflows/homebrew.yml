@@ -1,10 +1,7 @@
 name: Homebrew
 
-# Updates the cask in the project tap, l0ng-ai/homebrew-tap (scripts/homebrew-cask.ts), so
-# `brew install --cask l0ng-ai/tap/openidea` installs the new release. Release runs it after
-# publishing; run it by hand to write the cask of an existing tag again. Skipped for prereleases
-# and without the HOMEBREW_TAP_DEPLOY_KEY secret (the private half of a write deploy key on
-# l0ng-ai/homebrew-tap).
+# Writes the OpenData cask to the configured tap after a stable release.
+# The tap repository and its write deploy key are configured by the fork.
 on:
   workflow_call:
     inputs:
@@ -28,18 +25,18 @@ jobs:
     timeout-minutes: 30
     env:
       TAG: ${{ inputs.tag }}
-      TAP: l0ng-ai/homebrew-tap
+      TAP: ${{ vars.HOMEBREW_TAP_REPOSITORY }}
       HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
       GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Check tag and deploy key
+      - name: Check tag and tap configuration
         id: check
         run: |
           if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::notice::$TAG is not a stable release: the cask stays as is"
             echo "skip=true" >> "$GITHUB_OUTPUT"
-          elif [ -z "$HOMEBREW_TAP_DEPLOY_KEY" ]; then
-            echo "::notice::HOMEBREW_TAP_DEPLOY_KEY unset: not updating the cask for $TAG"
+          elif [ -z "$TAP" ] || [ -z "$HOMEBREW_TAP_DEPLOY_KEY" ]; then
+            echo "::notice::Homebrew tap repository or deploy key is unset: skipping $TAG"
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -59,17 +56,17 @@ jobs:
         run: gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p '*.dmg' -D assets
       - name: Write the cask
         if: steps.check.outputs.skip != 'true'
-        run: node scripts/homebrew-cask.ts "$TAG" assets tap/Casks/openidea.rb
+        run: node scripts/homebrew-cask.ts "$TAG" assets tap/Casks/opendata.rb
       - name: Push to the tap
         if: steps.check.outputs.skip != 'true'
         working-directory: tap
         run: |
-          git add Casks/openidea.rb
+          git add Casks/opendata.rb
           if git diff --cached --quiet; then
             echo "the cask is already at ${TAG#v}"
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "openidea ${TAG#v}"
+          git commit -m "opendata ${TAG#v}"
           git push

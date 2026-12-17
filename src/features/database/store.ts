@@ -499,7 +499,7 @@ function sourceMutation(id: string): () => boolean {
 /** The cached names come from the server before the visibility rules are applied. */
 function sourceMetadataKey(source: DataSource | undefined): string | undefined {
   if (!source) return undefined;
-  const { introspection, ...connection } = source;
+  const { introspection, savePassword: _savePassword, ...connection } = source;
   const metadata: DbIntrospection_Deserialize = {
     ...introspection,
     showSystem: !!introspection?.showSystem,
@@ -765,14 +765,14 @@ export async function saveSource(
 
 export async function saveSourceVisibility(id: string, available: string[], change: DbVisibilityChange): Promise<void> {
   if (!hostSupports("db_save_source_visibility"))
-    throw new Error(tx("Update the remote OpenIDEA server to edit visibility from the tree."));
+    throw new Error(tx("Update the remote OpenData server to edit visibility from the tree."));
   const current = projectRequest();
   try {
     await call(commands.dbSaveSourceVisibility(id, available, change));
   } catch (e) {
     // This command is deliberately separate: older hosts reject it before writing or disconnecting.
     if (message(e).includes("command db_save_source_visibility is not available remotely")) {
-      throw new Error(tx("Update the remote OpenIDEA server to edit visibility from the tree."), { cause: e });
+      throw new Error(tx("Update the remote OpenData server to edit visibility from the tree."), { cause: e });
     }
     throw e;
   }
@@ -1718,11 +1718,9 @@ function promptOf(id: string): string {
 function changesSchema(id: string, outcome: DbStatementOutcome): boolean {
   if (outcome.error) return false;
   const { text } = outcome.statement;
-  if (sqlDriverOf(sourceById(id)) === "duckdb") {
-    const first = /^\s*([a-z_][\w$]*)/i.exec(text)?.[1]?.toUpperCase() ?? lex(text, "duckdb").tokens[0]?.upper;
-    return /^(ATTACH|DETACH|USE|CREATE|DROP|ALTER|RENAME)$/.test(first ?? "");
-  }
-  return /^\s*(create|drop|alter|rename)\b/i.test(text);
+  const driver = sqlDriverOf(sourceById(id));
+  const first = /^\s*([a-z_][\w$]*)/i.exec(text)?.[1]?.toUpperCase() ?? lex(text, driver).tokens[0]?.upper ?? "";
+  return /^(CREATE|DROP|ALTER|RENAME)$/.test(first) || (driver === "duckdb" && /^(ATTACH|DETACH|USE)$/.test(first));
 }
 
 function outcomeUpdates(
@@ -1926,6 +1924,10 @@ async function run(
         commands.dbExecute(request, id, statements, skip, maxRows, schema || null, cellLimit, console, manual),
       ).catch((error: unknown) => {
         if (isCancelled(error)) progress?.onStatementCancelled();
+        else if (progress && !(error instanceof IpcError)) {
+          progress.onIncompleteDelivery();
+          return [];
+        }
         throw error;
       });
       outcomes.forEach((outcome, index) => progress?.emit({ type: "completed", index, outcome }));
@@ -1935,6 +1937,7 @@ async function run(
     if (!progress || statements.length === 1 || !hostSupports("db_execute_stream")) return execute();
     const outcomes: DbStatementOutcome[] = [];
     let received = false;
+    let terminal = false;
     let runningStatement = false;
     let acknowledged = false;
     let stopRequested = false;
@@ -1949,6 +1952,7 @@ async function run(
     channel.onmessage = (event) => {
       received = true;
       if (event.type === "done") {
+        terminal = true;
         if (event.error?.kind === "cancelled" && runningStatement) progress.onStatementCancelled();
         finish(event.error ? new IpcError(event.error) : null);
         return;
@@ -1986,6 +1990,10 @@ async function run(
       ) {
         if (stopRequested) throw new IpcError({ kind: "cancelled", message: tx("Cancelled") });
         return execute();
+      }
+      if (!terminal && (received || !(error instanceof IpcError)) && !isCancelled(error)) {
+        progress.onIncompleteDelivery();
+        return outcomes;
       }
       throw error;
     } finally {

@@ -228,6 +228,37 @@ async fn pages_sorts_filters_and_edits_in_a_transaction() -> IdeResult<()> {
     Ok(())
 }
 
+#[tokio::test]
+async fn concurrent_grid_change_rolls_back_the_batch() -> IdeResult<()> {
+    let (_tmp, db) = setup().await;
+    let c = CancellationToken::new();
+    let page = db.table_page("s1", "main", "users", Some("id = 1"), &[], 0, 10, &c).await?;
+    let cell = |col: usize| CellValue {
+        column: page.result.columns[col].name.clone(),
+        value: page.result.rows[0][col].clone(),
+    };
+    db.execute("s1", "UPDATE users SET note = 'from another editor' WHERE id = 1", 0, &c).await?;
+    let err = db
+        .apply_edits(
+            "s1",
+            "main",
+            "users",
+            &[
+                DbRowEdit::Insert { values: vec![CellValue { column: "name".into(), value: Some("draft".into()) }] },
+                DbRowEdit::Update {
+                    key: vec![cell(0), cell(2)],
+                    values: vec![CellValue { column: "note".into(), value: Some("stale draft".into()) }],
+                },
+            ],
+        )
+        .await
+        .unwrap_err();
+    assert!(err.message.contains("expected to change 1 row, changed 0"), "{err}");
+    let rows = db.execute("s1", "SELECT note FROM users WHERE id = 1 OR name = 'draft'", 10, &c).await?.rows;
+    assert_eq!(rows, [[Some("from another editor".into())]]);
+    Ok(())
+}
+
 /// Edits made from what the grid shows: a binary cell is `0x…` hex.
 #[tokio::test]
 async fn submits_binary_keys_and_values_as_bytes() -> IdeResult<()> {

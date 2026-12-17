@@ -213,7 +213,7 @@ const UNTRANSLATED = new Set<string>([
   "Python",
   "npm",
   "npx",
-  "OpenIDEA",
+  "OpenData",
   "Oracle",
   "Snowflake",
   "Spring",

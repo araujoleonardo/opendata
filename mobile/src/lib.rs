@@ -512,7 +512,7 @@ fn phone_link(phone: State<'_, Phone>) -> Option<PhoneLink> {
 #[tauri::command]
 async fn phone_pair(app: AppHandle, phone: State<'_, Phone>, code: String) -> Reply<PhoneSession> {
     let ticket = ide_pair::Ticket::decode(code.trim())
-        .map_err(|_| failure("invalidInput", "this is not an OpenIDEA pairing code"))?;
+        .map_err(|_| failure("invalidInput", "this is not an OpenData pairing code"))?;
     let desktop = PairedDesktop { name: ticket.desktop.clone(), addr: ticket.addr.clone() };
     connect(&app, &phone, &desktop, Some(&ticket.code), false).await
 }
@@ -703,7 +703,7 @@ pub fn run() {
             phone_system_bars
         ])
         .run(tauri::generate_context!())
-        .expect("error while running the OpenIDEA phone app");
+        .expect("error while running the OpenData phone app");
 }
 
 #[cfg(test)]

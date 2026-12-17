@@ -1094,7 +1094,7 @@ function useExecutables(backend: CommandsBackend, agent: AgentProvider): AgentEx
 
 function executableDetail(install: AgentExecutable): string | undefined {
   return (
-    [install.version, install.managed ? tx("Installed by OpenIDEA") : null].filter(Boolean).join(" · ") || undefined
+    [install.version, install.managed ? tx("Installed by OpenData") : null].filter(Boolean).join(" · ") || undefined
   );
 }
 

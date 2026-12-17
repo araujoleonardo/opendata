@@ -394,7 +394,7 @@ describe("inline Interrupted banner, Waiting for network banner, and RecoveryTur
       />,
     );
 
-    expect(screen.getByText(/Interrupted when OpenIDEA quit\./)).toBeInTheDocument();
+    expect(screen.getByText(/Interrupted when OpenData quit\./)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Session recovery window" })).toHaveTextContent("1h window");
 
     fireEvent.click(screen.getByRole("button", { name: "Resume" }));

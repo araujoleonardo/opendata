@@ -1,12 +1,12 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="src-tauri/icons/source/openidea-wordmark-dark.svg">
-    <img src="src-tauri/icons/source/openidea-wordmark.svg" alt="OpenIDEA" height="56">
+    <source media="(prefers-color-scheme: dark)" srcset="opendata-kit-visual/opendata-logo-fundo-escuro.svg">
+    <img src="opendata-kit-visual/opendata-logo-fundo-claro.svg" alt="OpenData" height="56">
   </picture>
 </p>
 
 <p align="center">
-  使い慣れた IDE を、Rust で再構築。
+  OpenIDEA をベースにしたオープンソース SQL IDE。
 </p>
 
 <p align="center">
@@ -14,11 +14,11 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/l0ng-ai/openidea/releases/latest"><b>ダウンロード</b></a>
+  <a href="https://github.com/l0ng-ai/openidea/releases/latest"><b>OpenIDEA のダウンロード</b></a>
   &nbsp;·&nbsp;
-  <a href="https://openidea.sh">公式サイト</a>
+  <a href="https://openidea.sh">OpenIDEA の公式サイト</a>
   &nbsp;·&nbsp;
-  <a href="https://openidea.sh/en/introduction">ドキュメント</a>
+  <a href="https://openidea.sh/en/introduction">OpenIDEA のドキュメント</a>
   &nbsp;·&nbsp;
   <a href="#ベンチマーク">ベンチマーク</a>
   &nbsp;·&nbsp;
@@ -29,8 +29,7 @@
 
 https://github.com/user-attachments/assets/234dd54c-1255-4b3a-b35c-533d78d737c0
 
-OpenIDEA は、キーマップ、ツールウィンドウ、すべてを検索する操作感など、IntelliJ IDEA
-のワークフローを Rust コアのネイティブアプリとして実現します。
+OpenData は、データベースへの接続、スキーマの閲覧、クエリーの実行、テーブルデータの編集を行える OpenIDEA ベースのデスクトップ SQL IDE です。
 
 エディター、コードインサイト、デバッガー、Git、ターミナル、データベースおよび HTTP クライアントを備え、
 60 以上の言語に対応。macOS、Windows、Linux 向けビルドを提供しています。

@@ -1014,7 +1014,7 @@ export function AutomationsEditor({
             <Checkbox
               checked={autoStartEnabled}
               onChange={(v) => void handleToggleAutoStart(v)}
-              label="Keep automations running when OpenIDEA is closed"
+              label="Keep automations running when OpenData is closed"
             />
           </div>
         </footer>

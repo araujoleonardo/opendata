@@ -313,8 +313,8 @@ describe("catalogs", () => {
   const OWN_SCRIPT = new Set(["zh", "ko"]);
   /** Product names intentionally kept as written in every locale. */
   const SAME_AS_ENGLISH = new Set([
-    // The product name (Open In › OpenIDEA).
-    "OpenIDEA",
+    // The product name (Open In › OpenData).
+    "OpenData",
     // The feature name, as the agents call it.
     "Swarm",
     // Java's term: IDEA's Lambda gutter icon option keeps it untranslated.

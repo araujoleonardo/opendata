@@ -5,6 +5,7 @@ import { tx } from "@/platform/i18n";
 import { basename } from "@/platform/project";
 import { IconButton, Select } from "@/ui";
 import { editorService } from "@/workbench/contributions";
+import { sourceIcon } from "./model";
 import { onOutputReveal } from "./outputDestination";
 import { ResultsContent } from "./ResultsView";
 import { SQL_LANGUAGE } from "./sqlLanguage";
@@ -52,16 +53,20 @@ export function DatabaseOutput() {
       paths.map((value) => {
         const target = consoleSource(value);
         const name = basename(value);
-        return target && sourceById(target) ? `${name} · ${targetLabel(target)}` : name;
+        const source = target && sourceById(target);
+        return source ? `${name} · ${targetLabel(target)}` : name;
       }),
     ),
   );
   const choices = paths.map((value, index) => {
     const label = labels[index]!;
+    const target = consoleSource(value);
+    const source = target && sourceById(target);
     return {
       value,
       label: labels.indexOf(label) === labels.lastIndexOf(label) ? label : value,
       detail: value,
+      icon: source ? sourceIcon(source) : "db-console",
       verbatim: true,
       verbatimDetail: true,
     };
@@ -75,6 +80,7 @@ export function DatabaseOutput() {
             aria-label={tx("SQL client")}
             placeholder="No SQL client"
             variant="ghost"
+            title={labels[0]}
             className={styles.outputClient}
             options={choices}
             value={path}

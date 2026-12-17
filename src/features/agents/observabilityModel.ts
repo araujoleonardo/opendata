@@ -303,7 +303,7 @@ export function deriveLocalSessionReport(
         (mcpServer?.toLowerCase() === "openidea"
           ? mcpTool?.startsWith("dengliu_kubernetes__")
             ? { ecosystem: "ideWasm" as const, id: "dengliu.kubernetes", name: "Kubernetes" }
-            : { ecosystem: "ideCore" as const, id: "openidea", name: "OpenIDEA Core MCP" }
+            : { ecosystem: "ideCore" as const, id: "openidea", name: "OpenData Core MCP" }
           : null);
       calls.push({
         turnIndex: tNo,
@@ -379,7 +379,7 @@ export function deriveLocalSessionReport(
         outputBytes: 0,
         toolCount: builtin ? 24 : 8,
         estSchemaTokens: (builtin ? 24 : 8) * 200,
-        plugin: builtin ? { ecosystem: "ideCore", id: "openidea", name: "OpenIDEA Core MCP" } : undefined,
+        plugin: builtin ? { ecosystem: "ideCore", id: "openidea", name: "OpenData Core MCP" } : undefined,
         confidence: "observed",
         tools: [],
       };

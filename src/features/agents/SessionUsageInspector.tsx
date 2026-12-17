@@ -428,10 +428,10 @@ export function SessionUsageInspector({
                       <tr className={styles.groupRow}>
                         <td colSpan={6}>
                           {report.serverVerifiedIdeMcpCalls > 0
-                            ? formatMessage(tx("OpenIDEA Built-in MCP ({count} server-verified)"), {
+                            ? formatMessage(tx("OpenData Built-in MCP ({count} server-verified)"), {
                                 count: report.serverVerifiedIdeMcpCalls,
                               })
-                            : tx("OpenIDEA Built-in MCP")}
+                            : tx("OpenData Built-in MCP")}
                         </td>
                       </tr>
                       {builtinServers.flatMap((srv) =>

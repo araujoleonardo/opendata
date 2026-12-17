@@ -182,7 +182,7 @@ jobs:
           $target = "${{ matrix.target }}"
           $arch = if ($target -like "x86_64*") { "x64" } else { "arm64" }
           $version = $env:TAG -replace '^v', ''
-          $asset = "OpenIDEA_${version}_windows_${arch}_portable.zip"
+          $asset = "OpenData_${version}_windows_${arch}_portable.zip"
           $dir = "target/$target/release"
           $files = @("$dir/openidea.exe")
           if (Test-Path "$dir/WebView2Loader.dll") {

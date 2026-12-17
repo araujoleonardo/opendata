@@ -1151,10 +1151,10 @@ mod tests {
         }
     }
 
-    /// The constants are the URLs the release and nightly scripts publish to.
     #[test]
-    fn channel_endpoints_match_the_build_configuration() {
-        assert!(include_str!("../../tauri.conf.json").contains(STABLE_ENDPOINT));
+    fn fork_build_has_no_default_update_endpoint() {
+        let config: serde_json::Value = serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
+        assert_eq!(config["plugins"]["updater"]["endpoints"], serde_json::json!([]));
         assert!(include_str!("../../../scripts/nightly-prepare.ts").contains(NIGHTLY_ENDPOINT));
     }
 

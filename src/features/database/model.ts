@@ -197,21 +197,43 @@ export function revertRows(e: PendingEdits, rows: readonly number[], loaded: num
   };
 }
 
+/** Column types whose displayed values round-trip through the edit predicates. */
+export function canCompareOriginal(driver: DbDriver, type: string): boolean {
+  const name = type.toLowerCase();
+  if (driver === "sqlite") return ["integer", "text"].includes(name);
+  if (driver === "postgres") return /^(smallint|integer|bigint|text|uuid|character varying(?:\(\d+\))?)$/.test(name);
+  return false;
+}
+
 /** The DML requests for `edits` of a page with `columns` / `rows`, keyed by `primaryKey`. */
 export function buildRowEdits(
   columns: readonly string[],
   rows: ReadonlyArray<readonly Cell[]>,
   primaryKey: readonly string[],
   edits: PendingEdits,
+  compareOriginal?: (row: number, col: number) => boolean,
 ): DbRowEdit[] {
-  const keyOf = (row: number): DbCellValue[] =>
-    primaryKey.map((c) => ({ column: c, value: rows[row]?.[columns.indexOf(c)] ?? null }));
+  const keyOf = (row: number, fields: Iterable<string>): DbCellValue[] => {
+    const values = rows[row];
+    const key = primaryKey.map((c) => ({ column: c, value: values?.[columns.indexOf(c)] ?? null }));
+    if (!values || !key.length || key.some((c) => c.value === null) || !compareOriginal) return key;
+    for (const column of fields) {
+      if (primaryKey.includes(column)) continue;
+      const col = columns.indexOf(column);
+      if (col >= 0 && compareOriginal(row, col)) key.push({ column, value: values[col] ?? null });
+    }
+    return key;
+  };
   const out: DbRowEdit[] = [];
   for (const [row, changes] of edits.updates) {
     if (edits.deletes.has(row) || !changes.size) continue;
-    out.push({ kind: "update", key: keyOf(row), values: [...changes].map(([column, value]) => ({ column, value })) });
+    out.push({
+      kind: "update",
+      key: keyOf(row, changes.keys()),
+      values: [...changes].map(([column, value]) => ({ column, value })),
+    });
   }
-  for (const row of [...edits.deletes].sort((a, b) => a - b)) out.push({ kind: "delete", key: keyOf(row) });
+  for (const row of [...edits.deletes].sort((a, b) => a - b)) out.push({ kind: "delete", key: keyOf(row, columns) });
   for (const ins of edits.inserts)
     out.push({ kind: "insert", values: [...ins].map(([column, value]) => ({ column, value })) });
   return out;

@@ -1,6 +1,6 @@
 id = "openidea-plugin"
-name = "OpenIDEA Plugin"
-group = "OpenIDEA Plugin"
+name = "OpenData Plugin"
+group = "OpenData Plugin"
 icon = "plugin"
 description = "A plugin package from openidea-plugin new: a command plugin, a color theme, an icon theme or a language."
 

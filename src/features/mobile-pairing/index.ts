@@ -10,7 +10,7 @@ export function activate(): () => void {
   const pair = {
     id: "mobile.pair",
     title: "Pair Mobile Device…",
-    description: "Shows a QR code to scan with OpenIDEA on a phone, and the phones paired with this computer.",
+    description: "Shows a QR code to scan with OpenData on a phone, and the phones paired with this computer.",
     category: "Tools",
     icon: "mobile",
     keywords: ["phone", "mobile", "ios", "android", "pair", "qr", "remote"],

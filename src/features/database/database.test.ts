@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { DataSource } from "@/platform/ipc";
 import { exportData, type ExportData } from "./export";
 import { isNumericColumn } from "./Grid";
+import { parseJetbrainsDataSources } from "./jetbrainsDataSources";
 import {
   activeSchema,
   buildRowEdits,
@@ -10,7 +11,9 @@ import {
   emptyEdits,
   hasEdits,
   idleTargets,
+  importEdits,
   matchesPattern,
+  parseDelimited,
   parseGridPaste,
   parseSourceUrl,
   schemaSwitchable,
@@ -67,6 +70,58 @@ describe("clipboard formats", () => {
         ],
       ),
     ).toBe('id,note\r\n1,"say ""hi"", ok"\r\n2,');
+  });
+});
+
+describe("data import", () => {
+  it("maps a CSV page back to table columns with quoted multiline text and NULL", () => {
+    const note = 'Açúcar, "doce"\n茶';
+    const csv = toCsv(
+      ["note", "id"],
+      [
+        [note, "1"],
+        [null, "2"],
+      ],
+    );
+    const { edits, mapped } = importEdits(parseDelimited(csv, ","), ["id", "note"], true, true);
+    expect(mapped).toEqual(["note", "id"]);
+    expect(edits).toEqual([
+      {
+        kind: "insert",
+        values: [
+          { column: "note", value: note },
+          { column: "id", value: "1" },
+        ],
+      },
+      {
+        kind: "insert",
+        values: [
+          { column: "note", value: null },
+          { column: "id", value: "2" },
+        ],
+      },
+    ]);
+  });
+
+  it("keeps imported source identity, SQLite read-only mode and the companion file's username", () => {
+    const xml = `<application><component name="dataSourceStorage">
+      <data-source name="Orders" uuid="SQLite-01">
+        <jdbc-url>jdbc:sqlite:file:$USER_HOME$/Orders%202026.db?mode=ro</jdbc-url>
+      </data-source>
+      <data-source name="Warehouse" uuid="PG-01">
+        <jdbc-url>jdbc:postgresql://localhost:5432/warehouse</jdbc-url>
+      </data-source>
+      <data-source name="Incomplete" uuid="skip" />
+    </component></application>`;
+    const local = `<project><component name="dataSourceStorageLocal">
+      <data-source uuid="pg-01"><user-name>analyst</user-name></data-source>
+    </component></project>`;
+    const result = parseJetbrainsDataSources(xml, local, "/home/fixture");
+    expect(result.skipped).toBe(1);
+    expect(result.sources).toMatchObject([
+      { id: "jetbrains-sqlite-01", driver: "sqlite", file: "/home/fixture/Orders 2026.db", readOnly: true },
+      { id: "jetbrains-pg-01", driver: "postgres", database: "warehouse", user: "analyst", savePassword: false },
+    ]);
   });
 });
 

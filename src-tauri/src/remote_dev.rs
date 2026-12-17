@@ -1049,7 +1049,7 @@ async fn initialize_server(
     }
     if info.version != env!("CARGO_PKG_VERSION") {
         tracing::warn!(
-            "{host}: openidea-server {} with OpenIDEA {}: commands added since are not available",
+            "{host}: openidea-server {} with OpenData {}: commands added since are not available",
             info.version,
             env!("CARGO_PKG_VERSION")
         );
@@ -1178,7 +1178,7 @@ pub async fn remote_connect(
         let actual = host_instance(&peer).await.inspect_err(|_| peer.kill())?;
         if actual != expected {
             peer.kill();
-            return Err(IdeError::invalid("SSH and P2P connections must use the same running OpenIDEA server."));
+            return Err(IdeError::invalid("SSH and P2P connections must use the same running OpenData server."));
         }
     }
     let commands: Vec<String> = crate::commands::routed().into_iter().map(str::to_owned).collect();
@@ -2117,7 +2117,7 @@ fn older_server_error(e: IdeError, server_version: &str, host: &str) -> IdeError
         return e;
     }
     IdeError::unavailable(format!(
-        "openidea-server {server_version} on {host} does not match OpenIDEA {app}: {}. Reopen the remote project to \
+        "openidea-server {server_version} on {host} does not match OpenData {app}: {}. Reopen the remote project to \
          install the matching server",
         e.message
     ))
@@ -2219,7 +2219,7 @@ mod tests {
         assert_eq!(e.kind, ide_core::error::ErrorKind::Unavailable);
         assert!(
             e.message.starts_with(&format!(
-                "openidea-server 0.1.32 on box does not match OpenIDEA {}",
+                "openidea-server 0.1.32 on box does not match OpenData {}",
                 env!("CARGO_PKG_VERSION")
             )),
             "{}",

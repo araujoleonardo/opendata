@@ -118,7 +118,7 @@ export function jdwpLaunch(config: RunConfig, jdwpPort?: number): RunConfig | nu
     // forks gets the agent, through an init script (`withGradleDebugScript`).
     return config;
   }
-  // OpenIDEA's JUnit runner keeps its test tree in the Run tab: the agent waits there, the debugger attaches.
+  // OpenData's JUnit runner keeps its test tree in the Run tab: the agent waits there, the debugger attaches.
   if (isJunitRunner(config)) return { ...config, args: [JDWP_AGENT, ...args] };
   // Application / Spring Boot configurations are launched by java-debug itself.
   if (JVM_ADAPTERS.includes(config.debugAdapter ?? "") && !isJvmApplication(config))
@@ -133,7 +133,7 @@ const isGradleLaunch = (config: RunConfig) =>
   config.kind === "gradle" || /(^|\/)gradlew?(\.bat)?$/.test(config.command);
 
 /**
- * A Gradle launch that names no task `--debug-jvm` or OpenIDEA's own init scripts cover gets the
+ * A Gradle launch that names no task `--debug-jvm` or OpenData's own init scripts cover gets the
  * agent (with the attach listener) on every `JavaExec` and `Test` task through an init script
  * (the one VM options use); without the script, `--debug-jvm` (a `JavaExec` task takes it).
  */

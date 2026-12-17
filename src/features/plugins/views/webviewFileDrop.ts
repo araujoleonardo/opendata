@@ -2,9 +2,9 @@
  * Opt-in file drag-and-drop delivery to sandboxed plugin web views and web tabs.
  * Accepts files from three sources without exposing host paths to the frame:
  *
- * 1. OpenIDEA Project view (`FILES_DRAG`, local or remote SSH/Iroh) and Commit
+ * 1. OpenData Project view (`FILES_DRAG`, local or remote SSH/Iroh) and Commit
  *    Changes tree (`CHANGES_DRAG`);
- * 2. OpenIDEA Remote Host tool window (`REMOTE_FILES_DRAG`);
+ * 2. OpenData Remote Host tool window (`REMOTE_FILES_DRAG`);
  * 3. Native OS drops (`registerFileDropHandler` + Tauri `onDragDropEvent`),
  *    including macOS cross-window `dragOutRemote` file-promise drops.
  */

@@ -2,16 +2,14 @@
  * Writes the Homebrew cask for a published release:
  * `node scripts/homebrew-cask.ts <tag> <dir> <out>`. `<dir>` holds the release's macOS DMGs
  * (`gh release download <tag> -p '*.dmg'`); `<out>` is the cask file to write, e.g.
- * `Casks/openidea.rb` in a checkout of the tap (l0ng-ai/homebrew-tap). The cask lets the app
- * update itself (`auto_updates true`): the Tauri updater and `brew upgrade` don't fight.
+ * `Casks/opendata.rb` in a checkout of the configured tap.
  */
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const GITHUB_REPO = "l0ng-ai/openidea";
-const IDENTIFIER = "ai.l0ng.openidea";
+const GITHUB_REPO = "araujoleonardo/opendata";
 
 /** The DMG of each Homebrew arch, as the release names it. */
 export const DMG_ARCH = { arm: "aarch64", intel: "x64" } as const;
@@ -28,45 +26,34 @@ export function stableVersion(tag: string): string | null {
 }
 
 export function dmgName(version: string, arch: keyof typeof DMG_ARCH): string {
-  return `OpenIDEA_${version}_${DMG_ARCH[arch]}.dmg`;
+  return `OpenData_${version}_${DMG_ARCH[arch]}.dmg`;
 }
 
 export function renderCask(version: string, sha256: Checksums): string {
   for (const [arch, sum] of Object.entries(sha256)) {
     if (!/^[0-9a-f]{64}$/.test(sum)) throw new Error(`${arch}: ${sum} is not a SHA-256`);
   }
-  return `cask "openidea" do
+  return `cask "opendata" do
   arch arm: "${DMG_ARCH.arm}", intel: "${DMG_ARCH.intel}"
 
   version "${version}"
   sha256 arm:   "${sha256.arm}",
          intel: "${sha256.intel}"
 
-  url "https://github.com/${GITHUB_REPO}/releases/download/v#{version}/OpenIDEA_#{version}_#{arch}.dmg"
-  name "OpenIDEA"
-  desc "IDE inspired by IntelliJ IDEA, rebuilt in Rust"
-  homepage "https://openidea.sh/"
+  url "https://github.com/${GITHUB_REPO}/releases/download/v#{version}/OpenData_#{version}_#{arch}.dmg"
+  name "OpenData"
+  desc "Open-source SQL IDE based on OpenIDEA"
+  homepage "https://github.com/${GITHUB_REPO}"
 
   livecheck do
     url :url
     strategy :github_latest
   end
 
-  auto_updates true
   depends_on :macos
 
-  app "OpenIDEA.app"
-  binary "#{appdir}/OpenIDEA.app/Contents/Resources/bin/openidea"
-
-  zap trash: [
-    "~/Library/Application Support/${IDENTIFIER}",
-    "~/Library/Caches/${IDENTIFIER}",
-    "~/Library/HTTPStorages/${IDENTIFIER}",
-    "~/Library/Logs/${IDENTIFIER}",
-    "~/Library/Preferences/${IDENTIFIER}.plist",
-    "~/Library/Saved Application State/${IDENTIFIER}.savedState",
-    "~/Library/WebKit/${IDENTIFIER}",
-  ]
+  app "OpenData.app"
+  binary "#{appdir}/OpenData.app/Contents/Resources/bin/openidea"
 end
 `;
 }
@@ -94,7 +81,7 @@ async function main() {
   const cask = renderCask(version, { arm: await sum("arm"), intel: await sum("intel") });
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, cask);
-  console.log(`wrote ${out} for OpenIDEA ${version}`);
+  console.log(`wrote ${out} for OpenData ${version}`);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

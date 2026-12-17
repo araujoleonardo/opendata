@@ -31,7 +31,7 @@ pub fn relaunched_from_desktop() -> bool {
     unsafe { CoUninitialize() };
     // A machine without Explorer can still start the IDE in this process.
     if let Err(error) = result {
-        eprintln!("OpenIDEA: could not reopen from the desktop: {error}");
+        eprintln!("OpenData: could not reopen from the desktop: {error}");
         return false;
     }
     true

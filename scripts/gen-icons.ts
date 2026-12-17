@@ -1,83 +1,101 @@
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
+const kit = join(root, "opendata-kit-visual");
 const icons = join(root, "src-tauri/icons");
 const source = join(icons, "source");
 const cli = createRequire(import.meta.url).resolve("@tauri-apps/cli/tauri.js");
 
-function exportIcons(input: string, files: string[]) {
-  const output = mkdtempSync(join(tmpdir(), "openidea-icons-"));
-  try {
-    execFileSync(process.execPath, [cli, "icon", join(source, input), "--output", output], { stdio: "inherit" });
-    for (const name of files) copyFileSync(join(output, name), join(icons, name));
-  } finally {
-    rmSync(output, { recursive: true, force: true });
-  }
-}
-
 function writeBrandAssets() {
-  const artwork = readFileSync(join(root, "src/assets/openidea-logo.svg"), "utf8").trim();
-  // Place the same drawing in each self-contained SVG. README images also render on GitHub.
-  function mark(x: number, size: number) {
-    return `<g transform="translate(${x} ${x}) scale(${size / 512})">${artwork}</g>`;
-  }
-  function svg(width: number, height: number, viewBox: string, body: string, label = "OpenIDEA") {
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${viewBox}" role="img" aria-label="${label}">\n${body}\n</svg>\n`;
-  }
-  // Fit the continuous-corner plate in the centered 824 × 824 macOS icon grid.
-  const macPlate =
-    '<path id="plate" d="M174 34h164c108 0 140 32 140 140v164c0 108-32 140-140 140H174c-108 0-140-32-140-140V174c0-108 32-140 140-140Z"/>';
-  const macArtwork = artwork.replace(/<rect id="plate"[^>]*\/>/, macPlate);
-  if (macArtwork === artwork) throw new Error("The logo is missing its plate rectangle");
-  const macIcon = `<g transform="translate(50 50) scale(${412 / 444}) translate(-34 -34)">${macArtwork}</g>`;
-  for (const [suffix, icon] of [
-    ["", mark(24, 464)],
-    ["-windows", mark(-20, 552)],
-    // Linux desktops expect no built-in margin: the plate fills about 90% of the canvas, as
-    // other apps' icons in hicolor do (the padded default left it at 79%).
-    ["-linux", mark(-10, 532)],
-    ["-macos", macIcon],
-  ] as const) {
-    writeFileSync(join(source, `openidea${suffix}.svg`), svg(1024, 1024, "0 0 512 512", icon));
-    const grey = `<defs><filter id="grey"><feColorMatrix type="saturate" values="0"/></filter></defs>\n<g filter="url(#grey)">${icon}</g>`;
-    writeFileSync(
-      join(source, `openidea-dogfood${suffix}.svg`),
-      svg(1024, 1024, "0 0 512 512", grey, "OpenIDEA Dogfood"),
-    );
-  }
-  copyFileSync(join(source, "openidea.svg"), join(source, "openidea-small.svg"));
-  const favicon = svg(64, 64, "0 0 128 128", mark(-3, 134));
-  writeFileSync(join(source, "openidea-mark.svg"), favicon);
-  writeFileSync(join(root, "docs/favicon.svg"), favicon);
+  const icon = join(kit, "opendata-icone.svg");
+  copyFileSync(icon, join(root, "src/assets/opendata-logo.svg"));
+  copyFileSync(icon, join(root, "docs/favicon.svg"));
+  copyFileSync(join(kit, "opendata-logo-curta-fundo-claro.svg"), join(root, "src/ui/openidea/general/openidea.svg"));
+  copyFileSync(
+    join(kit, "opendata-logo-curta-fundo-escuro.svg"),
+    join(root, "src/ui/openidea/general/openidea_dark.svg"),
+  );
 
-  const letters = readFileSync(join(source, "lettering.svg"), "utf8").trim();
-  for (const [theme, suffix, fill, secondary] of [
-    ["light", "", "#0E0E10", "#5F6470"],
-    ["dark", "-dark", "#FFFFFF", "#A3A7B0"],
+  const svg = readFileSync(icon, "utf8").trim();
+  const artwork = svg.slice(svg.indexOf("\n") + 1, svg.lastIndexOf("\n</svg>"));
+  const grey = `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 128 128" role="img" aria-label="OpenData Dogfood">
+  <defs><filter id="grey"><feColorMatrix type="saturate" values="0"/></filter></defs>
+  <g filter="url(#grey)">${artwork}</g>
+</svg>
+`;
+  for (const suffix of ["", "-macos", "-linux", "-windows"]) {
+    copyFileSync(icon, join(source, `openidea${suffix}.svg`));
+    writeFileSync(join(source, `openidea-dogfood${suffix}.svg`), grey);
+  }
+  copyFileSync(icon, join(source, "openidea-small.svg"));
+  copyFileSync(icon, join(source, "openidea-mark.svg"));
+  for (const [theme, background, suffix] of [
+    ["light", "claro", ""],
+    ["dark", "escuro", "-dark"],
   ] as const) {
-    const wordmark = svg(
-      435,
-      128,
-      "0 0 435 128",
-      `${mark(12, 104)}\n<g fill="${fill}" color="${secondary}">${letters}</g>`,
-    );
-    writeFileSync(join(source, `openidea-wordmark${suffix}.svg`), wordmark);
-    writeFileSync(join(root, `docs/logo/${theme}.svg`), wordmark);
+    const wordmark = join(kit, `opendata-logo-fundo-${background}.svg`);
+    copyFileSync(wordmark, join(source, `openidea-wordmark${suffix}.svg`));
+    copyFileSync(wordmark, join(root, `src/assets/opendata-wordmark${suffix}.svg`));
+    copyFileSync(wordmark, join(root, `docs/logo/${theme}.svg`));
   }
 }
 
-if (!process.argv.includes("--windows")) {
-  writeBrandAssets();
-  exportIcons("openidea-linux.svg", ["icon.png", "32x32.png", "128x128.png", "128x128@2x.png"]);
-  exportIcons("openidea-macos.svg", ["icon.icns"]);
-}
-exportIcons("openidea-windows.svg", [
+const windows = [
   "icon.ico",
   "StoreLogo.png",
   ...[30, 44, 71, 89, 107, 142, 150, 284, 310].map((size) => `Square${size}x${size}Logo.png`),
-]);
+];
+const windowsOnly = process.argv.includes("--windows");
+if (!windowsOnly) writeBrandAssets();
+
+const output = mkdtempSync(join(tmpdir(), "opendata-icons-"));
+try {
+  const icon = join(kit, "opendata-icone-1024.png");
+  const manifest = join(output, "manifest.json");
+  const background = join(output, "android-background.svg");
+  writeFileSync(
+    background,
+    '<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128"><rect width="128" height="128" fill="#081426"/></svg>',
+  );
+  writeFileSync(
+    manifest,
+    JSON.stringify({
+      default: icon,
+      bg_color: "#081426",
+      android_bg: background,
+      android_fg: icon,
+      android_fg_scale: 64,
+    }),
+  );
+  execFileSync(process.execPath, [cli, "icon", manifest, "--output", output], { stdio: "inherit" });
+  const files = windowsOnly
+    ? windows
+    : [...windows, "icon.png", "32x32.png", "128x128.png", "128x128@2x.png", "icon.icns"];
+  for (const name of files) copyFileSync(join(output, name), join(icons, name));
+  if (!windowsOnly) {
+    for (const name of files) copyFileSync(join(output, name), join(root, "mobile/icons", name));
+    const mobileSource = join(root, "mobile/icons/source");
+    for (const name of readdirSync(mobileSource).filter((name) => name.endsWith(".svg"))) {
+      if (name === "openidea-android-background.svg") copyFileSync(background, join(mobileSource, name));
+      else if (name === "openidea-android-foreground.svg" || name === "openidea-mobile.svg")
+        copyFileSync(join(kit, "opendata-icone.svg"), join(mobileSource, name));
+      else copyFileSync(join(source, name), join(mobileSource, name));
+    }
+    const ios = join(root, "mobile/gen/apple/Assets.xcassets/AppIcon.appiconset");
+    for (const name of readdirSync(ios).filter((name) => name.endsWith(".png")))
+      copyFileSync(join(output, "ios", name), join(ios, name));
+    const android = join(root, "mobile/gen/android/app/src/main/res");
+    for (const density of readdirSync(android).filter(
+      (name) => name.startsWith("mipmap-") && name !== "mipmap-anydpi-v26",
+    ))
+      for (const name of readdirSync(join(android, density)).filter((name) => name.endsWith(".png")))
+        copyFileSync(join(output, "android", density, name), join(android, density, name));
+  }
+} finally {
+  rmSync(output, { recursive: true, force: true });
+}

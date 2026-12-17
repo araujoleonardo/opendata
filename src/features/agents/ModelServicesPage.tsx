@@ -128,9 +128,9 @@ export function ModelServicesPage() {
     return (
       <EmptyState>
         {field.unsupported === "desktop" ? (
-          <T>Update OpenIDEA on the paired computer to manage providers.</T>
+          <T>Update OpenData on the paired computer to manage providers.</T>
         ) : (
-          <T>Update the remote OpenIDEA server to manage providers.</T>
+          <T>Update the remote OpenData server to manage providers.</T>
         )}
       </EmptyState>
     );

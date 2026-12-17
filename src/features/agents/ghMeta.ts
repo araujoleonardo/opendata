@@ -164,7 +164,7 @@ export function parseGithubItemUrl(rawUrl: string): ParsedGithubItemUrl | null {
   }
 }
 
-/** Whether `rawUrl` points to the root PR/Issue page that OpenIDEA's native view can represent. */
+/** Whether `rawUrl` points to the root PR/Issue page that OpenData's native view can represent. */
 export function isNativeGithubItemUrl(rawUrl: string): boolean {
   try {
     const u = new URL(rawUrl);
@@ -178,7 +178,7 @@ export function isNativeGithubItemUrl(rawUrl: string): boolean {
 }
 
 /**
- * Opens a PR or Issue in OpenIDEA's built-in GitHub view when it belongs to the current
+ * Opens a PR or Issue in OpenData's built-in GitHub view when it belongs to the current
  * repository, GitHub is connected, and the URL has no deep-link subpath/query/fragment;
  * falls back to the external browser otherwise.
  */

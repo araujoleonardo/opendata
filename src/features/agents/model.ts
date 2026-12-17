@@ -360,15 +360,15 @@ export function interruptionBannerText(reason: InterruptionReason, wasWaitingFor
     case "windowClose":
       return "Interrupted when the project window closed.";
     case "quit":
-      return "Interrupted when OpenIDEA quit.";
+      return "Interrupted when OpenData quit.";
     case "restart":
-      return "Interrupted when OpenIDEA restarted.";
+      return "Interrupted when OpenData restarted.";
     case "backendUpgrade":
-      return "Interrupted when the OpenIDEA backend upgraded.";
+      return "Interrupted when the OpenData backend upgraded.";
     case "backendStop":
-      return "Interrupted when the OpenIDEA backend stopped.";
+      return "Interrupted when the OpenData backend stopped.";
     case "unexpectedExit":
-      return "Interrupted when OpenIDEA exited unexpectedly.";
+      return "Interrupted when OpenData exited unexpectedly.";
     case "cursorCapacity":
       return "Cursor requests kept failing. Automatic retries have stopped.";
     case "networkTimeout":
@@ -381,9 +381,9 @@ export function recoveryDividerLabel(reason: InterruptionReason): string {
     case "windowClose":
       return "Resumed after window close";
     case "quit":
-      return "Resumed after OpenIDEA quit";
+      return "Resumed after OpenData quit";
     case "restart":
-      return "Resumed after OpenIDEA restart";
+      return "Resumed after OpenData restart";
     case "backendUpgrade":
       return "Resumed after backend upgrade";
     case "backendStop":

@@ -302,7 +302,7 @@ test("an older remote server refuses the picker save without falling back", asyn
   });
   await dialog.getByRole("button", { name: "Apply", exact: true }).click();
   await expect(dialog.getByRole("alert")).toHaveText(
-    "Update the remote OpenIDEA server to edit visibility from the tree.",
+    "Update the remote OpenData server to edit visibility from the tree.",
   );
   expect(await ipcCalls(page, "remote_invoke")).toMatchObject([{ cmd: "db_save_source_visibility" }]);
   expect(await ipcCalls(page, "db_save_sources")).toHaveLength(0);

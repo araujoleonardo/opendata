@@ -22,7 +22,7 @@ import { useWindowGroup } from "@/platform/windowGroups";
 import { isUntitledUri, untitledTitle } from "@/platform/virtualDocs";
 import { useT, useTx } from "@/platform/i18n";
 import { Button, ProgressBar, T } from "@/ui";
-import logo from "@/assets/openidea-logo.svg";
+import logo from "@/assets/opendata-logo.svg";
 import { useDistractionFree } from "./distractionFree";
 import { useFormFactor } from "@/platform/formFactor";
 import { MobileShell } from "./mobile/MobileShell";
@@ -95,7 +95,7 @@ function ProjectOpening({ path }: { path: string }) {
       <div className={styles.openingBody} role="status" aria-label={label}>
         <div className={styles.openingBrand} aria-hidden="true">
           <img className={styles.openingLogo} src={logo} alt="" draggable={false} />
-          <span>OpenIDEA</span>
+          <span>OpenData</span>
         </div>
         {remoteProgress ? (
           <ProgressBar

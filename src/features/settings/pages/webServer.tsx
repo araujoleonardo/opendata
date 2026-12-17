@@ -81,7 +81,7 @@ function ServerControl() {
       {running && (
         <p role="note" className={styles.note}>
           <T>
-            Changes below take effect the next time the server starts. While the server runs, OpenIDEA keeps running
+            Changes below take effect the next time the server starts. While the server runs, OpenData keeps running
             after its last window closes.
           </T>
         </p>

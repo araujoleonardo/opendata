@@ -1,7 +1,7 @@
 /**
  * Settings › Agents › MCP:
  *  - `McpServersPage` (`External Servers`): Installed | Registry tabs matching Agent Plugins
- *  - `IdeMcpServerPage` (`IDE Server`): OpenIDEA's built-in MCP server settings + live tool inspection
+ *  - `IdeMcpServerPage` (`IDE Server`): OpenData's built-in MCP server settings + live tool inspection
  */
 import clsx from "clsx";
 import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from "react";
@@ -304,7 +304,7 @@ function IdeToolsList({ tools }: { tools: readonly McpToolSummary[] }) {
   );
 }
 
-/** Settings › Agents › MCP › IDE Server: OpenIDEA's built-in MCP server configuration and tool inspector. */
+/** Settings › Agents › MCP › IDE Server: OpenData's built-in MCP server configuration and tool inspector. */
 export function IdeMcpServerPage({ backend = defaultMcpBackend }: { backend?: McpBackend }) {
   const [probe, setProbe] = useState<McpProbeResult | undefined>(undefined);
   // The tools are the IDE's own: they are listed as soon as the page opens.
@@ -1257,7 +1257,7 @@ function DetectedServerDetail({
         <span>
           <T>
             Detected in an external agent configuration file. Import it to manage and share it across all agents in
-            OpenIDEA.
+            OpenData.
           </T>
         </span>
       </div>

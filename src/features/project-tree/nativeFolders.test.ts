@@ -34,7 +34,7 @@ describe("isNativeFolder", () => {
   });
 });
 
-describe("Open In ▸ OpenIDEA", () => {
+describe("Open In ▸ OpenData", () => {
   let dispose: () => void;
   const entry = (name: string, kind = "file") => ({ name, path: `/app/${name}`, kind, targetKind: null });
   beforeEach(() => {
@@ -55,7 +55,7 @@ describe("Open In ▸ OpenIDEA", () => {
 
   it("opens a native folder as a project", async () => {
     expect(await items("/app/android")).toMatchObject([
-      { kind: "action", action: "file.openProjectPath", arg: "/app/android", label: "OpenIDEA" },
+      { kind: "action", action: "file.openProjectPath", arg: "/app/android", label: "OpenData" },
       { kind: "separator" },
     ]);
   });

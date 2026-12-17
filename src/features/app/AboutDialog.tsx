@@ -8,7 +8,7 @@ import { commands, isTauri, type AppInfo, type BuildInfo } from "@/platform/ipc"
 import { openExternalUrl } from "@/platform/openUrl";
 import clsx from "clsx";
 import { Dialog, IconButton, selectableText } from "@/ui";
-import logo from "@/assets/openidea-logo.svg";
+import logo from "@/assets/opendata-logo.svg";
 import { buildInfo, guessOs } from "./host";
 import styles from "./app.module.css";
 
@@ -86,7 +86,7 @@ function AboutDialog({ onClose }: { onClose: () => void }) {
       <div className={styles.about}>
         <img className={styles.logo} src={logo} alt="" width={64} height={64} />
         <div className={styles.aboutBody}>
-          <div className={clsx(styles.productName, selectableText)}>OpenIDEA {build?.version ?? ""}</div>
+          <div className={clsx(styles.productName, selectableText)}>OpenData {build?.version ?? ""}</div>
           {build && (
             <div className={clsx(styles.aboutLine, selectableText)}>
               {t("app.about.build")} #{build.build} ({build.profile})
@@ -123,7 +123,7 @@ function AboutDialog({ onClose }: { onClose: () => void }) {
               type="button"
               className={styles.link}
               onClick={() =>
-                void openExternalUrl("https://github.com/l0ng-ai/openidea/issues/new/choose").catch(() => {})
+                void openExternalUrl("https://github.com/araujoleonardo/opendata/issues/new/choose").catch(() => {})
               }
             >
               {t("app.about.reportIssue")}

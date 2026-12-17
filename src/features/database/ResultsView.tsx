@@ -15,6 +15,7 @@ import {
   type MouseEvent,
   type ReactNode,
 } from "react";
+import { useFormFactor } from "@/platform/formFactor";
 import clsx from "clsx";
 import { useShallow } from "zustand/react/shallow";
 import { basename } from "@/platform/project";
@@ -23,7 +24,7 @@ import { shortcutLabel } from "@/platform/keymap";
 import { setContext } from "@/platform/context";
 import { EmptyState, Icon, IconButton, Select, Spinner, Tabs, Tree, showContextMenu, T, Toolbar } from "@/ui";
 import { notifications } from "@/workbench/contributions";
-import { ToolWindowContentTabs } from "@/workbench/toolwindows/ToolWindows";
+import { ToolWindowContentTabs, ToolWindowHeader, useOwnToolWindowHeader } from "@/workbench/toolwindows/ToolWindows";
 import { ChartView } from "./ChartView";
 import { ColumnsPopup } from "./ColumnsPopup";
 import { cellOf, cutLength, hasCutCells, loadCells, loadPage, rowsOf, useCutCells } from "./cutCells";
@@ -31,6 +32,7 @@ import { DataView, ExtractorSelect, PanelToggle, copyFormatOf, exportMenu, type 
 import { queryTable, type ExportData, type ExportFormat } from "./export";
 import {
   buildRowEdits,
+  canCompareOriginal,
   emptyEdits,
   hasEdits,
   revertRows,
@@ -444,7 +446,16 @@ export function Result({ tab, onClose }: { tab: ResultTab; onClose?: () => void 
         pk.map((name) => ({ row, col: resultNames.indexOf(name) })).filter((c) => cutLength(r, c.row, c.col) !== null),
       );
       if (keyCells.length) await loadCells(tab, keyCells);
-      const list = buildRowEdits(resultNames, rowsOf(r), pk, edits);
+      const list = buildRowEdits(
+        resultNames,
+        rowsOf(r),
+        pk,
+        edits,
+        (row, col) =>
+          cutLength(r, row, col) === null &&
+          sources[col] === resultNames[col] &&
+          canCompareOriginal(driver, gridColumns[col]?.type ?? ""),
+      );
       // The Output log shows what the submit is about to change.
       const kindOf = (column: string) =>
         literalKind(driver, r.columns[resultNames.indexOf(column)]?.typeName ?? "", false);
@@ -868,6 +879,9 @@ export function ResultsView() {
 }
 
 export function ResultsContent({ path, clientSelector }: { path?: string; clientSelector?: ReactNode }) {
+  const phone = useFormFactor((s) => s.formFactor === "phone");
+  const inlineHeader = !!clientSelector && !phone;
+  useOwnToolWindowHeader(inlineHeader);
   const results = useDatabase(useShallow((s) => resultsFor(s, path)));
   const execution = useLatestExecution(path);
   const active = useDatabase((s) => activeResultFor(s, path));
@@ -910,9 +924,39 @@ export function ResultsContent({ path, clientSelector }: { path?: string; client
       </EmptyState>
     );
   const tab = results.find((r) => r.id === active);
+  const clientControls = clientSelector && <div className={styles.outputClientControls}>{clientSelector}</div>;
+  const tabs = (
+    <Tabs
+      className={styles.resultTabs}
+      variant="compact"
+      aria-label="Results"
+      activeId={tab ? String(tab.id) : String(OUTPUT_TAB)}
+      panelIdPrefix={tabPrefix}
+      focusContent={focusContent}
+      onSelect={(id) => selectResult(Number(id), path)}
+      onClose={(id) => closeResult(Number(id))}
+      onTogglePin={(id) => {
+        const r = results.find((r) => r.id === Number(id));
+        if (r) pinResult(r.id, !r.pinned);
+      }}
+      onContextMenu={tabMenu}
+      items={[
+        { id: String(OUTPUT_TAB), label: "Output", icon: "db-console", closable: false },
+        ...results.map((r) => ({
+          id: String(r.id),
+          label: r.title,
+          verbatim: true,
+          icon: r.plan ? "db-plan" : "db-table",
+          closable: true,
+          pinned: r.pinned,
+          tooltip: r.outcome.statement.text,
+        })),
+      ]}
+    />
+  );
   return (
     <div
-      className={styles.view}
+      className={clsx(styles.view, clientSelector && styles.outputPanel)}
       data-focus-scope=""
       data-database-results=""
       data-database-results-path={path}
@@ -929,38 +973,19 @@ export function ResultsContent({ path, clientSelector }: { path?: string; client
         );
       }}
     >
-      <ToolWindowContentTabs>
-        <div className={clientSelector ? styles.outputStrip : undefined}>
-          {clientSelector}
-          <Tabs
-            className={styles.resultTabs}
-            variant="compact"
-            aria-label="Results"
-            activeId={tab ? String(tab.id) : String(OUTPUT_TAB)}
-            panelIdPrefix={tabPrefix}
-            focusContent={focusContent}
-            onSelect={(id) => selectResult(Number(id), path)}
-            onClose={(id) => closeResult(Number(id))}
-            onTogglePin={(id) => {
-              const r = results.find((r) => r.id === Number(id));
-              if (r) pinResult(r.id, !r.pinned);
-            }}
-            onContextMenu={tabMenu}
-            items={[
-              { id: String(OUTPUT_TAB), label: "Output", icon: "db-console", closable: false },
-              ...results.map((r) => ({
-                id: String(r.id),
-                label: r.title,
-                verbatim: true,
-                icon: r.plan ? "db-plan" : "db-table",
-                closable: true,
-                pinned: r.pinned,
-                tooltip: r.outcome.statement.text,
-              })),
-            ]}
-          />
-        </div>
-      </ToolWindowContentTabs>
+      {inlineHeader ? (
+        <ToolWindowHeader fillContent closeTarget>
+          <div className={styles.outputStrip}>
+            {tabs}
+            {clientControls}
+          </div>
+        </ToolWindowHeader>
+      ) : (
+        <ToolWindowContentTabs>
+          {clientControls}
+          {tabs}
+        </ToolWindowContentTabs>
+      )}
       {executing}
       <div
         ref={panel}

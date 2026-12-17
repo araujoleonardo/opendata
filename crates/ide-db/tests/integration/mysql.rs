@@ -360,7 +360,7 @@ async fn submits_binary_keys_and_values_as_bytes_and_a_missed_key_fails() -> Ide
         "DROP DATABASE IF EXISTS oi_binary",
         "CREATE DATABASE oi_binary",
         "CREATE TABLE oi_binary.files (id BINARY(16) PRIMARY KEY, name VARCHAR(20), data VARBINARY(8))",
-        "INSERT INTO oi_binary.files VALUES (UUID_TO_BIN('3f06af63-a93c-11e4-9797-00505690773f'), 'a', 0xCAFE), \
+        "INSERT INTO oi_binary.files VALUES (0x3F06AF63A93C11E4979700505690773F, 'a', 0xCAFE), \
          (0x01, 'b', NULL)",
     ] {
         db.execute("m", sql, 1, &c).await?;
@@ -489,12 +489,10 @@ async fn the_read_only_session_refuses_writes_and_server_side_escapes() -> IdeRe
     let tmp = tempfile::tempdir().unwrap();
     let Some(db) = manager(&tmp, "").await else { return Ok(()) };
     let c = CancellationToken::new();
-    let table = format!("openidea_ro_{}", uuid::Uuid::new_v4().simple());
-    for stmt in [
-        format!("DROP TABLE IF EXISTS {table}"),
-        format!("CREATE TABLE {table} (id INT PRIMARY KEY)"),
-        format!("INSERT INTO {table} VALUES (1)"),
-    ] {
+    let schema = format!("openidea_ro_{}", uuid::Uuid::new_v4().simple());
+    db.execute("m", &format!("CREATE DATABASE {schema}"), 1, &c).await?;
+    let table = format!("{schema}.fixture");
+    for stmt in [format!("CREATE TABLE {table} (id INT PRIMARY KEY)"), format!("INSERT INTO {table} VALUES (1)")] {
         db.execute("m", &stmt, 1, &c).await?;
     }
 
@@ -539,7 +537,7 @@ async fn the_read_only_session_refuses_writes_and_server_side_escapes() -> IdeRe
 
     let rows = db.execute("m", &format!("SELECT count(*) FROM {table}"), 1, &c).await?;
     assert_eq!(rows.rows, vec![vec![Some("1".into())]], "nothing else was written");
-    db.execute("m", &format!("DROP TABLE {table}"), 1, &c).await?;
+    db.execute("m", &format!("DROP DATABASE {schema}"), 1, &c).await?;
     Ok(())
 }
 
@@ -566,12 +564,10 @@ async fn the_read_only_connection_is_pinned_to_utf8mb4_whatever_the_source_chars
         .await?;
     assert_eq!(charsets.rows, vec![vec![Some("utf8mb4".into()), Some("utf8mb4".into())]]);
 
-    let table = format!("openidea_charset_{}", uuid::Uuid::new_v4().simple());
-    for stmt in [
-        format!("DROP TABLE IF EXISTS {table}"),
-        format!("CREATE TABLE {table} (id INT)"),
-        format!("INSERT INTO {table} VALUES (1)"),
-    ] {
+    let schema = format!("openidea_charset_{}", uuid::Uuid::new_v4().simple());
+    db.execute("m", &format!("CREATE DATABASE {schema}"), 1, &c).await?;
+    let table = format!("{schema}.fixture");
+    for stmt in [format!("CREATE TABLE {table} (id INT)"), format!("INSERT INTO {table} VALUES (1)")] {
         db.execute("m", &stmt, 1, &c).await?;
     }
     // Read as GBK, the `\` would be consumed as the second byte of a character, the string would
@@ -580,7 +576,7 @@ async fn the_read_only_connection_is_pinned_to_utf8mb4_whatever_the_source_chars
     db.execute_read_only_query("m", &payload, 1, &c).await?;
     let rows = db.execute("m", &format!("SELECT count(*) FROM {table}"), 1, &c).await?;
     assert_eq!(rows.rows, vec![vec![Some("1".into())]], "no hidden statement ran");
-    db.execute("m", &format!("DROP TABLE {table}"), 1, &c).await?;
+    db.execute("m", &format!("DROP DATABASE {schema}"), 1, &c).await?;
     Ok(())
 }
 

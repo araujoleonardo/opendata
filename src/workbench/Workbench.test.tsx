@@ -555,8 +555,8 @@ describe("workbench shell", () => {
     try {
       const opening = container.querySelector<HTMLElement>("[data-project-opening]")!;
       expect(opening).not.toBeNull();
-      expect(within(opening).queryByText("Welcome to OpenIDEA")).toBeNull();
-      expect(screen.getByText("Welcome to OpenIDEA").closest("[inert]")).not.toBeNull();
+      expect(within(opening).queryByText("Welcome to OpenData")).toBeNull();
+      expect(screen.getByText("Welcome to OpenData").closest("[inert]")).not.toBeNull();
       expect(within(opening).getByRole("status", { name: "Opening idea…" })).toBeVisible();
       expect(within(opening).getByRole("button", { name: "idea" })).toBeInTheDocument();
       expect(within(opening).getByRole("tab", { name: "opengui" })).toBeInTheDocument();

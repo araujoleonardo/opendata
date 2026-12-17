@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish = false
-description = "OpenIDEA for phones: a client of a paired desktop's backend."
+description = "OpenData for phones: a client of a paired desktop's backend."
 
 [lib]
 name = "openidea_mobile_lib"

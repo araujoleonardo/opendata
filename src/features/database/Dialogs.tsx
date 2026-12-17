@@ -1,6 +1,6 @@
 /** Data source (add / edit / test connection) and password dialogs. */
 import { Fragment, useState } from "react";
-import { call, commands, type DataSource } from "@/platform/ipc";
+import { call, commands, isErrorKind, type DataSource } from "@/platform/ipc";
 import { Checkbox, Dialog, Input, lazyComponent, T } from "@/ui";
 import { writeClipboardText } from "@/platform/clipboard";
 import { CodePreview } from "./CodePreview";
@@ -25,25 +25,44 @@ const DiagramPopup = lazyComponent(() => import("./DiagramView").then((m) => m.D
 function PasswordDialog({ source, resolve }: { source: DataSource; resolve: (ok: boolean) => void }) {
   const [password, setPassword] = useState("");
   const [save, setSave] = useState(!!source.savePassword);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
   const done = (ok: boolean) => {
     closeDialog();
     resolve(ok);
   };
   const submit = async () => {
-    // The checkbox is the data source's Save password setting: saved passwords are read only when it is on.
-    if (save !== !!source.savePassword) await saveSource({ ...source, savePassword: save }, password);
-    else await call(commands.dbSetPassword(source.id ?? "", password, save));
-    done(true);
+    setSaving(true);
+    setError("");
+    try {
+      await call(commands.dbSetPassword(source.id ?? "", password, save));
+      if (save !== !!source.savePassword) await saveSource({ ...source, savePassword: save }, undefined);
+      done(true);
+    } catch (err) {
+      setError(
+        save && isErrorKind(err, "unavailable")
+          ? tx(
+              "Could not save the password. Check the system credential store or clear Save password to connect for this session.",
+            )
+          : err instanceof Error
+            ? err.message
+            : String(err),
+      );
+    } finally {
+      setSaving(false);
+    }
   };
   return (
     <Dialog
       open
-      onClose={() => done(false)}
+      onClose={() => {
+        if (!saving) done(false);
+      }}
       title={tx`Connect to ${source.name}`}
       width={400}
       buttons={[
-        { label: "Cancel", role: "cancel" },
-        { label: "Connect", role: "default", onClick: () => void submit() },
+        { label: "Cancel", role: "cancel", disabled: saving },
+        { label: "Connect", role: "default", disabled: saving, onClick: () => void submit() },
       ]}
     >
       <div className={styles.form}>
@@ -62,7 +81,12 @@ function PasswordDialog({ source, resolve }: { source: DataSource; resolve: (ok:
           onChange={(e) => setPassword(e.target.value)}
         />
         <span />
-        <Checkbox checked={save} onChange={setSave} label="Save password" />
+        <Checkbox checked={save} onChange={setSave} label="Save password" disabled={saving} />
+        {error && (
+          <span className={`${styles.formFull} ${styles.bad}`} role="alert">
+            {error}
+          </span>
+        )}
       </div>
     </Dialog>
   );

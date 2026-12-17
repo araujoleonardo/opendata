@@ -682,6 +682,8 @@ export interface ToolWindowHeaderProps {
   actions?: boolean;
   /** Its tab strip is the one Close Tab (⌘W) acts on. */
   closeTarget?: boolean;
+  /** Gives content tabs the available space between the title and actions. */
+  fillContent?: boolean;
   /** Content tabs, after the title. */
   children?: ReactNode;
 }
@@ -691,13 +693,14 @@ export function ToolWindowHeader({
   title = true,
   actions = true,
   closeTarget = false,
+  fillContent = false,
   children,
 }: ToolWindowHeaderProps) {
   const tw = useContext(ToolWindowFrame)?.tw;
   const registry = useMemo(() => (tw && closeTarget ? contentTabRegistry(tw.id) : null), [tw, closeTarget]);
   if (!tw) return null;
   return (
-    <HeaderRow tw={tw} title={title} actions={actions}>
+    <HeaderRow tw={tw} title={title} actions={actions} fillContent={fillContent}>
       <TabStripRegistry.Provider value={registry}>{children}</TabStripRegistry.Provider>
     </HeaderRow>
   );
@@ -837,11 +840,13 @@ function HeaderRow({
   tw,
   title,
   actions,
+  fillContent = false,
   children,
 }: {
   tw: ToolWindowContribution;
   title: boolean;
   actions: boolean;
+  fillContent?: boolean;
   children?: ReactNode;
 }) {
   const [titleOpen, setTitleOpen] = useState(false);
@@ -860,7 +865,7 @@ function HeaderRow({
 
   return (
     <header
-      className={clsx(styles.header, tw.headerContent && styles.headerTabbed)}
+      className={clsx(styles.header, (tw.headerContent || fillContent) && styles.headerTabbed)}
       onDoubleClick={(e) => {
         if (!(e.target as Element).closest('button, a, input, [role="tablist"], [role="separator"]'))
           toggleMaximizeToolWindow(tw.id);
@@ -906,7 +911,17 @@ function HeaderRow({
           {windowTitle}
         </span>
       )}
-      {children && <div className={clsx(styles.headerContent, !showTitle && styles.headerContentOnly)}>{children}</div>}
+      {children && (
+        <div
+          className={clsx(
+            styles.headerContent,
+            !showTitle && styles.headerContentOnly,
+            fillContent && styles.headerContentFill,
+          )}
+        >
+          {children}
+        </div>
+      )}
       {actions && <ToolWindowActionsBar tw={tw} />}
     </header>
   );

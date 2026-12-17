@@ -1026,7 +1026,7 @@ export function SourceDialog({
       const source = { ...draft, properties: draft.properties?.filter((p) => p.name?.trim()) ?? [] };
       // An older host can discard DuckLake settings when saving a regular source.
       if (source.duckLake && !hostSupports("db_approve_ducklake_source"))
-        throw new Error(tx("Update the remote OpenIDEA server to save DuckLake data sources."));
+        throw new Error(tx("Update the remote OpenData server to save DuckLake data sources."));
       if (source.duckLake) await call(commands.dbApproveDucklakeSource(source));
       else if (jdbc && !source.global) await call(commands.dbApproveJdbcSource(source));
       if (source.externalTunnel) await call(commands.dbApproveExternalTunnel(source));
@@ -1043,7 +1043,7 @@ export function SourceDialog({
         e.kind === "protocol" &&
         e.message === "command db_approve_ducklake_source is not available remotely";
       const text = unsupported
-        ? tx("Update the remote OpenIDEA server to save DuckLake data sources.")
+        ? tx("Update the remote OpenData server to save DuckLake data sources.")
         : e instanceof Error
           ? e.message
           : String(e);

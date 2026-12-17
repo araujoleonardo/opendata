@@ -509,7 +509,7 @@ describe("Providers on the phone", () => {
     usePairedHost.setState({ host, commands: ["agent_providers"] }, true);
     render(<Providers />);
     expect(
-      screen.getByText(host ? /Update the remote OpenIDEA server/ : /Update OpenIDEA on the paired computer/),
+      screen.getByText(host ? /Update the remote OpenData server/ : /Update OpenData on the paired computer/),
     ).toBeVisible();
     expect(load).not.toHaveBeenCalled();
 
@@ -678,20 +678,20 @@ describe("Built-in executable overrides", () => {
     });
     const panel = within(await openCommands(commands));
     fireEvent.click(panel.getByRole("button", { name: "Check for updates" }));
-    const installManaged = await panel.findByRole("button", { name: "Install 1.0.118 in OpenIDEA" });
+    const installManaged = await panel.findByRole("button", { name: "Install 1.0.118 in OpenData" });
     expect(
       panel.getByText(
-        "Installed: 1.0.110 · npm latest: 1.0.118. OpenIDEA can install and manage 1.0.118 at /home/alice/.openidea/data/agents/cli/claude.",
+        "Installed: 1.0.110 · npm latest: 1.0.118. OpenData can install and manage 1.0.118 at /home/alice/.openidea/data/agents/cli/claude.",
       ),
     ).toBeInTheDocument();
     fireEvent.click(installManaged);
     await panel.findByText("Updated to 1.0.118. New sessions will use this version.");
     expect(commands.updateCli).toHaveBeenCalledWith(provider.id, offer, expect.any(Number));
 
-    const removeButton = await panel.findByRole("button", { name: "Remove OpenIDEA copy" });
+    const removeButton = await panel.findByRole("button", { name: "Remove OpenData copy" });
     fireEvent.click(removeButton);
     await waitFor(() => expect(commands.removeManagedCli).toHaveBeenCalledWith(provider.id));
-    await waitFor(() => expect(panel.queryByRole("button", { name: "Remove OpenIDEA copy" })).toBeNull());
+    await waitFor(() => expect(panel.queryByRole("button", { name: "Remove OpenData copy" })).toBeNull());
   });
 
   it("offers a managed install fallback on permission errors and shows versions on unmanaged installs", async () => {
@@ -718,13 +718,13 @@ describe("Built-in executable overrides", () => {
 
     fireEvent.click(panel.getByRole("button", { name: "Check for updates" }));
     expect(await panel.findByRole("button", { name: "View permission fixes" })).toBeInTheDocument();
-    fireEvent.click(panel.getByRole("button", { name: "Install 1.1.0 in OpenIDEA" }));
+    fireEvent.click(panel.getByRole("button", { name: "Install 1.1.0 in OpenData" }));
     await panel.findByText("Updated to 1.1.0. New sessions will use this version.");
     expect(commands.updateCli).toHaveBeenCalledWith(provider.id, managedOffer, expect.any(Number));
 
     fireEvent.click(panel.getByRole("button", { name: "Check for updates" }));
     await panel.findByText(
-      "Installed: 1.0.0 · npm latest: 1.1.0. This is not a global npm install OpenIDEA can update. Use its original installer.",
+      "Installed: 1.0.0 · npm latest: 1.1.0. This is not a global npm install OpenData can update. Use its original installer.",
     );
   });
 

@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures";
+import { expect, stubDesktop, test } from "./fixtures";
 
 test("data source tabs share a stable layout and scroll within a short window", async ({ workbench: page }) => {
   await page.setViewportSize({ width: 560, height: 480 });
@@ -56,3 +56,43 @@ for (const kind of ["password", "sshSecret", "params"] as const) {
     }
   });
 }
+
+test("a failed vault write stays visible and the password can be used for this session", async ({
+  workbench: page,
+}, info) => {
+  await page.setViewportSize({ width: 500, height: 760 });
+  await stubDesktop(page);
+  await page.evaluate(async () => {
+    const source = { id: "fixture", name: "Credential verification", driver: "postgres", savePassword: true };
+    window.__ipc.handlers.db_set_password = ({ save }) => {
+      if (save) throw { kind: "unavailable", message: "No default credential store" };
+      return null;
+    };
+    window.__ipc.handlers.db_save_sources = () => null;
+    window.__ipc.handlers.db_sources = () => [{ ...source, savePassword: false }];
+    window.__ipc.handlers.db_connected = () => [];
+    const store = "/src/features/database/store.ts";
+    const { openDialog, useDatabase } = await import(/* @vite-ignore */ store);
+    useDatabase.setState({ sources: [source] });
+    openDialog({ kind: "password", source, resolve: () => {} });
+  });
+
+  const dialog = page.getByRole("dialog", { name: "Connect to Credential verification" });
+  const connect = dialog.getByRole("button", { name: "Connect" });
+  const save = dialog.getByRole("checkbox", { name: "Save password" });
+  await expect(save).toBeChecked();
+  await dialog.getByLabel("Password:").fill("fixture");
+  await connect.click();
+  await expect(dialog.getByRole("alert")).toContainText("Could not save the password.");
+  for (const theme of ["light", "dark"]) {
+    await page.evaluate(async (theme) => {
+      const module = "/src/workbench/theme.ts";
+      const { applyThemeAttributes } = await import(/* @vite-ignore */ module);
+      applyThemeAttributes(theme);
+    }, theme);
+    await page.screenshot({ path: info.outputPath(`vault-error-${theme}.png`), animations: "disabled" });
+  }
+  await save.uncheck();
+  await connect.click();
+  await expect(dialog).toBeHidden();
+});

@@ -1,12 +1,12 @@
 {
   "$schema": "https://mintlify.com/docs.json",
   "theme": "mint",
-  "name": "OpenIDEA",
-  "description": "The IDE you know, rebuilt in Rust.",
+  "name": "OpenData",
+  "description": "An open-source SQL IDE based on OpenIDEA.",
   "colors": {
-    "primary": "#3871E1",
-    "light": "#8FB3FF",
-    "dark": "#3871E1"
+    "primary": "#1765D5",
+    "light": "#4CA5FF",
+    "dark": "#1765D5"
   },
   "favicon": "/favicon.svg",
   "logo": {
@@ -24,13 +24,13 @@
       },
       {
         "label": "GitHub",
-        "href": "https://github.com/l0ng-ai/openidea"
+        "href": "https://github.com/araujoleonardo/opendata"
       }
     ],
     "primary": {
       "type": "button",
-      "label": "Download",
-      "href": "https://github.com/l0ng-ai/openidea/releases/latest"
+      "label": "Releases",
+      "href": "https://github.com/araujoleonardo/opendata/releases"
     }
   },
   "navigation": {
@@ -264,13 +264,13 @@
             },
             {
               "label": "GitHub",
-              "href": "https://github.com/l0ng-ai/openidea"
+              "href": "https://github.com/araujoleonardo/opendata"
             }
           ],
           "primary": {
             "type": "button",
-            "label": "下载",
-            "href": "https://github.com/l0ng-ai/openidea/releases/latest"
+            "label": "发行版本",
+            "href": "https://github.com/araujoleonardo/opendata/releases"
           }
         },
         "tabs": [
@@ -499,7 +499,7 @@
   ],
   "footer": {
     "socials": {
-      "github": "https://github.com/l0ng-ai/openidea",
+      "github": "https://github.com/araujoleonardo/opendata",
       "discord": "https://discord.gg/AsZqMgxZm"
     }
   }

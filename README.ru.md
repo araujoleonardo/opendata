@@ -1,12 +1,12 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="src-tauri/icons/source/openidea-wordmark-dark.svg">
-    <img src="src-tauri/icons/source/openidea-wordmark.svg" alt="OpenIDEA" height="56">
+    <source media="(prefers-color-scheme: dark)" srcset="opendata-kit-visual/opendata-logo-fundo-escuro.svg">
+    <img src="opendata-kit-visual/opendata-logo-fundo-claro.svg" alt="OpenData" height="56">
   </picture>
 </p>
 
 <p align="center">
-  Знакомая вам IDE, переписанная на Rust.
+  Открытая SQL IDE на основе OpenIDEA.
 </p>
 
 <p align="center">
@@ -14,11 +14,11 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/l0ng-ai/openidea/releases/latest"><b>Скачать</b></a>
+  <a href="https://github.com/l0ng-ai/openidea/releases/latest"><b>Сборки OpenIDEA</b></a>
   &nbsp;·&nbsp;
-  <a href="https://openidea.sh">Сайт</a>
+  <a href="https://openidea.sh">Сайт OpenIDEA</a>
   &nbsp;·&nbsp;
-  <a href="https://openidea.sh/en/introduction">Документация</a>
+  <a href="https://openidea.sh/en/introduction">Документация OpenIDEA</a>
   &nbsp;·&nbsp;
   <a href="#сравнение-производительности">Производительность</a>
   &nbsp;·&nbsp;
@@ -29,8 +29,7 @@
 
 https://github.com/user-attachments/assets/234dd54c-1255-4b3a-b35c-533d78d737c0
 
-OpenIDEA переносит привычные для пользователей IntelliJ IDEA сочетания клавиш, окна инструментов
-и глобальный поиск в нативное приложение с ядром на Rust.
+OpenData — настольная SQL IDE на основе OpenIDEA для подключения к базам данных, просмотра схем, выполнения запросов и редактирования данных.
 
 Редактор, средства анализа кода, отладчик, Git, терминал, клиенты для работы с базами данных и HTTP.
 Поддержка более 60 языков. Сборки для macOS, Windows и Linux.

@@ -1,8 +1,8 @@
 /**
  * The Database tool's data sources of `options/dataSources.xml` (DataGrip, and
  * every JetBrains IDE with the Database tool): each `<data-source>` entry
- * becomes one of OpenIDEA's data sources, stored app-wide (`global`). JetBrains
- * keeps the passwords in its own credential store. A URL OpenIDEA cannot
+ * becomes one of OpenData's data sources, stored app-wide (`global`). JetBrains
+ * keeps the passwords in its own credential store. A URL OpenData cannot
  * parse keeps the original JDBC URL (`urlOnly`) for manual configuration.
  */
 import type { DataSource } from "@/bindings";

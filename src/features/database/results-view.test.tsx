@@ -236,11 +236,18 @@ describe("editable result grid", () => {
       fireEvent.click(screen.getByRole("button", { name: "Submit" }));
     });
     expect(backend.applyEdits).toHaveBeenCalledWith("pg", "public", "users", [
-      { kind: "update", key: [{ column: "id", value: "1" }], values: [{ column: "name", value: "Bob" }] },
+      {
+        kind: "update",
+        key: [
+          { column: "id", value: "1" },
+          { column: "name", value: "Ann" },
+        ],
+        values: [{ column: "name", value: "Bob" }],
+      },
     ]);
     // The generated statement is in the console's Output log, and the grid refreshed.
     const output = useDatabase.getState().output.map((l) => l.text);
-    expect(output).toContain("UPDATE public.users SET name = 'Bob' WHERE id = '1'");
+    expect(output).toContain("UPDATE public.users SET name = 'Bob' WHERE id = '1' AND name = 'Ann'");
     await screen.findByRole("gridcell", { name: "Ann" });
     expect(useDatabase.getState().results[0]!.id).toBe(tab.id);
   });
@@ -460,7 +467,14 @@ describe("editable result grid", () => {
     fireEvent.keyDown(input, { key: "Enter" });
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Submit" })));
     expect(backend.applyEdits).toHaveBeenCalledWith("pg", "s2", "users", [
-      { kind: "update", key: [{ column: "id", value: "1" }], values: [{ column: "name", value: "Changed" }] },
+      {
+        kind: "update",
+        key: [
+          { column: "id", value: "1" },
+          { column: "name", value: "Ann" },
+        ],
+        values: [{ column: "name", value: "Changed" }],
+      },
     ]);
     expect(backend.execute.mock.calls.at(-1)?.[5]).toBe("s2");
   });
@@ -837,7 +851,14 @@ describe("result grid keyboard Submit / Revert (#2332)", () => {
       expect(getContext()).toMatchObject({ dbTableEditorFocus: true, dbTableEditorChanges: true });
       await act(async () => activeTableEditor()!.submit());
       expect(backend.applyEdits).toHaveBeenCalledWith("pg", "public", "users", [
-        { kind: "update", key: [{ column: "id", value: "1" }], values: [{ column: "name", value: "Bob" }] },
+        {
+          kind: "update",
+          key: [
+            { column: "id", value: "1" },
+            { column: "name", value: "Ann" },
+          ],
+          values: [{ column: "name", value: "Bob" }],
+        },
       ]);
 
       fireEvent.doubleClick(await screen.findByRole("gridcell", { name: "Ann" }));
@@ -1217,9 +1238,31 @@ describe("result tab reuse (IDEA: new results replace the console's unpinned tab
     },
   );
 
-  it("keeps the grids from a fast DDL batch when refreshing schema metadata", async () => {
+  it("preserves a completed result when the connection drops during a later statement", async () => {
+    backend.stream.mockImplementationOnce(
+      async (_r, _id, statements: SqlStatement[], _max, _schema, _limit, channel) => {
+        channel.onmessage({ type: "started", index: 0 });
+        channel.onmessage({
+          type: "completed",
+          index: 0,
+          outcome: { statement: statements[0]!, result: result([{ name: "v" }], [["first"]]), error: null },
+        });
+        channel.onmessage({ type: "started", index: 1 });
+        throw new Error("Connection closed");
+      },
+    );
+
+    expect(await runIn("a.sql", "SELECT first; UPDATE t SET n = 3")).toHaveLength(1);
+    expect(strip()).toContain("a.sql:SELECT first");
+    expect(useDatabase.getState().output.map((line) => line.text)).toContain(
+      "SQL result delivery was incomplete. The final execution status is unknown.",
+    );
+    expect(backend.execute).not.toHaveBeenCalled();
+  });
+
+  it("refreshes metadata after a DDL statement with a leading comment and keeps its batch results", async () => {
     useDatabase.setState({ sources: [{ id: "pg", name: "Local", driver: "sqlite" }] });
-    const outcomes = await runIn("a.sql", "CREATE TABLE saved (id INT); SELECT saved");
+    const outcomes = await runIn("a.sql", "/* migration */ CREATE TABLE saved (id INT); SELECT saved");
     expect(outcomes).toHaveLength(2);
     expect(strip()).toContain("a.sql:SELECT saved");
     expect(backend.schemas).toHaveBeenCalledExactlyOnceWith("pg");

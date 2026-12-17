@@ -1,12 +1,12 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="src-tauri/icons/source/openidea-wordmark-dark.svg">
-    <img src="src-tauri/icons/source/openidea-wordmark.svg" alt="OpenIDEA" height="56">
+    <source media="(prefers-color-scheme: dark)" srcset="opendata-kit-visual/opendata-logo-fundo-escuro.svg">
+    <img src="opendata-kit-visual/opendata-logo-fundo-claro.svg" alt="OpenData" height="56">
   </picture>
 </p>
 
 <p align="center">
-  你熟悉的 IDE，用 Rust 重新打造。
+  基于 OpenIDEA 的开源 SQL IDE。
 </p>
 
 <p align="center">
@@ -14,11 +14,11 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/l0ng-ai/openidea/releases/latest"><b>下载</b></a>
+  <a href="https://github.com/l0ng-ai/openidea/releases/latest"><b>上游下载</b></a>
   &nbsp;·&nbsp;
-  <a href="https://openidea.sh/zh">官网</a>
+  <a href="https://openidea.sh/zh">上游官网</a>
   &nbsp;·&nbsp;
-  <a href="https://openidea.sh/zh/introduction">文档</a>
+  <a href="https://openidea.sh/zh/introduction">上游文档</a>
   &nbsp;·&nbsp;
   <a href="#性能对比">性能对比</a>
   &nbsp;·&nbsp;
@@ -31,8 +31,7 @@
 
 https://github.com/user-attachments/assets/234dd54c-1255-4b3a-b35c-533d78d737c0
 
-OpenIDEA 把 IntelliJ IDEA 的使用方式（快捷键、工具窗口、随处搜索的习惯）带到一个以 Rust
-为核心的原生桌面应用里。
+OpenData 是一款基于 OpenIDEA 的桌面 SQL IDE，用于连接数据库、浏览架构、运行查询和编辑表数据。
 
 编辑器、代码洞察、调试器、Git、终端、数据库客户端和 HTTP 客户端，支持 60 多种语言。
 提供 macOS、Windows 和 Linux 版本。

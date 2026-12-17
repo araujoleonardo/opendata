@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "OpenIDEA Mobile",
+  "productName": "OpenData Mobile",
   "identifier": "ai.l0ng.openidea.mobile",
   "version": "../package.json",
   "build": {
@@ -10,7 +10,7 @@
     "frontendDist": "../dist-phone"
   },
   "app": {
-    "windows": [{ "label": "main", "title": "OpenIDEA" }],
+    "windows": [{ "label": "main", "title": "OpenData" }],
     "security": {
       "csp": null
     }

@@ -33,7 +33,7 @@ import { useProject } from "@/platform/project";
 import { frameSourceNote } from "../frames";
 import { adoptSession, handleDebugEvent, revealFrame, selectFrame, useDebug, useExecutionPoint } from "../state";
 
-const cached = "/cache/OpenIDEA/sourcelink/raw.githubusercontent.com/JamesNK/Newtonsoft.Json/0a2e/Src/JsonConvert.cs";
+const cached = "/cache/OpenData/sourcelink/raw.githubusercontent.com/JamesNK/Newtonsoft.Json/0a2e/Src/JsonConvert.cs";
 const url = "https://raw.githubusercontent.com/JamesNK/Newtonsoft.Json/0a2e/Src/JsonConvert.cs";
 const external: StackFrame = {
   id: 1,
@@ -152,7 +152,7 @@ describe("external .NET frames", () => {
     const decompiled: StackFrame = {
       id: 5,
       name: "Ext.Calc.Twice()",
-      path: "/cache/OpenIDEA/dotnet-decompiled/lib.pdb/0A1BFFFFFFFF/Ext/Calc.cs",
+      path: "/cache/OpenData/dotnet-decompiled/lib.pdb/0A1BFFFFFFFF/Ext/Calc.cs",
       line: 8,
       column: 2,
       presentationHint: null,

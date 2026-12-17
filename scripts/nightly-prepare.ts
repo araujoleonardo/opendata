@@ -63,7 +63,7 @@ export function setNightlyConfig(json: string, version: string, msi: string): st
     bundle?: { targets?: string | string[]; windows?: { wix?: { version?: string } } };
   };
   if (!config.plugins?.updater) throw new Error("tauri.conf.json: no plugins.updater");
-  config.plugins.updater.endpoints = [NIGHTLY_ENDPOINT];
+  if (config.plugins.updater.endpoints?.length) config.plugins.updater.endpoints = [NIGHTLY_ENDPOINT];
   config.bundle ??= {};
   config.bundle.targets = NIGHTLY_TARGETS;
   config.bundle.windows ??= {};

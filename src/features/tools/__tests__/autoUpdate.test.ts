@@ -98,7 +98,7 @@ describe("language server updates (System Settings › Updates)", () => {
     expect(notes).toHaveLength(1);
     expect(notes[0]).toMatchObject({
       title: "Language server updates are ready to install",
-      body: "rust-analyzer 1.85.0 → 1.86.0. They are installed the next time OpenIDEA starts.",
+      body: "rust-analyzer 1.85.0 → 1.86.0. They are installed the next time OpenData starts.",
     });
     expect(notes[0]!.actions?.map((a) => a.label)).toEqual(["Install All"]);
   });
@@ -159,7 +159,7 @@ describe("language server updates (System Settings › Updates)", () => {
     expect(notes).toHaveLength(1);
     expect(notes[0]).toMatchObject({
       title: "Language server updates are ready to install",
-      body: "rust-analyzer 1.85.0 → 1.86.0, gopls 0.16.0 → 0.17.0. They are installed the next time OpenIDEA starts.",
+      body: "rust-analyzer 1.85.0 → 1.86.0, gopls 0.16.0 → 0.17.0. They are installed the next time OpenData starts.",
     });
     notes[0]!.actions![0]!.run();
     await vi.waitFor(() => expect(install).toHaveBeenCalledTimes(2));

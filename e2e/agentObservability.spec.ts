@@ -420,7 +420,7 @@ async function setupHarness(page: import("@playwright/test").Page) {
           plugins: [
             {
               id: "openidea",
-              name: "OpenIDEA Core MCP",
+              name: "OpenData Core MCP",
               ecosystem: "ideCore",
               tasksUsed: 11,
               totalTasks: 12,

@@ -29,7 +29,7 @@ export function httpConfig(status: McpServerStatus): string | null {
   return JSON.stringify({ mcpServers: { openidea: server } }, null, 2);
 }
 
-/** The same through the stdio bridge: no token, works for as long as OpenIDEA runs. */
+/** The same through the stdio bridge: no token, works for as long as OpenData runs. */
 export function stdioConfig(status: McpServerStatus): string | null {
   const [command, ...args] = status.stdioCommand;
   if (!command) return null;
@@ -122,7 +122,7 @@ function McpServerEndpoint() {
       <Row
         label="Client configuration"
         stacked
-        hint="HTTP survives restarts only with a fixed port and a kept token. Stdio relays through OpenIDEA's executable."
+        hint="HTTP survives restarts only with a fixed port and a kept token. Stdio relays through OpenData's executable."
       >
         <div className={styles.buttons}>
           <Button size="small" disabled={!http} onClick={() => copy("http", http)}>
@@ -150,7 +150,7 @@ function McpServerEndpoint() {
 }
 
 /**
- * Background projects belong to OpenIDEA on this computer: a remote window's settings are its
+ * Background projects belong to OpenData on this computer: a remote window's settings are its
  * host's, whose server serves only the project open in that window.
  */
 function useRemoteHost(): boolean {
@@ -315,7 +315,7 @@ export const MCP_SERVER_PAGE: PageSpec = {
           kind: "toggle",
           key: "mcpServer.enabled",
           label: "Enable MCP server",
-          hint: "Agents can read, edit and run the projects open in OpenIDEA.",
+          hint: "Agents can read, edit and run the projects open in OpenData.",
         },
         {
           kind: "toggle",

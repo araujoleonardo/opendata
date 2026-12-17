@@ -2,7 +2,7 @@
 //! `OPENIDEA_TEST_POSTGRES=host:port:user:password` names a throwaway server.
 
 use ide_core::{CancellationToken, IdeResult};
-use ide_db::{DataSource, DbDriver, DbManager, DbPersistence};
+use ide_db::{DataSource, DbDriver, DbManager, DbPersistence, DbSslMode};
 
 fn server() -> Option<(String, u16, String, String)> {
     endpoint("OPENIDEA_TEST_POSTGRES")
@@ -191,6 +191,40 @@ async fn manager(tmp: &tempfile::TempDir) -> Option<DbManager> {
     .unwrap();
     db.set_password("p", Some(password), false).await.unwrap();
     Some(db)
+}
+
+/// Use a local CA and a disposable server whose certificate names the fixture host.
+#[tokio::test]
+async fn verifies_tls_on_connection_and_reconnect() -> IdeResult<()> {
+    let Some((host, port, user, password)) = server() else { return Ok(()) };
+    let Ok(ca_file) = std::env::var("OPENIDEA_TEST_POSTGRES_CA") else { return Ok(()) };
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let ssh = std::sync::Arc::new(ide_ssh::SshManager::new(root.join("ssh-passwords.json")));
+    let db = DbManager::new(root.into(), root.join("passwords.json"), root.join("history.json"), ssh);
+    let source = DataSource {
+        id: "tls".into(),
+        name: "PostgreSQL TLS fixture".into(),
+        driver: DbDriver::Postgres,
+        host,
+        port: Some(port),
+        user,
+        ssl: DbSslMode::VerifyFull,
+        ssl_ca_file: ca_file,
+        ..Default::default()
+    };
+    let without_ca = DataSource { ssl_ca_file: String::new(), ..source.clone() };
+    assert!(db.test(&without_ca, Some(password.clone()), None).await.is_err());
+    db.save_sources(vec![source]).await?;
+    db.set_password("tls", Some(password), false).await?;
+    let c = CancellationToken::new();
+    let query = "SELECT ssl::text FROM pg_stat_ssl WHERE pid = pg_backend_pid()";
+    for _ in 0..2 {
+        let result = db.execute("tls", query, 1, &c).await?;
+        assert_eq!(result.rows, [[Some("true".into())]]);
+        db.disconnect("tls").await;
+    }
+    Ok(())
 }
 
 #[tokio::test]

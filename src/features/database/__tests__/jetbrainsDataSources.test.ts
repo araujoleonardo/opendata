@@ -5,7 +5,7 @@ const storage = (body: string) => `<component name="dataSourceStorage">${body}</
 const xml = (body: string) => `<application>${storage(body)}</application>`;
 
 describe("parseJetbrainsDataSources", () => {
-  it("maps each data source's URL onto OpenIDEA's fields", () => {
+  it("maps each data source's URL onto OpenData's fields", () => {
     const { sources, skipped } = parseJetbrainsDataSources(
       xml(`
       <data-source source="LOCAL" name="prod" uuid="uuid-1">

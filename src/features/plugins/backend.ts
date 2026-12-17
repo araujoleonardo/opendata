@@ -546,7 +546,7 @@ function sampleUi(id: string): UiContribution[] {
 
 function samplePlugins(): PluginInfo[] {
   const base = {
-    authors: ["OpenIDEA contributors"],
+    authors: ["OpenData contributors"],
     homepage: null,
     changeNotes: null,
     icon: null,

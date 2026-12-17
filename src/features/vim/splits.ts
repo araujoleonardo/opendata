@@ -1,6 +1,6 @@
 /**
  * Vim window / split commands (`<C-w>…`, `:split`, `:vsplit`, `:only`, `:close`, `:wincmd`).
- * Maps Vim window commands to OpenIDEA editor split actions without patching codemirror-vim.
+ * Maps Vim window commands to OpenData editor split actions without patching codemirror-vim.
  */
 import { Vim } from "@replit/codemirror-vim";
 import { executeAction } from "@/platform/actions";
@@ -128,7 +128,7 @@ export function parseWincmd(
   return cmd ? { cmd, repeat } : null;
 }
 
-/** Resolves a Vim window command into the OpenIDEA action id and optional argument. */
+/** Resolves a Vim window command into the OpenData action id and optional argument. */
 export function actionForWindowCommand(cmd: VimWindowCmd, repeat = 1): { id: string; arg?: unknown } {
   const count = Math.max(1, Math.floor(repeat) || 1);
   switch (cmd) {

@@ -188,30 +188,32 @@
 .outputStrip {
   display: flex;
   align-items: center;
-  gap: var(--space-1);
-  padding-inline-start: var(--space-2);
+  gap: var(--space-2);
+  width: 100%;
   min-width: 0;
 }
 .outputStrip .resultTabs {
   flex: 1;
+  height: calc(var(--h-tab) + var(--space-1));
+  padding-inline: 0;
+}
+.outputClientControls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-0-5);
   min-width: 0;
+  max-width: 28%;
 }
 .outputClient {
-  max-width: 40%;
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
 }
-:root[data-form-factor="phone"] .outputStrip {
-  flex-wrap: wrap;
+:root[data-form-factor="phone"] .outputClientControls {
+  max-width: none;
   padding-inline: var(--space-2);
 }
 :root[data-form-factor="phone"] .outputClient {
   flex: 1;
-  min-width: 0;
-  max-width: none;
-}
-:root[data-form-factor="phone"] .outputStrip .resultTabs {
-  flex: 0 0 100%;
-  padding-inline: 0;
 }
 .toolbar {
   display: flex;
@@ -222,6 +224,10 @@
   padding: var(--space-0-5) var(--space-2);
   flex: none;
   border-bottom: 1px solid var(--border);
+}
+.outputPanel .toolbar {
+  gap: var(--space-1);
+  padding-inline: var(--space-3);
 }
 /* A table's toolbar carries its data source's colour, as IDEA tints it. */
 .sourceTinted {
@@ -521,6 +527,12 @@
   color: var(--fg-secondary);
   background: var(--bg-elev);
   border-bottom: 1px solid var(--border);
+}
+
+.outputPanel .notice {
+  padding: var(--space-1) var(--space-3);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 
 /* Dialogs. */
@@ -845,6 +857,9 @@
   -webkit-user-select: text;
   user-select: text;
   cursor: default;
+}
+.outputPanel .output {
+  padding: var(--space-2) var(--space-3);
 }
 .outputLine {
   white-space: pre-wrap;

@@ -54,7 +54,7 @@ describe("vimActionEntries", () => {
     });
   });
 
-  it("filters case-insensitively by OpenIDEA id, IDEA id, title, shortcut, and multiple terms", () => {
+  it("filters case-insensitively by OpenData id, IDEA id, title, shortcut, and multiple terms", () => {
     expect(vimActionEntries(actions, bindings, "Git.Branches").map((e) => e.id)).toEqual(["vcs.branches"]);
     expect(vimActionEntries(actions, bindings, "vcs.rebase").map((e) => e.id)).toEqual(["vcs.rebase"]);
     expect(vimActionEntries(actions, bindings, "git pull").map((e) => e.id)).toEqual(["vcs.pull"]);

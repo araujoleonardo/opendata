@@ -233,17 +233,17 @@ export function AgentCliUpdate({
         )}
         {result?.status === "installManaged" && (
           <Button size="small" variant="primary" onClick={() => void check(result)}>
-            {tx`Install ${result.latest} in OpenIDEA`}
+            {tx`Install ${result.latest} in OpenData`}
           </Button>
         )}
         {result?.status === "permission" && result.managedOffer && (
           <Button size="small" variant="primary" onClick={() => void check(result.managedOffer!)}>
-            {tx`Install ${result.managedOffer.latest} in OpenIDEA`}
+            {tx`Install ${result.managedOffer.latest} in OpenData`}
           </Button>
         )}
         {managed && backend.removeManagedCli && (
           <Button size="small" disabled={!!busy} onClick={() => void removeManaged()}>
-            {busy === "remove" ? tx("Removing…") : tx("Remove OpenIDEA copy")}
+            {busy === "remove" ? tx("Removing…") : tx("Remove OpenData copy")}
           </Button>
         )}
       </div>
@@ -261,7 +261,7 @@ export function AgentCliUpdate({
         {result?.status === "installManaged" && (
           <p
             className={styles.text}
-          >{tx`Installed: ${result.current} · npm latest: ${result.latest}. OpenIDEA can install and manage ${result.latest} at ${result.prefix}.`}</p>
+          >{tx`Installed: ${result.current} · npm latest: ${result.latest}. OpenData can install and manage ${result.latest} at ${result.prefix}.`}</p>
         )}
         {result?.status === "permission" && (
           <p className={styles.text}>
@@ -292,10 +292,10 @@ export function AgentCliUpdate({
         {result?.status === "unmanaged" && (
           <p className={styles.text}>
             {result.current && result.latest
-              ? tx`Installed: ${result.current} · npm latest: ${result.latest}. This is not a global npm install OpenIDEA can update. Use its original installer.`
+              ? tx`Installed: ${result.current} · npm latest: ${result.latest}. This is not a global npm install OpenData can update. Use its original installer.`
               : result.current
-                ? tx`Installed: ${result.current}. This is not a global npm install OpenIDEA can update. Use its original installer.`
-                : tx("This is not a global npm install OpenIDEA can update. Use its original installer.")}
+                ? tx`Installed: ${result.current}. This is not a global npm install OpenData can update. Use its original installer.`
+                : tx("This is not a global npm install OpenData can update. Use its original installer.")}
           </p>
         )}
         {(error || result?.status === "error") && (

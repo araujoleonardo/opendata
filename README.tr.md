@@ -1,12 +1,12 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="src-tauri/icons/source/openidea-wordmark-dark.svg">
-    <img src="src-tauri/icons/source/openidea-wordmark.svg" alt="OpenIDEA" height="56">
+    <source media="(prefers-color-scheme: dark)" srcset="opendata-kit-visual/opendata-logo-fundo-escuro.svg">
+    <img src="opendata-kit-visual/opendata-logo-fundo-claro.svg" alt="OpenData" height="56">
   </picture>
 </p>
 
 <p align="center">
-  Bildiğin IDE, Rust ile yeniden yazıldı.
+  OpenIDEA tabanlı açık kaynaklı SQL IDE.
 </p>
 
 <p align="center">
@@ -14,11 +14,11 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/l0ng-ai/openidea/releases/latest"><b>İndir</b></a>
+  <a href="https://github.com/l0ng-ai/openidea/releases/latest"><b>OpenIDEA indirmeleri</b></a>
   &nbsp;·&nbsp;
-  <a href="https://openidea.sh">Web sitesi</a>
+  <a href="https://openidea.sh">OpenIDEA web sitesi</a>
   &nbsp;·&nbsp;
-  <a href="https://openidea.sh/en/introduction">Belgeler</a>
+  <a href="https://openidea.sh/en/introduction">OpenIDEA belgeleri</a>
   &nbsp;·&nbsp;
   <a href="#performans-karşılaştırması">Performans</a>
   &nbsp;·&nbsp;
@@ -29,8 +29,7 @@
 
 https://github.com/user-attachments/assets/234dd54c-1255-4b3a-b35c-533d78d737c0
 
-OpenIDEA, IntelliJ IDEA'nın çalışma biçimini (kısayol tuşlarını, araç pencerelerini,
-her şeyi arama alışkanlığını) çekirdeği Rust ile yazılmış yerel bir uygulamaya taşır.
+OpenData, veritabanlarına bağlanmak, şemaları incelemek, sorgu çalıştırmak ve tablo verilerini düzenlemek için OpenIDEA tabanlı bir masaüstü SQL IDE’sidir.
 
 Editör, kod analizi, hata ayıklayıcı (debugger), Git, terminal, veritabanı ve HTTP istemcileri;
 60'tan fazla dil için. macOS, Windows ve Linux sürümleri var.

@@ -443,7 +443,7 @@ describe("Agent Automations model & UI", () => {
     expect(screen.getByTestId("scheduler-host-pill").textContent).not.toContain("Auto-starts on login");
 
     const loginToggle = screen.getByRole("checkbox", {
-      name: "Keep automations running when OpenIDEA is closed",
+      name: "Keep automations running when OpenData is closed",
     }) as HTMLInputElement;
     expect(loginToggle.checked).toBe(false);
     fireEvent.click(loginToggle);

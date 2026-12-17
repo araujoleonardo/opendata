@@ -31,7 +31,7 @@ for (const windowKind of ["project", "welcome", "lightEdit"]) {
       window.__ipc.handlers.app_update_announcement = () => true;
       await checkForUpdates();
     }, windowKind);
-    await expect(page.getByRole("status").filter({ hasText: "OpenIDEA 99.0.0 is available" })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "OpenData 99.0.0 is available" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Install and Restart", exact: true })).toBeVisible();
   });
 }
@@ -139,7 +139,7 @@ test("Updates checks for language server updates daily and downloads them only w
   await expect(download).not.toBeChecked();
   await expect(
     dialog.getByText(
-      "OpenIDEA downloads release archives and installs them at the next startup. Update npm packages manually.",
+      "OpenData downloads release archives and installs them at the next startup. Update npm packages manually.",
     ),
   ).toBeVisible();
   await expect(download).toBeEnabled();
@@ -180,7 +180,7 @@ test("Language Servers downloads release updates, then offers to install them", 
   const balloon = page.getByRole("status").filter({ hasText: "Language server updates are ready to install" });
   await expect(balloon).toBeVisible();
   await expect(balloon).toContainText(
-    "rust-analyzer 1.85.0 → 1.86.0. They are installed the next time OpenIDEA starts.",
+    "rust-analyzer 1.85.0 → 1.86.0. They are installed the next time OpenData starts.",
   );
   await expect(balloon.getByRole("button", { name: "Install All", exact: true })).toBeVisible();
 });

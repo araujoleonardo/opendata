@@ -1,5 +1,5 @@
 /**
- * Strictly CommonMark + GFM TipTap v3 schema for OpenIDEA Markdown in-place editing.
+ * Strictly CommonMark + GFM TipTap v3 schema for OpenData Markdown in-place editing.
  *
  * Explicitly disables non-Markdown formatting (underline, highlight, text color,
  * superscript/subscript, paragraph text alignment, merged table cells, multi-block
@@ -149,7 +149,7 @@ const MarkdownCodeBlock = Node.create({
   },
 });
 
-/** Inline Markdown image (`![alt](src "title")`) rendered through OpenIDEA's CSP-safe image loader. */
+/** Inline Markdown image (`![alt](src "title")`) rendered through OpenData's CSP-safe image loader. */
 const MarkdownImage = Node.create({
   name: "markdownImage",
   group: "inline",

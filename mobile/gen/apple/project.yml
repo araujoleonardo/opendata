@@ -10,7 +10,7 @@ configs:
 settingGroups:
   app:
     base:
-      PRODUCT_NAME: OpenIDEA Mobile
+      PRODUCT_NAME: OpenData Mobile
       PRODUCT_BUNDLE_IDENTIFIER: ai.l0ng.openidea.mobile
 targetTemplates:
   app:

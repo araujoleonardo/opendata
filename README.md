@@ -1,12 +1,12 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="src-tauri/icons/source/openidea-wordmark-dark.svg">
-    <img src="src-tauri/icons/source/openidea-wordmark.svg" alt="OpenIDEA" height="56">
+    <source media="(prefers-color-scheme: dark)" srcset="opendata-kit-visual/opendata-logo-fundo-escuro.svg">
+    <img src="opendata-kit-visual/opendata-logo-fundo-claro.svg" alt="OpenData" height="56">
   </picture>
 </p>
 
 <p align="center">
-  The IDE you know, rebuilt in Rust.
+  An open-source SQL IDE based on OpenIDEA.
 </p>
 
 <p align="center">
@@ -14,11 +14,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/l0ng-ai/openidea/releases/latest"><b>Download</b></a>
+  <a href="https://github.com/araujoleonardo/opendata/releases"><b>OpenData releases</b></a>
   &nbsp;·&nbsp;
-  <a href="https://openidea.sh">Website</a>
+  <a href="https://github.com/l0ng-ai/openidea/releases/latest">Upstream downloads</a>
   &nbsp;·&nbsp;
-  <a href="https://openidea.sh/en/introduction">Docs</a>
+  <a href="https://openidea.sh">Upstream website</a>
+  &nbsp;·&nbsp;
+  <a href="https://openidea.sh/en/introduction">Upstream docs</a>
   &nbsp;·&nbsp;
   <a href="#benchmark">Benchmark</a>
   &nbsp;·&nbsp;
@@ -29,13 +31,12 @@
 
 https://github.com/user-attachments/assets/234dd54c-1255-4b3a-b35c-533d78d737c0
 
-OpenIDEA brings the IntelliJ IDEA way of working — its keymap, its tool windows,
-its search-everything habits — to a native app with a Rust core.
+OpenData specializes the OpenIDEA workbench for SQL development, from connecting to a database to exploring its schema, running queries and editing table data.
 
 Editor, code insight, debugger, Git, terminal, database and HTTP clients,
 for 60+ languages. Builds for macOS, Windows and Linux.
 
-On macOS you can also install it with Homebrew:
+The upstream OpenIDEA build is also available through Homebrew:
 
 ```bash
 brew install --cask l0ng-ai/tap/openidea
