@@ -411,8 +411,6 @@ export const commands = {
 	 *  `updated_ms` and the live `catalog_fingerprint` match, snapshotting only stale tasks.
 	 */
 	agentWorkspaceObservability: (filter: WorkspaceObservabilityFilter_Deserialize) => typedError<WorkspaceObservabilityReport_Serialize, IdeError>(__TAURI_INVOKE("agent_workspace_observability", { filter })),
-	/**  Locate Duplicates over the files of `scope`. */
-	analysisLocateDuplicates: (request: RequestId, scope: SearchScope, options: DuplicateOptions) => typedError<DuplicatesReport, IdeError>(__TAURI_INVOKE("analysis_locate_duplicates", { request, scope, options })),
 	/**
 	 *  Debug (E1): with `activity`, starts `application_id` on `serial` waiting for a debugger
 	 *  (`am start -D`); else attaches to its running process (`pid`, or one of the app's).
@@ -642,18 +640,6 @@ export const commands = {
 	 *  the configure that follows to keep it. Nothing else in the directory is touched.
 	 */
 	cmakeResetCache: (buildDir: string) => typedError<string, IdeError>(__TAURI_INVOKE("cmake_reset_cache", { buildDir })),
-	/**  Reads the report a coverage run left behind. */
-	coverageCollect: (report: CoverageReportSpec) => typedError<CoverageSuite, IdeError>(__TAURI_INVOKE("coverage_collect", { report })),
-	/**
-	 *  Reads a report collected elsewhere (CI): lcov, a Go cover profile or JaCoCo XML,
-	 *  with paths mapped into this project.
-	 */
-	coverageImport: (path: IpcPath) => typedError<CoverageSuite, IdeError>(__TAURI_INVOKE("coverage_import", { path })),
-	/**
-	 *  How to run `config` with coverage: the command to launch and where its report will be,
-	 *  or which tool is missing.
-	 */
-	coveragePrepare: (config: RunConfig_Deserialize) => typedError<CoveragePrepared_Serialize, IdeError>(__TAURI_INVOKE("coverage_prepare", { config })),
 	/**  Cucumber feature files and step definition files, for step navigation. */
 	cucumberSources: () => typedError<StepSource[], IdeError>(__TAURI_INVOKE("cucumber_sources")),
 	dbApplyEdits: (id: string, schema: string, table: string, edits: DbRowEdit[]) => typedError<number | null, IdeError>(__TAURI_INVOKE("db_apply_edits", { id, schema, table, edits })),
@@ -751,145 +737,6 @@ export const commands = {
 	dbToolVersion: (path: string) => typedError<string, IdeError>(__TAURI_INVOKE("db_tool_version", { path })),
 	dbTrustSshHost: (id: string) => typedError<null, IdeError>(__TAURI_INVOKE("db_trust_ssh_host", { id })),
 	dbWorkspaceJoin: (request: RequestId, driver: string, plan: DbWorkspaceJoinPlan) => typedError<DbQueryResult, IdeError>(__TAURI_INVOKE("db_workspace_join", { request, driver, plan })),
-	/**  Attach to Process: the user's processes a debugger can attach to. */
-	debugAttachableProcesses: () => typedError<AttachableProcess[], IdeError>(__TAURI_INVOKE("debug_attachable_processes")),
-	/**  Last known verification states of a file's breakpoints (refetch on `breakpointsChanged`). */
-	debugBreakpointStates: (path: string) => typedError<BreakpointState[], IdeError>(__TAURI_INVOKE("debug_breakpoint_states", { path })),
-	debugCapabilities: (session: DebugSessionId) => typedError<DebugCapabilities, IdeError>(__TAURI_INVOKE("debug_capabilities", { session })),
-	/**  Completions for an expression typed in Evaluate (`line` / `column` 0-based, UTF-16). */
-	debugCompletions: (session: DebugSessionId, frameId: number | null, text: string, line: number, column: number) => typedError<DebugCompletion[], IdeError>(__TAURI_INVOKE("debug_completions", { session, frameId, text, line, column })),
-	debugDataBreakpointInfo: (session: DebugSessionId, container: number, name: string, frameId: number | null) => typedError<DataBreakpointInfo, IdeError>(__TAURI_INVOKE("debug_data_breakpoint_info", { session, container, name, frameId })),
-	/**
-	 *  Disassembly view: `count` instructions from `before` instructions ahead of `memory_reference`
-	 *  (a frame's instruction pointer or an instruction's address).
-	 */
-	debugDisassemble: (session: DebugSessionId, memoryReference: string, before: number, count: number) => typedError<Instruction_Serialize[], IdeError>(__TAURI_INVOKE("debug_disassemble", { session, memoryReference, before, count })),
-	debugEvaluate: (session: DebugSessionId, frameId: number | null, expression: string) => typedError<Variable_Serialize, IdeError>(__TAURI_INVOKE("debug_evaluate", { session, frameId, expression })),
-	/**  Evaluate with an explicit DAP context: `repl`, `watch`, `hover` or `clipboard`. */
-	debugEvaluateIn: (session: DebugSessionId, frameId: number | null, expression: string, context: string | null) => typedError<Variable_Serialize, IdeError>(__TAURI_INVOKE("debug_evaluate_in", { session, frameId, expression, context })),
-	debugExceptionFilters: () => typedError<SessionExceptionFilters[], IdeError>(__TAURI_INVOKE("debug_exception_filters")),
-	/**
-	 *  Downloads a frame's Source Link file into the source cache (once) and returns its path;
-	 *  cancellable with `cancel_request(request)`.
-	 */
-	debugFetchSource: (request: RequestId, url: string) => typedError<string, IdeError>(__TAURI_INVOKE("debug_fetch_source", { request, url })),
-	/**  Force Step Over: step over with every breakpoint suspended until the step ends. */
-	debugForceStepOver: (session: DebugSessionId, threadId: number) => typedError<null, IdeError>(__TAURI_INVOKE("debug_force_step_over", { session, threadId })),
-	/**  A loopback port that is free right now, for a debug agent the launch line starts. */
-	debugFreePort: () => typedError<number, IdeError>(__TAURI_INVOKE("debug_free_port")),
-	/**  Dumps the session's JVM and analyzes the dump; cancel with `request`. */
-	debugHeapCapture: (session: DebugSessionId, request: RequestId, onProgress: Channel<HeapProgress>) => typedError<HeapCaptureResult, IdeError>(__TAURI_INVOKE("debug_heap_capture", { session, request, onProgress })),
-	debugHeapClasses: (snapshot: HeapSnapshotId) => typedError<HeapClassRow[], IdeError>(__TAURI_INVOKE("debug_heap_classes", { snapshot })),
-	debugHeapClose: (snapshot: HeapSnapshotId) => typedError<null, IdeError>(__TAURI_INVOKE("debug_heap_close", { snapshot })),
-	debugHeapCompare: (base: HeapSnapshotId, current: HeapSnapshotId) => typedError<HeapClassDiff[], IdeError>(__TAURI_INVOKE("debug_heap_compare", { base, current })),
-	/**  A page of the dominator tree: under `parent`, of type `classIndex`, or both. */
-	debugHeapDominators: (snapshot: HeapSnapshotId, parent: number | null, classIndex: number | null, offset: number, limit: number) => typedError<HeapObjectPage, IdeError>(__TAURI_INVOKE("debug_heap_dominators", { snapshot, parent, classIndex, offset, limit })),
-	/**  Analyzes an `.hprof` file; cancel with `request`. */
-	debugHeapOpen: (path: IpcPath, request: RequestId, onProgress: Channel<HeapProgress>) => typedError<HeapOpenResult, IdeError>(__TAURI_INVOKE("debug_heap_open", { path, request, onProgress })),
-	/**  The shortest path from `object` to a GC root; `null` when it is unreachable. */
-	debugHeapPath: (snapshot: HeapSnapshotId, object: HeapObjectRef) => typedError<{
-	steps: HeapPathStep[],
-	/**  Steps left out between `steps[omitted_after - 1]` and `steps[omitted_after]`; 0 for none. */
-	omitted: number,
-	omittedAfter: number,
-} | null, IdeError>(__TAURI_INVOKE("debug_heap_path", { snapshot, object })),
-	/**  Copies the snapshot's dump to `path`, replacing a file there. */
-	debugHeapSave: (snapshot: HeapSnapshotId, path: IpcPath) => typedError<null, IdeError>(__TAURI_INVOKE("debug_heap_save", { snapshot, path })),
-	debugHotReload: (session: DebugSessionId, reason: HotReloadReason) => typedError<null, IdeError>(__TAURI_INVOKE("debug_hot_reload", { session, reason })),
-	debugHotRestart: (session: DebugSessionId) => typedError<null, IdeError>(__TAURI_INVOKE("debug_hot_restart", { session })),
-	/**  Breakpoints of a debugged page on DOM events and on requests (js-debug). */
-	debugJsCustomBreakpoints: (session: DebugSessionId, ids: string[], xhr: string[]) => typedError<null, IdeError>(__TAURI_INVOKE("debug_js_custom_breakpoints", { session, ids, xhr })),
-	/**  The body of a response a debugged page received. */
-	debugJsResponseBody: (session: DebugSessionId, requestId: string) => typedError<JsResponseBody, IdeError>(__TAURI_INVOKE("debug_js_response_body", { session, requestId })),
-	/**
-	 *  The responses a debugged page gets in place of the server's, by a part of the URL; none
-	 *  switches the replacing off.
-	 */
-	debugJsResponseOverrides: (session: DebugSessionId, rules: JsResponseRule[]) => typedError<null, IdeError>(__TAURI_INVOKE("debug_js_response_overrides", { session, rules })),
-	/**  Starts recording a debugged page's CPU profile. */
-	debugJsStartProfile: (session: DebugSessionId) => typedError<null, IdeError>(__TAURI_INVOKE("debug_js_start_profile", { session })),
-	/**  Ends the recording: a directory holding the profile as `page.cpuprofile`. */
-	debugJsStopProfile: (session: DebugSessionId) => typedError<IpcPath, IdeError>(__TAURI_INVOKE("debug_js_stop_profile", { session })),
-	/**  The debuggee JVM's loaded classes (instances and shallow bytes), or why they cannot be read. */
-	debugJvmMemoryClasses: (session: DebugSessionId) => typedError<JvmMemoryResult, IdeError>(__TAURI_INVOKE("debug_jvm_memory_classes", { session })),
-	/**  The fields (or array elements) of an instance in the stopped JVM. */
-	debugJvmMemoryFields: (session: DebugSessionId, object: JvmObjectRef) => typedError<JvmFieldsResult, IdeError>(__TAURI_INVOKE("debug_jvm_memory_fields", { session, object })),
-	/**  Up to `limit` live instances of the class in the stopped JVM. */
-	debugJvmMemoryInstances: (session: DebugSessionId, className: string, limit: number) => typedError<JvmInstancesResult, IdeError>(__TAURI_INVOKE("debug_jvm_memory_instances", { session, className, limit })),
-	/**  The objects that hold a reference to `object`; `limit` 0 selects the default. */
-	debugJvmMemoryReferrers: (session: DebugSessionId, object: JvmObjectRef, limit: number) => typedError<JvmReferrersResult, IdeError>(__TAURI_INVOKE("debug_jvm_memory_referrers", { session, object, limit })),
-	/**
-	 *  A `Thread.print -l` of the debuggee JVM (with the JSON dump on JDK 21+), or why it cannot be
-	 *  taken.
-	 */
-	debugJvmThreadDump: (session: DebugSessionId) => typedError<JvmThreadsResult, IdeError>(__TAURI_INVOKE("debug_jvm_thread_dump", { session })),
-	/**
-	 *  Remote JVM Debug in listen mode: waits (cancellable through `request`) for the remote
-	 *  JVM to connect to `host:port`; returns the loopback port java-debug attaches to.
-	 */
-	debugListenForJvm: (request: RequestId, host: string, port: number) => typedError<number, IdeError>(__TAURI_INVOKE("debug_listen_for_jvm", { request, host, port })),
-	debugPause: (session: DebugSessionId, threadId: number) => typedError<null, IdeError>(__TAURI_INVOKE("debug_pause", { session, threadId })),
-	/**
-	 *  Memory View: `count` bytes from `offset` bytes after `memory_reference` (a variable's,
-	 *  an evaluation result's or an earlier read's address).
-	 */
-	debugReadMemory: (session: DebugSessionId, memoryReference: string, offset: number, count: number) => typedError<MemoryBlock, IdeError>(__TAURI_INVOKE("debug_read_memory", { session, memoryReference, offset, count })),
-	/**
-	 *  HotSwap (Reload Changed Classes) in a java-debug or java-analyzer session. java-analyzer
-	 *  reloads `class_files` when the build reported them, else the changed files under
-	 *  `output_dirs`; java-debug takes neither.
-	 */
-	debugRedefineClasses: (session: DebugSessionId, outputDirs: string[] | null, classFiles: string[] | null) => typedError<HotSwapResult, IdeError>(__TAURI_INVOKE("debug_redefine_classes", { session, outputDirs, classFiles })),
-	/**  Replaces all of this window's line breakpoints with `files`. */
-	debugReplaceBreakpoints: (files: { [key in string]: Breakpoint[] }) => typedError<null, IdeError>(__TAURI_INVOKE("debug_replace_breakpoints", { files })),
-	debugResolveVariable: (session: DebugSessionId, variable: Variable_Deserialize) => typedError<Variable_Serialize, IdeError>(__TAURI_INVOKE("debug_resolve_variable", { session, variable })),
-	/**  Reset Frame (Drop Frame). */
-	debugRestartFrame: (session: DebugSessionId, frameId: number) => typedError<null, IdeError>(__TAURI_INVOKE("debug_restart_frame", { session, frameId })),
-	debugResume: (session: DebugSessionId, threadId: number) => typedError<null, IdeError>(__TAURI_INVOKE("debug_resume", { session, threadId })),
-	debugRunTo: (session: DebugSessionId, threadId: number, path: string, line: number, force: boolean) => typedError<null, IdeError>(__TAURI_INVOKE("debug_run_to", { session, threadId, path, line, force })),
-	debugScopes: (session: DebugSessionId, frameId: number) => typedError<Scope[], IdeError>(__TAURI_INVOKE("debug_scopes", { session, frameId })),
-	/**  Types `text` into the session's program (a `runInTerminal` program). */
-	debugSendInput: (session: DebugSessionId, text: string) => typedError<null, IdeError>(__TAURI_INVOKE("debug_send_input", { session, text })),
-	/**  This window's live sessions, including adapter-started child sessions. */
-	debugSessions: () => typedError<SessionInfo[], IdeError>(__TAURI_INVOKE("debug_sessions")),
-	/**  This window's breakpoints of `path`. */
-	debugSetBreakpoints: (path: string, breakpoints: Breakpoint[]) => typedError<BreakpointState[], IdeError>(__TAURI_INVOKE("debug_set_breakpoints", { path, breakpoints })),
-	/**  Field watchpoints; states aligned with `breakpoints`. */
-	debugSetDataBreakpoints: (breakpoints: DataBreakpoint[]) => typedError<BreakpointState[], IdeError>(__TAURI_INVOKE("debug_set_data_breakpoints", { breakpoints })),
-	debugSetExceptionBreakpoints: (choices: { [key in string]: boolean }, conditions: { [key in string]: string }) => typedError<null, IdeError>(__TAURI_INVOKE("debug_set_exception_breakpoints", { choices, conditions })),
-	/**  Exception breakpoints on chosen classes (all sessions that take them, and later ones). */
-	debugSetExceptionClassBreakpoints: (breakpoints: ExceptionClassBreakpoint[]) => typedError<null, IdeError>(__TAURI_INVOKE("debug_set_exception_class_breakpoints", { breakpoints })),
-	/**  Method breakpoints (all files); states aligned with `breakpoints`. */
-	debugSetFunctionBreakpoints: (breakpoints: FunctionBreakpoint[]) => typedError<BreakpointState[], IdeError>(__TAURI_INVOKE("debug_set_function_breakpoints", { breakpoints })),
-	debugSetVariable: (session: DebugSessionId, container: number, name: string, evaluateName: string | null, frameId: number | null, value: string) => typedError<Variable_Serialize, IdeError>(__TAURI_INVOKE("debug_set_variable", { session, container, name, evaluateName, frameId, value })),
-	debugStackTrace: (session: DebugSessionId, threadId: number) => typedError<StackFrame_Serialize[], IdeError>(__TAURI_INVOKE("debug_stack_trace", { session, threadId })),
-	/**  Starts a session owned by this window: its events (and those of child sessions) go here only. */
-	debugStart: (config: LaunchConfig) => typedError<DebugSessionId, IdeError>(__TAURI_INVOKE("debug_start", { config })),
-	debugStep: (session: DebugSessionId, threadId: number, kind: StepKind) => typedError<null, IdeError>(__TAURI_INVOKE("debug_step", { session, threadId, kind })),
-	debugStepInTarget: (session: DebugSessionId, threadId: number, targetId: number) => typedError<null, IdeError>(__TAURI_INVOKE("debug_step_in_target", { session, threadId, targetId })),
-	/**  Smart Step Into: the calls on the current line of `frame_id`. */
-	debugStepInTargets: (session: DebugSessionId, frameId: number) => typedError<StepInTarget[], IdeError>(__TAURI_INVOKE("debug_step_in_targets", { session, frameId })),
-	/**  Step Over / Into Instruction: a step by one machine instruction. */
-	debugStepInstruction: (session: DebugSessionId, threadId: number, kind: StepKind) => typedError<null, IdeError>(__TAURI_INVOKE("debug_step_instruction", { session, threadId, kind })),
-	debugStop: (session: DebugSessionId) => typedError<null, IdeError>(__TAURI_INVOKE("debug_stop", { session })),
-	/**  The stream chains around `frame`'s line; `top`: it is the thread's top frame. */
-	debugStreamChains: (session: DebugSessionId, frame: StackFrame_Deserialize, top: boolean) => typedError<StreamChainInfo_Serialize[], IdeError>(__TAURI_INVOKE("debug_stream_chains", { session, frame, top })),
-	/**
-	 *  Traces chain `chain_index` of [`debug_stream_chains`], whose `range` the UI showed, while the
-	 *  program runs it; cancelling `request` stops recording.
-	 */
-	debugStreamTrace: (session: DebugSessionId, request: RequestId, threadId: number, frame: StackFrame_Deserialize, chainIndex: number, range: Range, onProgress: Channel<TraceProgress>) => typedError<StreamTraceResult_Serialize, IdeError>(__TAURI_INVOKE("debug_stream_trace", { session, request, threadId, frame, chainIndex, range, onProgress })),
-	/**  Ends the running trace's terminal operation; `None` when no trace runs. */
-	debugStreamTraceAbort: (session: DebugSessionId) => typedError<{ kind: "interrupted" } | { kind: "stopped" } | 
-/**  Suspended threads that own a monitor the terminal may be waiting for: `(thread id, name)`. */
-{ kind: "stuck"; holders: ([number, string])[] } | 
-/**  The terminal had not started. */
-{ kind: "cancelled" } | 
-/**  The trace had already parked or failed. */
-{ kind: "finished" } | null, IdeError>(__TAURI_INVOKE("debug_stream_trace_abort", { session })),
-	debugThreads: (session: DebugSessionId) => typedError<ThreadInfo[], IdeError>(__TAURI_INVOKE("debug_threads", { session })),
-	debugUnityProcesses: () => typedError<AttachableProcess[], IdeError>(__TAURI_INVOKE("debug_unity_processes")),
-	debugVariables: (session: DebugSessionId, reference: number) => typedError<Variable_Serialize[], IdeError>(__TAURI_INVOKE("debug_variables", { session, reference })),
 	dependencyVersions: (doc: DocId, offset: number | null, request: RequestId) => typedError<DependencyVersions[], IdeError>(__TAURI_INVOKE("dependency_versions", { doc, offset, request })),
 	deployCompare: (path: IpcPath, server: string | null, request: RequestId) => typedError<SyncEntry[], IdeError>(__TAURI_INVOKE("deploy_compare", { path, server, request })),
 	deployCoverage: (paths: IpcPath[]) => typedError<DeploymentCoverage[], IdeError>(__TAURI_INVOKE("deploy_coverage", { paths })),
@@ -1052,13 +899,6 @@ export const commands = {
 	dockerSnapshot: (endpoint: DockerEndpoint) => typedError<DockerSnapshot, IdeError>(__TAURI_INVOKE("docker_snapshot", { endpoint })),
 	/**  Disk usage per volume name (`docker system df -v`). */
 	dockerVolumeSizes: (endpoint: DockerEndpoint) => typedError<{ [key in string]: string }, IdeError>(__TAURI_INVOKE("docker_volume_sizes", { endpoint })),
-	/**
-	 *  Streams the System.Runtime counters of `target`'s .NET program to `on_update` until the
-	 *  program exits or request `request` is cancelled; `dotnet-counters` then stops.
-	 */
-	dotnetCounters: (request: RequestId, target: DotnetTarget, onUpdate: Channel<DotnetCounters>) => typedError<null, IdeError>(__TAURI_INVOKE("dotnet_counters", { request, target, onUpdate })),
-	/**  Writes a `.gcdump` heap snapshot of `target`'s .NET program and reads its statistics. */
-	dotnetGcdump: (request: RequestId, target: DotnetTarget) => typedError<GcHeap, IdeError>(__TAURI_INVOKE("dotnet_gcdump", { request, target })),
 	/**
 	 *  "Clear caches": drops syntax trees and EditorConfig files of the window's
 	 *  project, shrinks the in-memory index and compacts its on-disk cache.
@@ -1286,11 +1126,6 @@ export const commands = {
 	inputMethodSet: (language: string, englishLayout: string, chineseLayout: string) => typedError<InputMethodState, IdeError>(__TAURI_INVOKE("input_method_set", { language, englishLayout, chineseLayout })),
 	inputMethodState: () => typedError<InputMethodState, IdeError>(__TAURI_INVOKE("input_method_state")),
 	inputMethodToggle: (englishLayout: string, chineseLayout: string) => typedError<InputMethodState, IdeError>(__TAURI_INVOKE("input_method_toggle", { englishLayout, chineseLayout })),
-	/**
-	 *  Inspect Code: diagnostics of every file in `scope` that a language server
-	 *  serves. Files stream through `on_event` as they finish; ends with `Done`.
-	 */
-	inspectCode: (request: RequestId, scope: SearchScope, onEvent: Channel<InspectEvent>) => typedError<null, IdeError>(__TAURI_INVOKE("inspect_code", { request, scope, onEvent })),
 	/**  Booted iOS Simulators; always empty off macOS. */
 	iosBootedSimulators: () => typedError<BootedSimulator[], IdeError>(__TAURI_INVOKE("ios_booted_simulators")),
 	/**  Boots a simulator; returns once it is booted. */
@@ -1335,11 +1170,6 @@ export const commands = {
 	 *  directories of `module` (its test output too when `test`). Never builds.
 	 */
 	javaClassFile: (module: string, test: boolean, source: string, binaryName: string, request: RequestId) => typedError<JavaClassFile, IdeError>(__TAURI_INVOKE("java_class_file", { module, test, source, binaryName, request })),
-	/**
-	 *  The debug adapter for the JVMs of `module`: `java-debug` inside jdtls, or `java-analyzer`
-	 *  (`java-analyzer dap`) when jdtls doesn't serve the module and java-analyzer does.
-	 */
-	javaDebugAdapter: (module: string) => typedError<string, IdeError>(__TAURI_INVOKE("java_debug_adapter", { module })),
 	/**  Port of java-debug's DAP server inside the jdtls serving `module` (started on demand). */
 	javaDebugServer: (module: string) => typedError<number, IdeError>(__TAURI_INVOKE("java_debug_server", { module })),
 	/**
@@ -1388,14 +1218,6 @@ export const commands = {
 	jdkDownloadVendors: () => __TAURI_INVOKE<JdkVendor[]>("jdk_download_vendors"),
 	/**  The Java version the window's jdtls needs; `None` while it isn't installed or doesn't tell. */
 	jdtlsRequiredJava: () => typedError<number | null, IdeError>(__TAURI_INVOKE("jdtls_required_java")),
-	/**
-	 *  Checks `url` and `token` against the server and saves them. A `?token=` in the URL
-	 *  (as JupyterLab prints it) is used when `token` is empty.
-	 */
-	jupyterServerAdd: (url: string, token: string) => typedError<JupyterServer, IdeError>(__TAURI_INVOKE("jupyter_server_add", { url, token })),
-	jupyterServerRemove: (url: string) => typedError<null, IdeError>(__TAURI_INVOKE("jupyter_server_remove", { url })),
-	/**  The saved servers and their kernel specs; a server that cannot be reached has none. */
-	jupyterServers: () => typedError<JupyterServer[], IdeError>(__TAURI_INVOKE("jupyter_servers")),
 	jvmFilePresentations: (paths: string[]) => typedError<JvmFilePresentation_Serialize[], IdeError>(__TAURI_INVOKE("jvm_file_presentations", { paths })),
 	languages: () => __TAURI_INVOKE<LanguageInfo_Serialize[]>("languages"),
 	/**
@@ -1869,41 +1691,6 @@ export const commands = {
 	 *  no project or content root has it.
 	 */
 	navResolveModule: (name: string, from: IpcPath) => typedError<string | null, IdeError>(__TAURI_INVOKE("nav_resolve_module", { name, from })),
-	notebookCellDocs: (id: string) => typedError<NotebookCellDoc[], IdeError>(__TAURI_INVOKE("notebook_cell_docs", { id })),
-	notebookClose: (id: string) => typedError<null, IdeError>(__TAURI_INVOKE("notebook_close", { id })),
-	/**
-	 *  Debug Cell: a debug session named `name` on the notebook's kernel, starting the kernel
-	 *  when none runs. The caller then runs the cell; ending the session leaves the kernel and
-	 *  its state running.
-	 */
-	notebookDebugStart: (id: string, python: string | null, name: string, justMyCode: boolean) => typedError<DebugSessionId, IdeError>(__TAURI_INVOKE("notebook_debug_start", { id, python, name, justMyCode })),
-	notebookEdit: (id: string, version: number, edit: NotebookEdit) => typedError<NotebookSnapshot, IdeError>(__TAURI_INVOKE("notebook_edit", { id, version, edit })),
-	notebookExecute: (id: string, cells: string[], python: string | null, request: RequestId, onOutput: Channel<NotebookOutputEvent>) => typedError<NotebookSnapshot, IdeError>(__TAURI_INVOKE("notebook_execute", { id, cells, python, request, onOutput })),
-	notebookGet: (id: string) => typedError<NotebookSnapshot, IdeError>(__TAURI_INVOKE("notebook_get", { id })),
-	notebookInterrupt: (id: string) => typedError<null, IdeError>(__TAURI_INVOKE("notebook_interrupt", { id })),
-	notebookOpen: (path: string) => typedError<NotebookSnapshot, IdeError>(__TAURI_INVOKE("notebook_open", { path })),
-	notebookRedo: (id: string) => typedError<NotebookSnapshot, IdeError>(__TAURI_INVOKE("notebook_redo", { id })),
-	notebookReload: (id: string) => typedError<NotebookSnapshot, IdeError>(__TAURI_INVOKE("notebook_reload", { id })),
-	/**
-	 *  Takes the notebook file another program changed, unless it has unsaved changes or is
-	 *  running here; `None` when nothing was taken.
-	 */
-	notebookReloadExternal: (id: string) => typedError<{
-	id: string,
-	path: IpcPath,
-	version: number,
-	dirty: boolean,
-	canUndo: boolean,
-	canRedo: boolean,
-	nbformat: number,
-	nbformatMinor: number,
-	metadata: unknown,
-	cells: NotebookCell[],
-} | null, IdeError>(__TAURI_INVOKE("notebook_reload_external", { id })),
-	notebookRestart: (id: string) => typedError<NotebookSnapshot, IdeError>(__TAURI_INVOKE("notebook_restart", { id })),
-	notebookSave: (id: string) => typedError<NotebookSnapshot, IdeError>(__TAURI_INVOKE("notebook_save", { id })),
-	notebookUndo: (id: string) => typedError<NotebookSnapshot, IdeError>(__TAURI_INVOKE("notebook_undo", { id })),
-	notebookVariables: (id: string) => typedError<NotebookVariable[] | null, IdeError>(__TAURI_INVOKE("notebook_variables", { id })),
 	openProject: (path: string) => typedError<ProjectInfo_Serialize, IdeError>(__TAURI_INVOKE("open_project", { path })),
 	/**  The default changelist and the numbered pending ones, with their files. */
 	p4Changelists: (root: string | null) => typedError<PendingChangelist[], IdeError>(__TAURI_INVOKE("p4_changelists", { root })),
@@ -1937,8 +1724,6 @@ export const commands = {
 	pathCompletions: (from: IpcPath, prefix: string) => typedError<PathCompletion[], IdeError>(__TAURI_INVOKE("path_completions", { from, prefix })),
 	/**  Laravel and Symfony route sources for the request-path index of Search Everywhere. */
 	phpRouteSources: () => typedError<RouteSource[], IdeError>(__TAURI_INVOKE("php_route_sources")),
-	/**  Deletes figures the Plots tool window dropped; only figures in this project's plots folder. */
-	plotsDelete: (paths: string[]) => typedError<null, IdeError>(__TAURI_INVOKE("plots_delete", { paths })),
 	/**  An activation event from the UI: `kind` is `language`, `file` (project-relative path) or `view`. */
 	pluginActivationEvent: (kind: string, value: string) => typedError<null, IdeError>(__TAURI_INVOKE("plugin_activation_event", { kind, value })),
 	/**
@@ -1991,8 +1776,6 @@ export const commands = {
 	pluginContentTabAction: (pluginId: string, action: ContentTabAction) => typedError<null, IdeError>(__TAURI_INVOKE("plugin_content_tab_action", { pluginId, action })),
 	/**  Plugin context keys in effect for this window (later changes arrive as `contextChanged`). */
 	pluginContextKeys: () => __TAURI_INVOKE<PluginContextKey[]>("plugin_context_keys"),
-	/**  Waits for the process an `attach-child` plugin configuration's debugger attaches to. */
-	pluginDebugAttachTarget: (config: string, run: RunId) => typedError<AttachableProcess, IdeError>(__TAURI_INVOKE("plugin_debug_attach_target", { config, run })),
 	/**  Project-scoped decoration snapshots; the window filters to its current root. */
 	pluginDecorationSets: () => __TAURI_INVOKE<{ [key in string]: DecorationSet[] }>("plugin_decoration_sets"),
 	/**  Gets a device ready (boots an emulator…) and returns the id to run with. */
@@ -2237,16 +2020,6 @@ export const commands = {
 	 */
 	pluginWebSaveFile: (path: string, base64: string) => typedError<null, IdeError>(__TAURI_INVOKE("plugin_web_save_file", { path, base64 })),
 	prepareWorkspaceEdit: (edit: WorkspaceEdit) => typedError<WorkspaceEdit, IdeError>(__TAURI_INVOKE("prepare_workspace_edit", { edit })),
-	/**  Reads the profile a profiled run left behind. */
-	profilerCollect: (spec: ProfileSpec) => typedError<Profile, IdeError>(__TAURI_INVOKE("profiler_collect", { spec })),
-	/**
-	 *  Runs a full garbage collection in the JVMs of a running local run, so a live-object profile
-	 *  written when it stops holds only reachable objects. Returns how many JVMs collected; 0 for a
-	 *  run that is gone, remote, or has no JVM with an attach listener.
-	 */
-	profilerGcBeforeStop: (run: RunId) => typedError<number, IdeError>(__TAURI_INVOKE("profiler_gc_before_stop", { run })),
-	/**  How to run `config` under a profiler, or which profiler is missing. */
-	profilerPrepare: (config: RunConfig_Deserialize, mode: ProfileMode) => typedError<ProfilePrepared_Serialize, IdeError>(__TAURI_INVOKE("profiler_prepare", { config, mode })),
 	/**  The project open in this window (a settings window: its parent's), if any. */
 	projectCurrent: () => __TAURI_INVOKE<{
 	trusted: boolean,
@@ -2549,11 +2322,6 @@ export const commands = {
 	runImportConfigs: (source: RunImportSource, existing: RunConfig_Deserialize[]) => typedError<RunImport_Serialize, IdeError>(__TAURI_INVOKE("run_import_configs", { source, existing })),
 	/**  Project files run configurations can be imported from (`.vscode/launch.json`). */
 	runImportSources: () => typedError<RunImportSource[], IdeError>(__TAURI_INVOKE("run_import_sources")),
-	/**
-	 *  A `Thread.print -l` of the JVM a run started: the deepest HotSpot JVM of the run's process
-	 *  tree, else the one carrying `token` (the run's marker property).
-	 */
-	runJvmThreadDump: (id: RunId, token: string | null) => typedError<JvmThreadsResult, IdeError>(__TAURI_INVOKE("run_jvm_thread_dump", { id, token })),
 	runList: () => __TAURI_INVOKE<RunInfo[]>("run_list"),
 	/**  Terminal size of a run started with "Emulate terminal in output console". */
 	runResize: (id: RunId, cols: number, rows: number) => typedError<null, IdeError>(__TAURI_INVOKE("run_resize", { id, cols, rows })),
@@ -2918,16 +2686,6 @@ export const commands = {
 	sshTest: (config: SshConfiguration, secret: string | null) => typedError<string, IdeError>(__TAURI_INVOKE("ssh_test", { config, secret })),
 	/**  Trusts the host key that failed the last connection of configuration `id`. */
 	sshTrustHost: (id: string) => typedError<null, IdeError>(__TAURI_INVOKE("ssh_trust_host", { id })),
-	/**  Languages Search Structurally supports (those with a bundled grammar). */
-	structuralLanguages: () => typedError<StructuralLanguage[], IdeError>(__TAURI_INVOKE("structural_languages")),
-	/**
-	 *  Search Structurally over `scope`; files with matches stream through
-	 *  `on_event`, ending with `Done`. With a replacement, matches carry their
-	 *  replacement text (applied by the UI as a workspace edit).
-	 */
-	structuralSearch: (request: RequestId, scope: SearchScope, query: StructuralQuery, onEvent: Channel<StructuralEvent>) => typedError<null, IdeError>(__TAURI_INVOKE("structural_search", { request, scope, query, onEvent })),
-	/**  Checks a structural search template (and language) while the user types. */
-	structuralValidate: (query: StructuralQuery) => typedError<null, IdeError>(__TAURI_INVOKE("structural_validate", { query })),
 	/**
 	 *  The conflicts dialog's Accept Deletion on a tree conflict whose incoming change deleted
 	 *  `path`: the conflict is resolved and the local item removed.
@@ -3807,14 +3565,6 @@ export const commands = {
 };
 
 /* Types */
-export type AbortState = { kind: "interrupted" } | { kind: "stopped" } | 
-/**  Suspended threads that own a monitor the terminal may be waiting for: `(thread id, name)`. */
-{ kind: "stuck"; holders: ([number, string])[] } | 
-/**  The terminal had not started. */
-{ kind: "cancelled" } | 
-/**  The trace had already parked or failed. */
-{ kind: "finished" };
-
 /**  What importing one entry of a JetBrains `acp.json` file did. */
 export type AcpImportOutcome = {
 	/**  The `agent_servers` key the entry was imported from. */
@@ -6814,21 +6564,6 @@ export type AssemblyType = {
 /**  Three-state accounting status for any attached asset. */
 export type AssetUsageState = "invoked" | "loadedOnly" | "unused";
 
-export type AttachKind = "unity" | "java" | "node" | "python" | "dotnet" | "go" | "native";
-
-export type AttachableProcess = {
-	pid: number,
-	/**  Executable name. */
-	name: string,
-	commandLine: string,
-	kind: AttachKind,
-	/**  Debug adapter that attaches to it. */
-	adapter: string,
-	/**  Debug port the process listens on (JDWP, `--inspect`, `debugpy --listen`). */
-	host: string | null,
-	port: number | null,
-};
-
 /**  Epistemic confidence of an observability attribution record. */
 export type AttributionConfidence = 
 /**  Directly observed via protocol metadata, explicit tool name, canonical file op, or IDE MCP server. */
@@ -7286,21 +7021,6 @@ export type BreadcrumbsSettings = {
 	disabledLanguages?: string[],
 };
 
-export type Breakpoint = {
-	line: number,
-	condition: string | null,
-	hitCondition: string | null,
-	/**  Logpoint message; when set the breakpoint logs instead of suspending. */
-	logMessage: string | null,
-	enabled: boolean,
-};
-
-export type BreakpointState = {
-	line: number,
-	verified: boolean,
-	message: string | null,
-};
-
 /**  An installed browser. */
 export type Browser = {
 	/**  `chrome`, `firefox`, `safari`, `edge`, `brave`, `chromium`. */
@@ -7554,23 +7274,6 @@ export type CacheEntry = {
 	advanced: boolean,
 };
 
-/**
- *  What one function spent when called from another, as a call-graph profiler (cProfile)
- *  records it. Sampling profilers leave [`Profile::calls`] empty; their callers and callees
- *  come from the call tree.
- */
-export type CallEdge = {
-	/**  Index into [`Profile::frames`]. */
-	caller: number,
-	callee: number,
-	/**  Weight spent in the callee itself on these calls. */
-	selfWeight: number | null,
-	/**  Weight of these calls, including what the callee called. */
-	total: number | null,
-	calls: number | null,
-	primitiveCalls: number | null,
-};
-
 export type CallHierarchy = {
 	/**  The symbol the hierarchy is for: the first item the server prepared at the position. */
 	root?: HierarchyItem | null,
@@ -7656,10 +7359,6 @@ export type CatalogPlugin = {
 	/**  Why the package cannot be installed as is (e.g. its WASM is not built). */
 	problem: string | null,
 };
-
-export type ChainUnavailable = { kind: "notTopFrame" } | { kind: "notAtChainStart" } | { kind: "insideChainLambda" } | { kind: "notJavaStreamRoot"; root: string } | { kind: "lazyTerminal"; op: string } | { kind: "noTerminal" } | { kind: "unknownOperation"; op: string } | { kind: "syntaxError" } | 
-/**  The session has no stream tracer: not java-debug, or its jdtls has no inspector bundle. */
-{ kind: "noBackend" };
 
 export type ChangeKind = "added" | "modified" | "deleted" | "renamed" | "untracked" | "ignored" | "conflicted";
 
@@ -8621,46 +8320,6 @@ export type CopilotAuthStatus = {
 	ghAccounts: GhAuthAccount[],
 };
 
-export type CoveragePrepared = CoveragePrepared_Serialize | CoveragePrepared_Deserialize;
-
-export type CoveragePrepared_Deserialize = ({ status: "ready"; runner: string; 
-/**  What to launch instead of the configuration. */
-launch: RunConfig_Deserialize; report: CoverageReportSpec }) & { install?: never; message?: never; reason?: never; tool?: never } | ({ status: "missingTool"; tool: string; message: string; install: InstallCommand | null }) & { launch?: never; reason?: never; report?: never; runner?: never } | ({ status: "unsupported"; reason: string }) & { install?: never; launch?: never; message?: never; report?: never; runner?: never; tool?: never };
-
-export type CoveragePrepared_Serialize = ({ status: "ready"; runner: string; 
-/**  What to launch instead of the configuration. */
-launch: RunConfig_Serialize; report: CoverageReportSpec }) & { install?: never; message?: never; reason?: never; tool?: never } | ({ status: "missingTool"; tool: string; message: string; install: InstallCommand | null }) & { launch?: never; reason?: never; report?: never; runner?: never } | ({ status: "unsupported"; reason: string }) & { install?: never; launch?: never; message?: never; report?: never; runner?: never; tool?: never };
-
-/**  Where the report of a prepared run will be, and how to read it. */
-export type CoverageReportSpec = 
-/**  An lcov tracefile; relative `SF:` paths resolve against `base`. */
-{ kind: "lcov"; runner: string; path: IpcPath; base: IpcPath } | 
-/**  `go test -coverprofile`; import paths under `module` map to `module_dir`. */
-{ kind: "goProfile"; path: IpcPath; module: string; moduleDir: IpcPath } | 
-/**  SimpleCov's `.resultset.json`; relative paths resolve against `base`. */
-{ kind: "simpleCov"; path: IpcPath; base: IpcPath } | 
-/**  Every JaCoCo XML report (Maven `target/site/jacoco`, Gradle `build/reports/jacoco`) under `dir`. */
-{ kind: "jacoco"; dir: IpcPath } | 
-/**
- *  The Cobertura reports `dotnet test` left in its results directory `dir`: one per test
- *  project and target framework. `hint` explains why there might be none.
- */
-{ kind: "cobertura"; runner: string; dir: IpcPath; base: IpcPath; hint: string } | 
-/**  The tool's raw data is exported to lcov by `argv` first (coverage.py: `… -m coverage lcov -o <lcov>`). */
-{ kind: "exported"; runner: string; argv: string[]; cwd: IpcPath; env: { [key in string]: string }; lcov: IpcPath } | 
-/**  An Xcode result bundle, read with `xcrun xccov`; only files under `root` are kept. */
-{ kind: "xccov"; bundle: IpcPath; root: IpcPath };
-
-/**  One coverage run's report. */
-export type CoverageSuite = {
-	/**  Tool that produced it, e.g. `cargo-llvm-cov`, `JaCoCo`. */
-	runner: string,
-	/**  Whether branch counts are meaningful (lcov `BRDA`, JaCoCo); Go profiles only have blocks. */
-	hasBranches: boolean,
-	/**  Sorted by path. */
-	files: FileCoverage[],
-};
-
 /**  C/C++ debugger executables. Empty paths use automatic discovery. */
 export type CppDebuggerSettings = {
 	gdbExecutable?: string,
@@ -8768,26 +8427,6 @@ export type CycleCaseSettings = {
 	camel?: boolean,
 	/**  `PascalCase` */
 	pascal?: boolean,
-};
-
-/**
- *  A field watchpoint (DAP data breakpoint) on a `dataId` from [`DebugManager::data_breakpoint_info`]
- *  (java-debug ids, `Class#field`, stay valid across sessions).
- */
-export type DataBreakpoint = {
-	dataId: string,
-	/**  `read`, `write` or `readWrite` (adapter default when unset). */
-	accessType: string | null,
-	condition: string | null,
-	hitCondition: string | null,
-	enabled: boolean,
-};
-
-/**  Answer of `dataBreakpointInfo`: `data_id` is `None` when the value cannot be watched. */
-export type DataBreakpointInfo = {
-	dataId: string | null,
-	description: string,
-	accessTypes: string[],
 };
 
 export type DataSource = DataSource_Serialize | DataSource_Deserialize;
@@ -9604,64 +9243,6 @@ export type DeadWeightAsset_Serialize = {
 	/**  Action target identifier (e.g., MCP server ID, skill name, or plugin ID) for 1-click disable. */
 	disableTarget?: string | null,
 	scope?: McpScope | null,
-};
-
-/**  What a session's adapter supports, for enabling actions. */
-export type DebugCapabilities = {
-	restartFrame: boolean,
-	stepInTargets: boolean,
-	functionBreakpoints: boolean,
-	dataBreakpoints: boolean,
-	/**  `setVariable` or `setExpression`. */
-	setValue: boolean,
-	conditionalBreakpoints: boolean,
-	hitConditionalBreakpoints: boolean,
-	logPoints: boolean,
-	/**  HotSwap ("Reload Changed Classes"): java-debug's or java-analyzer's `redefineClasses` request. */
-	hotCodeReplace: boolean,
-	/**
-	 *  The session debugs a JVM, so it has a Memory view; [`DebugManager::jvm_memory_classes`]
-	 *  says why when it has no data (platform, remote JVM, ...).
-	 */
-	jvmMemory: boolean,
-	/**
-	 *  The session has a JVM inspector: instances, fields and referrers while suspended. Can
-	 *  change during the session ([`ide_core::event::DebugEvent::Capabilities`]).
-	 */
-	jvmInstances: boolean,
-	/**  The session can be asked for a heap dump ([`DebugManager::jvm_heap_dump`]). */
-	jvmHeap: boolean,
-	/**
-	 *  The session debugs a page in a browser: js-debug's requests for pages apply
-	 *  ([`DebugManager::js_set_custom_breakpoints`]).
-	 */
-	jsPage: boolean,
-	/**  The adapter evaluates expressions while the program runs, without a stack frame. */
-	liveEvaluate: boolean,
-	/**
-	 *  A stream chain can be traced while the program runs it ([`DebugManager::stream_trace`]).
-	 *  Can change during the session, like `jvm_instances`.
-	 */
-	streamTrace: boolean,
-	/**  The program's raw memory can be read ([`DebugManager::read_memory`]): the Memory View. */
-	readMemory: boolean,
-	/**  The program's machine code can be disassembled ([`DebugManager::disassemble`]): the Disassembly view. */
-	disassemble: boolean,
-	/**  Steps can move by one instruction ([`DebugManager::step_instruction`]). */
-	instructionStepping: boolean,
-	/**  `evaluate` takes the `clipboard` context: the whole value as Copy Value should put it. */
-	clipboardContext?: boolean,
-};
-
-/**  A completion the adapter offers for an expression (DAP `completions`). */
-export type DebugCompletion = {
-	label: string,
-	/**  What to insert, when it differs from `label`. */
-	text: string | null,
-	/**  DAP item type: `method`, `field`, `variable`, `class`, `keyword`, … */
-	kind: string | null,
-	detail: string | null,
-	sortText: string | null,
 };
 
 export type DebugEvent = 
@@ -10594,24 +10175,6 @@ export type DocumentTextChange = {
 /**  A `dotnet` command the .NET tool window runs on a solution or project file. */
 export type DotnetCommand = "build" | "clean" | "restore";
 
-/**
- *  The latest value of each System.Runtime counter the Counters tab shows; `None` until the
- *  runtime reported it. Rates are per second.
- */
-export type DotnetCounters = {
-	pid: number,
-	/**  Percent of all CPUs. */
-	cpu: number | null,
-	workingSetMb: number | null,
-	gcHeapMb: number | null,
-	gen0Gcs: number | null,
-	gen1Gcs: number | null,
-	gen2Gcs: number | null,
-	threadPoolQueue: number | null,
-	threadPoolThreads: number | null,
-	exceptions: number | null,
-};
-
 export type DotnetStatus = {
 	/**  `dotnet` is on the project's search path. */
 	found: boolean,
@@ -10621,12 +10184,6 @@ export type DotnetStatus = {
 	effective: string | null,
 	globalJson: GlobalJson | null,
 };
-
-/**
- *  The process the Counters tab or a heap snapshot is about: a Run session's (the .NET program
- *  in its process tree) or the program a debug session debugs.
- */
-export type DotnetTarget = { kind: "run"; run: RunId } | { kind: "debug"; session: DebugSessionId };
 
 export type DotnetTestDiscovery = {
 	/**  The test assembly; TRX reports name it as the tests' `codeBase`. */
@@ -10641,34 +10198,6 @@ export type DownloadProgress = {
 	path: string,
 	done: number,
 	total: number,
-};
-
-export type DuplicateGroup = {
-	tokens: number,
-	/**  Lines of the first fragment. */
-	lines: number,
-	language: LanguageId,
-	fragments: Fragment[],
-};
-
-export type DuplicateOptions = {
-	/**  Shortest duplicate reported, in tokens. */
-	minTokens: number,
-	/**  Treat all identifiers as equal (finds copies with renamed variables). */
-	anonymizeIdentifiers: boolean,
-	/**  Treat all literals as equal. */
-	anonymizeLiterals: boolean,
-};
-
-export type DuplicatesReport = {
-	groups: DuplicateGroup[],
-	/**  Files tokenised (files without a grammar are skipped). */
-	files: number,
-	tokens: number,
-	/**  More groups were found than reported. */
-	truncated: boolean,
-	cancelled: boolean,
-	elapsedMs: number,
 };
 
 /**  An item of a frontend-listed menu slot. */
@@ -11181,45 +10710,12 @@ export type EventKind = "document-changed" | "websocket-ready" | "file-closed" |
 /**  A timer the plugin set with `events.schedule` fired (API 1.21); delivered without subscribing. */
 "timer";
 
-export type ExceptionClassBreakpoint = {
-	id: string,
-	/**  Fully qualified binary name (`com.acme.Outer$Inner`); its subclasses stop too. */
-	className: string,
-	caught: boolean,
-	uncaught: boolean,
-	enabled: boolean,
-	/**  Patterns (`com.acme.*`, `*Test`, a full name) for the class whose code throws. */
-	classFilters: string[],
-	classExclusionFilters: string[],
-};
-
 /**  The exception class a caret names: a reference to it, its declaration, or a throw of it. */
 export type ExceptionClassRef = {
 	/**  The binary name (`app.Outer$Failure`), as exception breakpoints take it. */
 	qualifiedName: string,
 	/**  The simple name (`Failure`). */
 	displayName: string,
-};
-
-/**  What a session's exception class breakpoints can do. */
-export type ExceptionClassSupport = {
-	/**  Whose class names the session takes: `java`. */
-	family: string,
-	condition: boolean,
-	classFilters: boolean,
-	/**  Filters on the class whose code catches the exception. */
-	catchFilters: boolean,
-};
-
-/**  An exception breakpoint filter offered by an adapter (`exceptionBreakpointFilters`). */
-export type ExceptionFilter = {
-	filter: string,
-	label: string,
-	description: string | null,
-	/**  Enabled unless the user chose otherwise. */
-	default: boolean,
-	/**  The filter takes a condition (`filterOptions`). */
-	supportsCondition: boolean,
 };
 
 export type ExecutionEvent = { type: "started"; index: number } | { type: "completed"; index: number; outcome: DbStatementOutcome } | { type: "done"; error: IdeError | null };
@@ -11463,16 +10959,6 @@ export type FileColorSettings = {
 	projectView?: boolean,
 	/**  Scope → colour; the first scope that holds a file gives its colour. */
 	colors?: FileColor[],
-};
-
-export type FileCoverage = {
-	path: IpcPath,
-	/**  Sorted by line. */
-	lines: LineCoverage[],
-	linesTotal: number,
-	linesCovered: number,
-	branchesTotal: number,
-	branchesCovered: number,
 };
 
 /**  A tree decoration. */
@@ -11856,15 +11342,6 @@ export type ForwardedPort = {
 	host: string | null,
 };
 
-/**  One occurrence of a duplicated code fragment. */
-export type Fragment = {
-	path: IpcPath,
-	relPath: string,
-	range: Range,
-	/**  The fragment's source, from the start of its first line (capped). */
-	text: string,
-};
-
 export type FsConnection = { kind: "sftp"; ssh: string } | 
 /**  `server`: the deployment server whose saved password is used. */
 { kind: "ftp"; server: string; secure: boolean; ftp: FtpConnection } | { kind: "local" };
@@ -11881,42 +11358,6 @@ export type FtpConnection = {
 	user?: string,
 	/**  Passive mode (the client opens data connections); off: active mode. */
 	passive?: boolean,
-};
-
-/**
- *  A method breakpoint (DAP function breakpoint). `name` uses the adapter's syntax:
- *  `pkg.Class#method` for java-debug, `pkg.Func` / `pkg.(*T).Method` for Delve, a plain
- *  function name for debugpy and LLDB.
- */
-export type FunctionBreakpoint = {
-	name: string,
-	condition: string | null,
-	hitCondition: string | null,
-	enabled: boolean,
-};
-
-/**  `dotnet-gcdump report` of a captured heap: live objects by type, largest first. */
-export type GcHeap = {
-	pid: number,
-	/**  The `.gcdump` file, for PerfView or Visual Studio. */
-	file: IpcPath,
-	bytes: number,
-	objects: number,
-	types: GcHeapType[],
-};
-
-export type GcHeapType = {
-	name: string,
-	/**  The assembly file, e.g. `System.Private.CoreLib.dll`; empty when the report names none. */
-	module: string,
-	count: number,
-	/**
-	 *  Bytes of one object, as `dotnet-gcdump report` lists them (the type's size from the
-	 *  first object it saw, so strings and arrays of other lengths differ).
-	 */
-	size: number,
-	/**  `size` × `count`: exact for fixed-size types, an estimate for strings and arrays. */
-	total: number,
 };
 
 export type GeneralSettings = {
@@ -12432,129 +11873,6 @@ export type HeadChange = {
 	after: string,
 };
 
-export type HeapCaptureResult = { status: "ready"; snapshot: HeapSnapshotInfo } | { status: "unavailable"; reason: JvmHeapUnavailable } | { status: "cancelled" };
-
-/**  One class name in two snapshots; a side without the name has zeros. */
-export type HeapClassDiff = {
-	name: string,
-	baseCount: number,
-	count: number,
-	baseShallow: number,
-	shallow: number,
-	baseRetained: number,
-	retained: number,
-	/**
-	 *  Several classes have this name on one side or both, so the sides cannot be matched: each
-	 *  side shows the sum over its classes, and there is no difference to show.
-	 */
-	ambiguous: boolean,
-};
-
-export type HeapClassRow = {
-	/**  Type slot, as `classIndex` in [`crate::HeapIndex::dominated`]. */
-	classIndex: number,
-	name: string,
-	count: number,
-	shallow: number,
-	retained: number,
-	unreachableCount: number,
-	/**
-	 *  Another class has the same name (several class loaders): nothing joined by name, such as a
-	 *  second snapshot, can tell them apart.
-	 */
-	ambiguous: boolean,
-};
-
-/**  How an object is held by the next step of a path to a GC root. */
-export type HeapEdge = 
-/**  An instance field; the name is empty when the dump does not show which one. */
-{ kind: "field"; name: string } | { kind: "element"; index: number } | { kind: "static"; name: string } | 
-/**  From an instance to its class. */
-{ kind: "classOf" } | { kind: "superClass" } | { kind: "classLoader" } | 
-/**  `thread` is the name of the thread whose root it is, when the dump has it. */
-{ kind: "root"; root: HeapRootKind; thread: string | null };
-
-export type HeapObjectPage = {
-	rows: HeapObjectRow[],
-	/**  Rows of every page together. */
-	total: number,
-};
-
-/**
- *  An object of one snapshot: its index in the [`crate::HeapIndex`] columns. Any value may
- *  arrive over IPC; queries answer an index that names no object with nothing.
- */
-export type HeapObjectRef = number;
-
-export type HeapObjectRow = {
-	object: HeapObjectRef,
-	className: string,
-	/**  The object's hprof id in hex, `0x1300`. */
-	address: string,
-	shallow: number,
-	retained: number,
-	/**  Has children in the dominator tree. */
-	hasChildren: boolean,
-	/**  The text of a `java.lang.String`, or the name of the class a class object stands for. */
-	preview: string | null,
-};
-
-export type HeapOpenResult = { status: "ready"; snapshot: HeapSnapshotInfo } | 
-/**  Bytes, for the index next to the dump. */
-{ status: "notEnoughDiskSpace"; needed: number; available: number } | { status: "cancelled" };
-
-export type HeapOrigin = 
-/**  Dumped from a live debug session. */
-{ kind: "captured"; session: DebugSessionId; pid: number; javaVersion: string; takenWhileSuspended: boolean; dumpMs: number } | 
-/**  An `.hprof` the user opened; it is never deleted. */
-{ kind: "file"; path: IpcPath };
-
-export type HeapPathStep = {
-	object: HeapObjectRow,
-	/**  How the next step holds this object; on the last step, the root. */
-	via: HeapEdge,
-};
-
-export type HeapPhase = "reading" | "linking" | "dominators" | "retained" | "paths" | "saving";
-
-export type HeapProgress = { type: "dumping" } | { type: "analyzing"; phase: HeapPhase; done: number; total: number };
-
-export type HeapRootKind = "unknown" | "jniGlobal" | "jniLocal" | "javaFrame" | "nativeStack" | "stickyClass" | "threadBlock" | "monitorUsed" | "threadObject";
-
-/**  A path from an object up to its GC root. A long one keeps only the steps nearest each end. */
-export type HeapRootPath = {
-	steps: HeapPathStep[],
-	/**  Steps left out between `steps[omitted_after - 1]` and `steps[omitted_after]`; 0 for none. */
-	omitted: number,
-	omittedAfter: number,
-};
-
-export type HeapSnapshotId = number;
-
-export type HeapSnapshotInfo = {
-	id: HeapSnapshotId,
-	label: string,
-	origin: HeapOrigin,
-	summary: HeapSummary,
-	/**  Unix time in milliseconds when the snapshot was opened. */
-	createdMs: number,
-};
-
-/**  Counts over instances and arrays; class objects (class dumps) are left out. */
-export type HeapSummary = {
-	/**  `reachable_objects + unreachable_objects`. */
-	objects: number,
-	reachableObjects: number,
-	reachableBytes: number,
-	unreachableObjects: number,
-	unreachableBytes: number,
-	/**  Class dumps in the dump. */
-	classes: number,
-	weakEdgesSkipped: number,
-	sizeSource: SizeSource,
-	analysisMs: number,
-};
-
 /**  A profile and the name Hermes shows for it (`hermes profile list`). */
 export type HermesProfile = {
 	/**  What `hermes -p` takes; `default` is the Hermes home itself. */
@@ -12738,18 +12056,8 @@ export type HostRequirementsCheck = {
 	shortfalls: RequirementShortfall[],
 };
 
-/**  What triggered a hot reload; `flutter debug_adapter` takes it as `reason`. */
-export type HotReloadReason = "manual" | "save";
-
 /**  Whether compiled classes are reloaded into running Java debug sessions after compilation. */
 export type HotSwapPolicy = "ask" | "always" | "never";
-
-/**  Result of [`DebugManager::redefine_classes`]. */
-export type HotSwapResult = {
-	/**  Fully qualified names of the classes reloaded (empty: nothing had changed). */
-	changedClasses: string[],
-	errorMessage: string | null,
-};
 
 export type Hover = {
 	contents: Markup,
@@ -13527,30 +12835,6 @@ export type InputMode = {
 	sub: string | null,
 };
 
-export type InspectEvent = 
-/**  Files about to be inspected. */
-{ type: "started"; total: number } | 
-/**  A file finished (with or without problems). */
-{ type: "file"; file: InspectedFile; done: number } | { type: "done"; summary: InspectSummary };
-
-export type InspectSummary = {
-	/**  Files inspected by a language server. */
-	files: number,
-	problems: number,
-	/**  Files in scope no language server serves. */
-	skipped: number,
-	/**  Files whose server failed or never became ready. */
-	failed: number,
-	cancelled: boolean,
-	elapsedMs: number,
-};
-
-export type InspectedFile = {
-	path: IpcPath,
-	relPath: string,
-	diagnostics: Diagnostic[],
-};
-
 /**  IDEA's highlighting levels. */
 export type InspectionLevel = "error" | "warning" | "weakWarning" | "serverProblem" | "typo" | 
 /**  Reported (Problems, Inspect Code) but not highlighted in the editor. */
@@ -13609,13 +12893,6 @@ export type InstallAgentPluginRequest = {
 	approvedCapabilityHash?: string | null,
 	confirmWarnings?: boolean,
 	overwrite?: boolean,
-};
-
-/**  A command line that installs a missing tool (run in the Run tool window). */
-export type InstallCommand = {
-	command: string,
-	args: string[],
-	cwd: IpcPath | null,
 };
 
 /**  Streamed install progress. */
@@ -13694,33 +12971,6 @@ export type InstalledIntellijTheme = {
 	dark: boolean,
 	/**  The IDE is set to this theme. */
 	active: boolean,
-};
-
-/**  One disassembled instruction. */
-export type Instruction = Instruction_Serialize | Instruction_Deserialize;
-
-/**  One disassembled instruction. */
-export type Instruction_Deserialize = {
-	/**  Address as the adapter writes it (`0x5555…`); also a memory reference for the next request. */
-	address: string,
-	/**  The instruction in the adapter's syntax (`mov    -0x28(%rbp),%rax`). */
-	instruction: string,
-	/**  Its machine code as hex (`488b45d8`), when the adapter sends it. */
-	bytes?: string | null,
-	/**  The function it belongs to, when the adapter names it (often on the first instruction only). */
-	symbol?: string | null,
-};
-
-/**  One disassembled instruction. */
-export type Instruction_Serialize = {
-	/**  Address as the adapter writes it (`0x5555…`); also a memory reference for the next request. */
-	address: string,
-	/**  The instruction in the adapter's syntax (`mov    -0x28(%rbp),%rax`). */
-	instruction: string,
-	/**  Its machine code as hex (`488b45d8`), when the adapter sends it. */
-	bytes?: string | null,
-	/**  The function it belongs to, when the adapter names it (often on the first instruction only). */
-	symbol?: string | null,
 };
 
 export type IntegrateKind = 
@@ -14024,22 +13274,6 @@ export type JsNetworkEvent = {
 /**  Which step of a request a [`JsNetworkEvent`] reports. */
 export type JsNetworkKind = "request" | "response" | "finished" | "failed";
 
-/**  The body of a response, as text or as the browser's base64 for binary content. */
-export type JsResponseBody = {
-	body: string,
-	base64Encoded: boolean,
-	/**  The body was longer than [`RESPONSE_BODY_LIMIT`] and is cut there. */
-	truncated: boolean,
-};
-
-/**  A response given in place of the server's to every request whose URL contains `url_contains`. */
-export type JsResponseRule = {
-	urlContains: string,
-	status: number,
-	contentType: string,
-	body: string,
-};
-
 /**  A schema for the JSON and YAML files matching `files`; wins over a built-in SchemaStore mapping. */
 export type JsonSchemaMapping = {
 	name?: string,
@@ -14060,39 +13294,12 @@ export type JunitLaunch = {
 	surefire: string[],
 };
 
-/**  A Jupyter server notebooks can run on. */
-export type JupyterServer = {
-	/**  Base URL, ending in `/`. */
-	url: string,
-	kernels: KernelSpec[],
-};
-
 /**  The backend that reads a debugged JVM's objects (instances, fields, referrers). */
 export type JvmBackendState = { kind: "ready" } | 
 /**  Turned off for the rest of the session: the debug adapter lacks what it needs. */
 { kind: "unsupported"; detail: string } | 
 /**  The Kotlin JDWP link only forwards now; inspecting stops. */
 { kind: "degraded"; detail: string } | { kind: "closed" };
-
-export type JvmClassRow = {
-	name: string,
-	module: string | null,
-	instances: number,
-	bytes: number,
-	/**  Change since the previous snapshot; `None` on the first one and for ambiguous rows. */
-	deltaInstances: number | null,
-	deltaBytes: number | null,
-	/**  Several classes share this name (different class loaders), so it has no delta. */
-	ambiguous: boolean,
-};
-
-/**  For arrays `name` is `"[i]"`. */
-export type JvmField = {
-	name: string,
-	value: JvmValue,
-};
-
-export type JvmFieldsResult = { status: "ready"; fields: JvmField[] } | { status: "unavailable"; reason: JvmInspectUnavailable };
 
 export type JvmFilePresentation = JvmFilePresentation_Serialize | JvmFilePresentation_Deserialize;
 
@@ -14110,70 +13317,6 @@ export type JvmFilePresentation_Serialize = {
 	bases?: string[],
 };
 
-export type JvmHeapUnavailable = 
-/**  The reason a class table could not be read applies to the dump too. */
-{ kind: "memory"; reason: JvmMemoryUnavailable } | 
-/**  Bytes. */
-{ kind: "notEnoughDiskSpace"; needed: number; available: number } | { kind: "dumpFailed"; message: string } | { kind: "dumpTimedOut"; seconds: number };
-
-export type JvmInspectUnavailable = 
-/**  The session has no inspector: not a JVM session, not ready yet, or turned off. */
-{ kind: "noBackend" } | 
-/**  The debug adapter lacks what the inspector needs; turned off for the session. */
-{ kind: "unsupported"; detail: string } | { kind: "notSuspended" } | 
-/**  The object is from an earlier stop, or the program stopped or resumed meanwhile. */
-{ kind: "stale" } | { kind: "collected" } | { kind: "classNotLoaded" } | { kind: "vmNotFound" } | 
-/**  Transient: ask again. */
-{ kind: "timedOut" } | { kind: "backendClosed" };
-
-export type JvmInstancesResult = { status: "ready"; 
-/**  Goes into the [`JvmObjectRef`] of each instance. */
-generation: number; instances: JvmValue[]; 
-/**  The limit was reached; there may be more. */
-truncated: boolean } | { status: "unavailable"; reason: JvmInspectUnavailable };
-
-export type JvmMemoryResult = { status: "ready"; snapshot: JvmMemorySnapshot } | { status: "unavailable"; reason: JvmMemoryUnavailable; 
-/**  The debugger could count the classes if the program were paused. */
-canCountWhenPaused: boolean };
-
-export type JvmMemorySnapshot = {
-	/**  Largest `bytes` first. */
-	rows: JvmClassRow[],
-	totalInstances: number,
-	totalBytes: number,
-	/**  Empty when unknown. */
-	javaVersion: string,
-	takenWhileSuspended: boolean,
-	/**  A previous snapshot from the same source exists; deltas are against it. */
-	hasBaseline: boolean,
-	/**  Wall time of the histogram or count request. */
-	elapsedMs: number,
-	source: JvmMemorySource,
-};
-
-export type JvmMemorySource = 
-/**  `GC.class_histogram -all`: sizes, and objects not yet collected. */
-"histogram" | 
-/**  JDWP `InstanceCounts`: reachable objects only, no sizes (`bytes` is 0). */
-"debugger";
-
-export type JvmMemoryUnavailable = 
-/**  An attach session whose JVM is remote, or local but not found by its JDWP port. */
-{ kind: "attachedJvmNotFound" } | 
-/**
- *  An attach through the IDE's listen-mode relay: the JVM connected to the IDE, so it has
- *  no JDWP listener to be found by.
- */
-{ kind: "listenModeNotSupported" } | { kind: "unsupportedPlatform" } | { kind: "noJvmProcess" } | { kind: "listenerNotRunning" } | 
-/**  `java_major` is 0 when the version is unknown. */
-{ kind: "unsafeWhileSuspended"; javaMajor: number } | { kind: "programExited" } | { kind: "timedOut" };
-
-export type JvmObjectRef = {
-	/**  The `generation` of the [`JvmInstancesResult`] the object came from. */
-	generation: number,
-	id: number,
-};
-
 export type JvmPresentation = {
 	kind: JvmTypeKind | null,
 	springBoot: boolean,
@@ -14182,49 +13325,7 @@ export type JvmPresentation = {
 	deprecated: boolean,
 };
 
-export type JvmReferrer = {
-	value: JvmValue,
-	/**  Field names, or `"[i]"` for array slots, through which `value` points at the object. */
-	via: string[],
-};
-
-export type JvmReferrersResult = { status: "ready"; referrers: JvmReferrer[]; truncated: boolean } | { status: "unavailable"; reason: JvmInspectUnavailable };
-
-export type JvmThreadDump = {
-	text: string,
-	pid: number,
-	/**  Empty when unknown. */
-	javaVersion: string,
-	takenWhileSuspended: boolean,
-	/**  Wall time of the `Thread.print` request. */
-	elapsedMs: number,
-	/**  `Thread.dump_to_file -format=json`, which also lists virtual threads; JDK 21+ only. */
-	virtualJson: string | null,
-	/**  Why `virtual_json` is missing from a JDK 21+ dump; none below 21. */
-	virtualNote: VirtualThreadsNote | null,
-};
-
-export type JvmThreadsResult = { status: "ready"; dump: JvmThreadDump } | { status: "unavailable"; reason: JvmThreadsUnavailable };
-
-export type JvmThreadsUnavailable = 
-/**  The reason a class table could not be read applies to the dump too. */
-{ kind: "jvm"; reason: JvmMemoryUnavailable } | 
-/**  The JVM ignored the request to open its attach listener (`-XX:+DisableAttachMechanism`). */
-{ kind: "listenerDidNotStart" } | 
-/**  A run on a remote host, whose JVM this machine cannot attach to. */
-{ kind: "remoteRun" } | { kind: "failed"; message: string };
-
 export type JvmTypeKind = "class" | "abstractClass" | "interface" | "enum" | "record" | "annotation" | "exception" | "object";
-
-export type JvmValue = { kind: "null" } | { kind: "primitive"; typeName: string; text: string } | 
-/**  `text` is `None` when `length` exceeds [`STRING_PREVIEW_CHARS`]. */
-{ kind: "string"; id: number; text: string | null; length: number } | { kind: "boxed"; id: number; typeName: string; text: string } | { kind: "object"; id: number; typeName: string } | { kind: "array"; id: number; typeName: string; length: number };
-
-/**  A kernel spec a Jupyter server offers. */
-export type KernelSpec = {
-	name: string,
-	displayName: string,
-};
 
 /**  Editor › Code Style › <Language> › Tabs and Indents (unset fields inherit). */
 export type LanguageCodeStyle = LanguageCodeStyle_Serialize | LanguageCodeStyle_Deserialize;
@@ -14541,27 +13642,6 @@ export type LargeCommitFile = {
 /**  What a freshly opened window should do once its frontend is up. */
 export type Launch = Launch_Serialize | Launch_Deserialize;
 
-export type LaunchConfig = {
-	name: string,
-	/**  DAP adapter name from `languages/*.toml` (or a built-in: codelldb, debugpy, js-debug, delve, netcoredbg). */
-	adapter: string,
-	/**  `launch` or `attach`. */
-	request: string,
-	program: string | null,
-	args: string[],
-	cwd: IpcPath | null,
-	env: { [key in string]: string },
-	/**
-	 *  Adapter specific extra arguments as JSON text, merged into the launch request.
-	 *  A `"cargo": {"args": [...], "filter": {"name", "kind"}}` entry builds with cargo
-	 *  and launches the produced executable; `"debugServer": <port>` connects to an
-	 *  adapter already listening on that local port (e.g. java-debug inside jdtls)
-	 *  instead of starting one, `"debugServer": "host:port"` to one on another machine
-	 *  (`dlv --headless`, `debugpy --listen`).
-	 */
-	extraJson: string | null,
-};
-
 /**  What a freshly opened window should do once its frontend is up. */
 export type Launch_Deserialize = {
 	/**  Project folder to open. */
@@ -14680,16 +13760,6 @@ export type LightEditInfo_Serialize = {
 	carriedUntitled?: { [key in string]: string } | null,
 };
 
-/**  Coverage of one source line. */
-export type LineCoverage = {
-	/**  0-based. */
-	line: number,
-	/**  Execution count (JaCoCo: covered instructions); 0 = not covered. */
-	hits: number,
-	branchesTotal: number,
-	branchesCovered: number,
-};
-
 export type LineEnding = "lf" | "crLf" | "cr";
 
 /**  Line-level change against HEAD for editor gutter markers (0-based lines). */
@@ -14738,12 +13808,6 @@ export type LineMatch = {
 	ranges: ([number, number])[],
 	/**  Column offset of `text` in the real line (non-zero when truncated). */
 	textOffset: number,
-};
-
-/**  Link from an output element to the input element it came from. */
-export type Link = {
-	parent: number | null,
-	ambiguous: boolean,
 };
 
 /**  What a symbolic link in a revision points to, resolved inside that revision's tree. */
@@ -15739,14 +14803,6 @@ export type MdxExecutionPolicy = "ask" | "trusted" | "off";
 
 export type MemberKind = "field" | "constructor" | "method" | "property" | "event";
 
-/**  Answer of `readMemory`: `data` starts at `address`; the `unreadable_bytes` after it could not be read. */
-export type MemoryBlock = {
-	/**  Address of the first byte, as the adapter writes it (`0x7ffd…`; may be wider than 53 bits). */
-	address: string,
-	data: number[],
-	unreadableBytes: number,
-};
-
 export type MemoryCategory = 
 /**  The backend and its WebView processes. */
 "app" | "languageServer" | 
@@ -15940,17 +14996,6 @@ export type MethodSignature = {
 	isConstructor?: boolean,
 	/**  jdtls can keep the old signature as a delegating overload; java-analyzer cannot. */
 	delegateSupported?: boolean,
-};
-
-/**  Per-function totals (a recursive function's samples count once in `total`). */
-export type MethodStat = {
-	frame: number,
-	selfWeight: number | null,
-	total: number | null,
-	/**  Calls, when the profiler counts them (cProfile); sampling profilers don't. */
-	calls: number | null,
-	/**  Calls that were not recursive (`pstats`' primitive calls). */
-	primitiveCalls: number | null,
 };
 
 export type MobileConversation = {
@@ -16268,58 +15313,6 @@ export type NotLocalReason =
  *  member, or declared in a way the query does not cover.
  */
 "unresolved";
-
-export type NotebookCell = {
-	id: string,
-	cellType: string,
-	source: string,
-	metadata: unknown,
-	outputs: unknown[],
-	executionCount: number | null,
-	attachments: unknown,
-};
-
-/**  The document the language servers know a code cell by. */
-export type NotebookCellDoc = {
-	cell: string,
-	doc: DocId,
-	/**  Also the `path` of the cell's diagnostics and of locations in it. */
-	uri: string,
-};
-
-export type NotebookEdit = { type: "setSource"; cell: string; source: string } | { type: "insertCell"; after: string | null; cellType: string } | { type: "deleteCell"; cell: string } | { type: "moveCell"; cell: string; before: string | null } | { type: "setCellType"; cell: string; cellType: string } | { type: "setOutputs"; cell: string; outputs: unknown[]; executionCount: number | null };
-
-export type NotebookOutputEvent = {
-	id: string,
-	path: IpcPath,
-	cell: string,
-	msgId: string,
-	kind: string,
-	content: unknown,
-	version: number,
-	dirty: boolean,
-	changedCells: string[],
-};
-
-export type NotebookSnapshot = {
-	id: string,
-	path: IpcPath,
-	version: number,
-	dirty: boolean,
-	canUndo: boolean,
-	canRedo: boolean,
-	nbformat: number,
-	nbformatMinor: number,
-	metadata: unknown,
-	cells: NotebookCell[],
-};
-
-/**  One row of the Jupyter Variables tool window. */
-export type NotebookVariable = {
-	name: string,
-	type: string,
-	value: string,
-};
 
 /**  A notification button that runs one of the publishing plugin's commands. */
 export type NotificationAction = {
@@ -17562,124 +16555,6 @@ export type ProcessMemory = {
 	 *  Monitor's "% CPU"); `None` on the first measurement of every process.
 	 */
 	cpuPercent: number | null,
-};
-
-export type Profile = {
-	/**  `node --cpu-prof`, `yappi`, `cProfile`, `py-spy`, `async-profiler`, `perf`. */
-	profiler: string,
-	/**  `ms` (time-weighted), `samples` (sample or live-object counts) or `bytes` (allocated). */
-	unit: string,
-	mode: ProfileMode,
-	total: number | null,
-	frames: ProfileFrame[],
-	/**  Depth-first; `nodes[0]` is the root. */
-	nodes: ProfileNode[],
-	/**  Sorted by self weight, heaviest first. */
-	methods: MethodStat[],
-	/**
-	 *  Exact caller → callee totals of a call-graph profile; its call tree is then rebuilt
-	 *  from them, so below the first level it is an estimate. Empty for sampled profiles.
-	 */
-	calls: CallEdge[],
-	/**  The threads of a yappi run, busiest first; empty when the profiler does not tell them apart. */
-	threads: ProfileThread[],
-};
-
-export type ProfileFrame = {
-	name: string,
-	file: IpcPath | null,
-	/**  0-based. */
-	line: number | null,
-	kind: ProfileFrameKind,
-};
-
-export type ProfileFrameKind = 
-/**  A function; `file` / `line` locate its source. */
-"code" | 
-/**  The leaf of an allocation stack: the type that was allocated, not a source line. */
-"allocatedType";
-
-/**  What a profile measures. */
-export type ProfileMode = 
-/**  Sampled CPU time. */
-"cpu" | 
-/**  Bytes allocated, by allocation stack. */
-"allocations" | 
-/**  Objects still alive when the run stopped, by allocation stack. */
-"liveObjects";
-
-/**  A call-tree node; node 0 is the synthetic root (`all`). */
-export type ProfileNode = {
-	/**  Index into [`Profile::frames`]. */
-	frame: number,
-	/**  Weight of this node and everything it called. */
-	total: number | null,
-	/**  Weight sampled in this node itself. */
-	selfWeight: number | null,
-	/**  Indices into [`Profile::nodes`], heaviest first. */
-	children: number[],
-};
-
-export type ProfilePrepared = ProfilePrepared_Serialize | ProfilePrepared_Deserialize;
-
-export type ProfilePrepared_Deserialize = ({ status: "ready"; profiler: string; launch: RunConfig_Deserialize; spec: ProfileSpec }) & { homepage?: never; install?: never; message?: never; reason?: never; tool?: never } | ({ status: "missingTool"; tool: string; message: string; install: ProfilerInstall | null; homepage: string | null }) & { launch?: never; profiler?: never; reason?: never; spec?: never } | ({ status: "unsupported"; reason: string }) & { homepage?: never; install?: never; launch?: never; message?: never; profiler?: never; spec?: never; tool?: never };
-
-export type ProfilePrepared_Serialize = ({ status: "ready"; profiler: string; launch: RunConfig_Serialize; spec: ProfileSpec }) & { homepage?: never; install?: never; message?: never; reason?: never; tool?: never } | ({ status: "missingTool"; tool: string; message: string; install: ProfilerInstall | null; homepage: string | null }) & { launch?: never; profiler?: never; reason?: never; spec?: never } | ({ status: "unsupported"; reason: string }) & { homepage?: never; install?: never; launch?: never; message?: never; profiler?: never; spec?: never; tool?: never };
-
-/**  Where a prepared run's profile will be, and how to read it. */
-export type ProfileSpec = 
-/**
- *  Every `*.cpuprofile` in `dir` (one per Node.js process). Processes that
- *  ran no code of `root` (the package manager of an npm script) are left
- *  out when another one did.
- */
-{ kind: "cpuProfiles"; dir: IpcPath; root: IpcPath } | 
-/**
- *  A snapshot file the user opened: a V8 `.cpuprofile` (`node --cpu-prof`, Chrome
- *  DevTools, CI) or a `pstats` file (cProfile, profile, yappi), told apart by content.
- *  Relative source files of a `pstats` file resolve against `root`, then its directory.
- */
-{ kind: "snapshotFile"; path: IpcPath; root: IpcPath | null } | 
-/**
- *  What `python_profile.py` wrote in `dir` for a profiled Python run: `profile.pstats`.
- *  Relative source files resolve against `root`. `thread`: a yappi run's thread to show
- *  (`Profile::threads`), else all threads merged.
- */
-{ kind: "pythonRun"; profiler: string; dir: IpcPath; root: IpcPath; thread: number | null } | 
-/**
- *  The `memray.bin` capture `python_profile.py` wrote in `dir`, read with
- *  `<python> -m memray transform csv`: what was allocated at the memory peak.
- *  Relative source files resolve against `root`, where the command runs.
- */
-{ kind: "memray"; python: string[]; dir: IpcPath; root: IpcPath; env: { [key in string]: string } } | 
-/**
- *  Collapsed-stack files with extension `ext` in `dir`; relative frame files resolve
- *  against `base`. `jvm_root`: map JVM class frames to sources below it. For the
- *  allocation modes the last frame of a JVM stack is the allocated type.
- */
-{ kind: "folded"; profiler: string; dir: IpcPath; ext: string; base: IpcPath; jvmRoot: IpcPath | null; mode: ProfileMode } | 
-/**
- *  The speedscope JSON `dotnet-trace` wrote: CPU samples of every thread. When the tracer
- *  was ended before it converted (Stop on Windows ends the process tree at once), `tracer`
- *  converts the `.nettrace` beside `file` first.
- */
-{ kind: "speedscope"; file: IpcPath; tracer: string | null } | 
-/**  `perf script -i <data>` output. */
-{ kind: "perf"; perf: string; data: IpcPath; cwd: IpcPath; env: { [key in string]: string } };
-
-/**  A thread of a yappi run. Its own profile is `collect`ed with the spec's `thread` set to `id`. */
-export type ProfileThread = {
-	id: number,
-	name: string,
-	/**  Seconds the thread ran (wall clock). */
-	total: number | null,
-};
-
-/**  A command line that installs a missing profiler. */
-export type ProfilerInstall = {
-	command: string,
-	args: string[],
-	cwd: IpcPath | null,
 };
 
 export type ProjectDiscovery = {
@@ -19430,12 +18305,6 @@ export type SchedulerHostStatus_Serialize = {
 	linuxLingerEnabled?: boolean | null,
 };
 
-export type Scope = {
-	name: string,
-	variablesReference: number,
-	expensive: boolean,
-};
-
 /**  The files of a custom scope (`file:src//*.ts`), for the Project view's scope panes. */
 export type ScopeFiles = {
 	paths: IpcPath[],
@@ -19606,24 +18475,6 @@ export type ServiceTab = {
 	id: string,
 	label: string,
 	body: ServicePane,
-};
-
-/**  Exception filters of one session (see [`DebugManager::exception_filters`]). */
-export type SessionExceptionFilters = {
-	session: DebugSessionId,
-	adapter: string,
-	filters: ExceptionFilter[],
-	/**  Set when the session takes exception breakpoints on a chosen class. */
-	classes: ExceptionClassSupport | null,
-};
-
-/**  A live session, as listed by [`DebugManager::sessions`]. */
-export type SessionInfo = {
-	id: DebugSessionId,
-	name: string,
-	adapter: string,
-	/**  Set for child sessions started by the adapter (`startDebugging`). */
-	parent: DebugSessionId | null,
 };
 
 /**  Top-level KPI counters for the selected scope. */
@@ -20098,24 +18949,6 @@ export type SignatureParameter = {
 	originalIndex: number,
 };
 
-/**
- *  Where the sizes of instances came from.
- * 
- *  Class objects (mirrors) are approximate in every case: HotSpot leaves the fields it injects
- *  into `java.lang.Class` out of the dump, so their layout size is short by a fixed amount per
- *  mirror. With a histogram that amount is fitted to its `java.lang.Class` row; otherwise (or when
- *  the fit is rejected) it comes from a table measured per JDK and reference size, within a few
- *  bytes per mirror, or is 32 when the JDK is unknown.
- */
-export type SizeSource = 
-/**  The JVM's class histogram from the capture. */
-"jvm" | 
-/**
- *  The smallest distance between neighbouring objects of a type, in a dump the IDE did not
- *  capture.
- */
-"addressGaps" | "layout";
-
 export type SkillScanWarning = {
 	kind: SkillScanWarningKind,
 	file: string,
@@ -20422,58 +19255,6 @@ export type SshSigningKey = {
 	inAgent: boolean,
 };
 
-export type StackFrame = StackFrame_Serialize | StackFrame_Deserialize;
-
-export type StackFrame_Deserialize = {
-	id: number,
-	name: string,
-	path: IpcPath | null,
-	line: number,
-	column: number,
-	/**  `subtle` frames (library/generated) are collapsed in the UI. */
-	presentationHint: string | null,
-	/**  The frame's program counter, for [`DebugManager::disassemble`] (DAP `instructionPointerReference`). */
-	instructionPointerReference?: string | null,
-	/**  `path` is a cache file to download from this Source Link URL first (`debug_fetch_source`). */
-	sourceUrl?: string | null,
-	/**
-	 *  Why the frame has no source to show: `symbols` (none loaded for its module) or
-	 *  `source` (its symbols name a file that isn't on disk and can't be downloaded).
-	 */
-	missingSource?: string | null,
-	/**  The module (DLL file name) of a frame missing its symbols or shown decompiled. */
-	module?: string | null,
-	/**  The adapter supplied this file through DAP `source`. Open it read-only. */
-	adapterSource?: boolean,
-	/**  `path` is C# ILSpy decompiled from `module` (a read-only cache file). */
-	decompiled?: boolean,
-};
-
-export type StackFrame_Serialize = {
-	id: number,
-	name: string,
-	path: IpcPath | null,
-	line: number,
-	column: number,
-	/**  `subtle` frames (library/generated) are collapsed in the UI. */
-	presentationHint: string | null,
-	/**  The frame's program counter, for [`DebugManager::disassemble`] (DAP `instructionPointerReference`). */
-	instructionPointerReference?: string | null,
-	/**  `path` is a cache file to download from this Source Link URL first (`debug_fetch_source`). */
-	sourceUrl?: string | null,
-	/**
-	 *  Why the frame has no source to show: `symbols` (none loaded for its module) or
-	 *  `source` (its symbols name a file that isn't on disk and can't be downloaded).
-	 */
-	missingSource?: string | null,
-	/**  The module (DLL file name) of a frame missing its symbols or shown decompiled. */
-	module?: string | null,
-	/**  The adapter supplied this file through DAP `source`. Open it read-only. */
-	adapterSource?: boolean,
-	/**  `path` is C# ILSpy decompiled from `module` (a read-only cache file). */
-	decompiled?: boolean,
-};
-
 export type StagedText = {
 	text: string,
 	/**  Identifies the index entry, including its mode, when this text was read. */
@@ -20592,122 +19373,11 @@ export type StatusMenuEntry =
 /**  Runs one of the plugin's commands with `argument`. */
 { kind: "action"; label: string; description: string | null; command: string; argument: string | null } | { kind: "separator" } | { kind: "header"; label: string };
 
-/**  A call on the current line that Smart Step Into can enter (`stepInTargets`). */
-export type StepInTarget = {
-	id: number,
-	label: string,
-	/**  0-based, when the adapter reports where the call is. */
-	line: number | null,
-	column: number | null,
-	endColumn: number | null,
-};
-
-export type StepKind = "over" | "into" | "out";
-
 export type StepSource = {
 	path: IpcPath,
 	text: string,
 	/**  A Gherkin `.feature` file; otherwise a script defining steps. */
 	feature: boolean,
-};
-
-export type StreamChainInfo = StreamChainInfo_Serialize | StreamChainInfo_Deserialize;
-
-export type StreamChainInfo_Deserialize = {
-	/**  The `chain_index` [`debug_stream_trace`] takes for the same frame. */
-	index: number,
-	range: Range,
-	text: string,
-	/**
-	 *  Intermediate operations in call order, modifiers included. Empty, like `terminal`, for a
-	 *  chain the search rejected.
-	 */
-	steps: string[],
-	terminal: string,
-	available: boolean,
-	/**  Set exactly when `available` is false. */
-	reason?: ChainUnavailable | null,
-};
-
-export type StreamChainInfo_Serialize = {
-	/**  The `chain_index` [`debug_stream_trace`] takes for the same frame. */
-	index: number,
-	range: Range,
-	text: string,
-	/**
-	 *  Intermediate operations in call order, modifiers included. Empty, like `terminal`, for a
-	 *  chain the search rejected.
-	 */
-	steps: string[],
-	terminal: string,
-	available: boolean,
-	/**  Set exactly when `available` is false. */
-	reason?: ChainUnavailable | null,
-};
-
-export type StreamTraceResult = StreamTraceResult_Serialize | StreamTraceResult_Deserialize;
-
-export type StreamTraceResult_Deserialize = ({ status: "ready"; chain: StreamChainInfo_Deserialize; 
-/**
- *  Column titles by recorded step: `steps[0]` is the root call's name (empty for a stream
- *  held in a local), then each operation that records, modifiers left out.
- */
-steps: string[]; 
-/**  In recording order. */
-records: TraceRecordView[]; 
-/**  Parallel to `records`. */
-links: Link[]; terminal: TerminalView; banners: TraceBanner[]; 
-/**  The stop the values belong to, for `debug_jvm_memory_fields`. */
-generation: number }) & { detail?: never; reason?: never } | ({ status: "unavailable"; reason: TraceUnavailable }) & { banners?: never; chain?: never; detail?: never; generation?: never; links?: never; records?: never; steps?: never; terminal?: never } | ({ status: "failed"; detail: string }) & { banners?: never; chain?: never; generation?: never; links?: never; reason?: never; records?: never; steps?: never; terminal?: never } | 
-/**  Recording was stopped, or the operation aborted, before the chain ran: nothing went wrong. */
-({ status: "cancelled"; detail: string }) & { banners?: never; chain?: never; generation?: never; links?: never; reason?: never; records?: never; steps?: never; terminal?: never };
-
-export type StreamTraceResult_Serialize = ({ status: "ready"; chain: StreamChainInfo_Serialize; 
-/**
- *  Column titles by recorded step: `steps[0]` is the root call's name (empty for a stream
- *  held in a local), then each operation that records, modifiers left out.
- */
-steps: string[]; 
-/**  In recording order. */
-records: TraceRecordView[]; 
-/**  Parallel to `records`. */
-links: Link[]; terminal: TerminalView; banners: TraceBanner[]; 
-/**  The stop the values belong to, for `debug_jvm_memory_fields`. */
-generation: number }) & { detail?: never; reason?: never } | ({ status: "unavailable"; reason: TraceUnavailable }) & { banners?: never; chain?: never; detail?: never; generation?: never; links?: never; records?: never; steps?: never; terminal?: never } | ({ status: "failed"; detail: string }) & { banners?: never; chain?: never; generation?: never; links?: never; reason?: never; records?: never; steps?: never; terminal?: never } | 
-/**  Recording was stopped, or the operation aborted, before the chain ran: nothing went wrong. */
-({ status: "cancelled"; detail: string }) & { banners?: never; chain?: never; generation?: never; links?: never; reason?: never; records?: never; steps?: never; terminal?: never };
-
-export type StructuralEvent = { type: "file"; file: StructuralFile } | { type: "done"; summary: StructuralSummary };
-
-/**  All matches in one file; streamed as files complete. */
-export type StructuralFile = {
-	path: IpcPath,
-	relPath: string,
-	matches: StructuralMatch[],
-};
-
-export type StructuralLanguage = {
-	id: LanguageId,
-	name: string,
-};
-
-export type StructuralMatch = {
-	range: Range,
-	/**  The matched code (capped). */
-	text: string,
-	/**  The first line of the match, for result rows. */
-	lineText: string,
-	replacement: string | null,
-};
-
-export type StructuralQuery = {
-	pattern: string,
-	/**  Only files of this language are searched. */
-	language: LanguageId,
-	/**  Replacement template; matches then carry their replacement text. */
-	replacement: string | null,
-	/**  Stop after this many matches (0 = 5 000). */
-	maxMatches: number,
 };
 
 /**  Structural ranges around a position (selection, move / complete statement). */
@@ -20724,14 +19394,6 @@ export type StructuralRanges = {
 	declaration: SyntaxNode | null,
 	prevDeclaration: SyntaxNode | null,
 	nextDeclaration: SyntaxNode | null,
-};
-
-export type StructuralSummary = {
-	files: number,
-	matches: number,
-	limitHit: boolean,
-	cancelled: boolean,
-	elapsedMs: number,
 };
 
 /**  What the structure service can do for a language. */
@@ -21457,8 +20119,6 @@ export type TerminalSettings = {
 	columnWidth?: number | null,
 };
 
-export type TerminalView = { kind: "value"; value: JvmValue } | { kind: "void" } | { kind: "threw"; exception: JvmValue };
-
 export type TestCaseReport = {
 	/**  Fully qualified class (`com.acme.OrderTest`, nested: `com.acme.OrderTest$Nested`). */
 	className: string,
@@ -21600,11 +20260,6 @@ export type ThemeKind = "dark" | "light";
 export type ThinkingDisplay = 
 /**  Open while it streams, folded once it ends. */
 "auto" | "expanded" | "collapsed";
-
-export type ThreadInfo = {
-	id: number,
-	name: string,
-};
 
 export type TomcatDeploymentInfo = {
 	index: number,
@@ -21907,32 +20562,6 @@ export type ToolchainKind =
  */
 "visualStudio";
 
-/**  Something the user must know to read the trace correctly. */
-export type TraceBanner = { kind: "truncated"; dropped: number } | 
-/**  `count()` on a sized source skips the pipeline, so nothing was recorded. */
-{ kind: "countFromSize" } | { kind: "sortedPassThrough"; step: number } | { kind: "sequentialized" } | { kind: "breakpointsSkipped"; count: number } | 
-/**  Breakpoint stops of the chain's thread while it ran, resumed without being shown. */
-{ kind: "breakpointsResumed"; count: number } | { kind: "threw" };
-
-export type TracePhase = "arming" | "running" | 
-/**  The terminal operation runs on, keeping no more records. */
-"recordingStopped" | "aborting" | 
-/**  The terminal operation finished: stepping out of it and reading the records. */
-"collecting";
-
-export type TraceProgress = {
-	phase: TracePhase,
-	records: number,
-	dropped: number,
-	/**  Since the program started running the chain, as the bundle measures it. */
-	elapsedMs: number,
-};
-
-export type TraceRecordView = {
-	step: number,
-	value: JvmValue,
-};
-
 /**  One bar in the Turn Trace Waterfall. */
 export type TraceSpan = TraceSpan_Serialize | TraceSpan_Deserialize;
 
@@ -21978,14 +20607,6 @@ export type TraceSpan_Serialize = {
 	toolName?: string | null,
 	pluginName?: string | null,
 };
-
-export type TraceUnavailable = 
-/**  Not a java-debug session, or no JDT LS bundle behind it. */
-{ kind: "noBackend" } | { kind: "notSuspended" } | { kind: "notAtChainStart"; detail: string } | 
-/**  A trace already runs in this session or its JVM. */
-{ kind: "busy" } | 
-/**  java-debug has no debug session for the JVM. */
-{ kind: "noSession" } | { kind: "unsupported"; detail: string };
 
 export type TrackedTip = {
 	tracking: UpstreamTracking,
@@ -22374,40 +20995,6 @@ export type UserPathProblem =
 /**  Not absolute or `~/`, or it holds the separator of `PYTHONPATH`. */
 "invalid";
 
-export type Variable = Variable_Serialize | Variable_Deserialize;
-
-export type Variable_Deserialize = {
-	name: string,
-	value: string,
-	typeName: string | null,
-	/**  > 0 when expandable. */
-	variablesReference: number,
-	evaluateName: string | null,
-	/**
-	 *  `value` is not computed yet (DAP `presentationHint.lazy`): the single variable that
-	 *  `variables` returns for `variables_reference` holds the value and its children.
-	 */
-	lazy?: boolean,
-	/**  Where the value points to or is stored, for [`DebugManager::read_memory`] (DAP `memoryReference`). */
-	memoryReference?: string | null,
-};
-
-export type Variable_Serialize = {
-	name: string,
-	value: string,
-	typeName: string | null,
-	/**  > 0 when expandable. */
-	variablesReference: number,
-	evaluateName: string | null,
-	/**
-	 *  `value` is not computed yet (DAP `presentationHint.lazy`): the single variable that
-	 *  `variables` returns for `variables_reference` holds the value and its children.
-	 */
-	lazy?: boolean,
-	/**  Where the value points to or is stored, for [`DebugManager::read_memory`] (DAP `memoryReference`). */
-	memoryReference?: string | null,
-};
-
 /**  Version Control › Confirmation. */
 export type VcsConfirmationSettings = {
 	/**  `ask` | `silently` | `never`. */
@@ -22594,12 +21181,6 @@ export type VirtualDocument = {
 	 */
 	canReloadEncoding: boolean,
 };
-
-export type VirtualThreadsNote = 
-/**  A debugger holds the VM, which would hang the JSON request until it resumes. */
-"whileSuspended" | 
-/**  Over the attach reply limit (64 MiB). */
-"tooLarge" | "failed";
 
 /**  Declared (or conventional) visibility of an outline symbol. */
 export type Visibility = "public" | "protected" | 

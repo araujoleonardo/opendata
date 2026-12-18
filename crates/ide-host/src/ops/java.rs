@@ -1027,20 +1027,6 @@ fn use_snapshot_on(
     copies
 }
 
-/// The debug adapter for the JVMs of `module`: `java-debug` inside jdtls, or `java-analyzer`
-/// (`java-analyzer dap`) when jdtls doesn't serve the module and java-analyzer does.
-#[command(trust = trusted)]
-pub async fn java_debug_adapter(host: &Host, window: &str, module: PathBuf) -> IdeResult<String> {
-    let project = host.project(window)?;
-    let module = project.root.join(module);
-    Ok(if project.lsp.java_debug_uses_analyzer(&module).await? {
-        ide_dap::adapter::JAVA_ANALYZER
-    } else {
-        "java-debug"
-    }
-    .to_owned())
-}
-
 /// Port of java-debug's DAP server inside the jdtls serving `module` (started on demand).
 #[command(trust = trusted)]
 pub async fn java_debug_server(host: &Host, window: &str, module: PathBuf) -> IdeResult<u16> {
@@ -2079,4 +2065,4 @@ fn java_string_literal(s: &str) -> String {
     out
 }
 
-ide_command::domain!(java: java_build_workspace, java_debug_adapter, java_debug_server, java_junit_runner, java_library_constants, java_project_name, java_resolve_launch);
+ide_command::domain!(java: java_build_workspace, java_debug_server, java_junit_runner, java_library_constants, java_project_name, java_resolve_launch);

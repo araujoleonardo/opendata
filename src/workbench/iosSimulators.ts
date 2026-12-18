@@ -3,9 +3,7 @@
  * shows and changes the selection; Xcode run configurations read it through `iosSimulatorFor`.
  */
 import { create } from "zustand";
-import { tx } from "@/platform/i18n";
 import { call, commands, type IosSimulator, type RunConfig } from "@/platform/ipc";
-import { notifications } from "./contributions";
 
 const SELECTED_KEY = "openidea.ios.simulator:";
 const PINNED_KEY = "openidea.ios.pinned:";
@@ -133,49 +131,4 @@ export function watchIosSimulators(root: string): () => void {
   return () => {
     if (--watchers === 0) useIosSimulators.setState({ list: null, error: null, root: null, pinned: [], busy: null });
   };
-}
-
-export function selectIosSimulator(udid: string) {
-  const { root } = useIosSimulators.getState();
-  useIosSimulators.setState({ preferred: udid });
-  try {
-    if (root) localStorage.setItem(SELECTED_KEY + root, udid);
-  } catch {
-    /* the choice lasts for this session */
-  }
-}
-
-async function act(s: IosSimulator, boot: boolean) {
-  useIosSimulators.setState({ busy: s.udid });
-  try {
-    await call(boot ? commands.iosSimulatorBoot(s.udid) : commands.iosSimulatorShutdown(s.udid));
-  } catch (err) {
-    notifications().notify({
-      group: "run",
-      level: "error",
-      key: "ios.simulator",
-      title: boot ? tx`Could not boot ${s.name}` : tx`Could not shut down ${s.name}`,
-      body: err instanceof Error ? err.message : String(err),
-    });
-  } finally {
-    useIosSimulators.setState({ busy: null });
-    await refreshIosSimulators();
-  }
-}
-
-export const bootIosSimulator = (s: IosSimulator) => act(s, true);
-export const shutDownIosSimulator = (s: IosSimulator) => act(s, false);
-
-export async function openSimulatorApp() {
-  try {
-    await call(commands.iosSimulatorOpenApp());
-  } catch (err) {
-    notifications().notify({
-      group: "run",
-      level: "error",
-      key: "ios.simulator",
-      title: tx("Could not open Simulator"),
-      body: err instanceof Error ? err.message : String(err),
-    });
-  }
 }

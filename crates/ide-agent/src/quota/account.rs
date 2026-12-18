@@ -84,7 +84,7 @@ impl Api {
 }
 
 fn client() -> Option<Client> {
-    ide_http::client::shared_without_redirects().ok()
+    ide_net::client::shared_without_redirects().ok()
 }
 
 fn post(client: &Client, url: &str, body: Value) -> RequestBuilder {

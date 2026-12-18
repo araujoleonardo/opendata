@@ -101,15 +101,13 @@ async fn serves_projects_files_documents_search_and_runs() {
         ("build_sync", json!({})),
         ("run_start", json!({})),
         ("sdk_locate_tools", json!({})),
-        ("notebook_execute", json!({})),
-        ("debug_start", json!({})),
         ("agent_refresh_models", json!({})),
         ("host_end_process", json!({ "pid": 1 })),
     ] {
         let error = invoke(&peer, command, args).await.unwrap_err();
         assert!(error.message.contains("Restricted Mode"), "{command}: {error:?}");
     }
-    let call = Invoke { window: "unknown".into(), cmd: "coverage_collect".into(), args: json!({}) };
+    let call = Invoke { window: "unknown".into(), cmd: "run_start".into(), args: json!({}) };
     assert!(peer.request::<_, Value>("invoke", call, None).await.is_err());
     // Manual workspace edits remain available in Restricted Mode, like doc/fs
     // editing. They do not ask a language server to execute project commands.

@@ -64,7 +64,7 @@ for (const choice of ["codex-trust-project", "codex-keep-untrusted"]) {
   test(`project trust has explicit choices and submits ${choice}`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 1050, height: 800 });
     await page.goto("/");
-    await page.getByRole("tree", { name: "Project" }).waitFor();
+    await page.getByRole("region", { name: "Database", exact: true }).waitFor();
     await page.evaluate(
       async ({ task }) => {
         const path = "/src/features/agents/store.ts";
@@ -129,7 +129,7 @@ for (const theme of ["dark", "light"] as const) {
     test(`approval is asked above the composer at ${width}px in ${theme}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/");
-      await page.getByRole("tree", { name: "Project" }).waitFor();
+      await page.getByRole("region", { name: "Database", exact: true }).waitFor();
       await page.evaluate(
         async ({ task, entries, theme }) => {
           const path = "/src/features/agents/store.ts";

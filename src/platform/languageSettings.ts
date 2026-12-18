@@ -721,14 +721,6 @@ export function markdownPreviewFontSize(settings: unknown): number {
   );
 }
 
-/** Languages & Frameworks › Markdown › Commands of `settings`. */
-export function markdownCommandSettings(
-  settings: unknown,
-): Pick<LanguagesValid["markdown"], "runCommands" | "commandDirectory"> {
-  const markdown = validateLanguages(obj(settings).languages).markdown;
-  return { runCommands: markdown.runCommands, commandDirectory: markdown.commandDirectory };
-}
-
 /** Reactive `markdownPreviewFontSize` of the open project. */
 export function useMarkdownPreviewFontSize(): number {
   return useProject((s) => markdownPreviewFontSize(s.settings));

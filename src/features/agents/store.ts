@@ -2,7 +2,6 @@
 import { firstEntry, historyPage, withHistoryTimeout, withPage } from "./historyPage";
 import { bindMobileImages, clearMobileImages, originalImages } from "./mobileImages";
 import { hostSupports } from "@/platform/hostCommands";
-import { phoneServes } from "@/phone/route";
 import { Channel } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import type {
@@ -683,20 +682,6 @@ async function refreshProviderModels(
 }
 
 async function subscribeTasks(channel: Channel<AgentEvent>) {
-  if (phoneServes("agent_subscribe_mobile") && typeof DecompressionStream !== "undefined") {
-    try {
-      const snapshot = await call(commands.agentSubscribeMobile(channel, windowLabel()));
-      const [tasks, commandsByIndex, indices] =
-        await decodeSnapshot<[AgentTask[], AgentCommand[], number[][]]>(snapshot);
-      for (const [i, task] of tasks.entries()) task.commands = indices[i]!.map((id) => commandsByIndex[id]!);
-      return tasks;
-    } catch (error) {
-      if (
-        !(error instanceof Error && error.message.includes("command agent_subscribe_mobile is not available remotely"))
-      )
-        throw error;
-    }
-  }
   return call(commands.agentSubscribe(channel, windowLabel()));
 }
 
@@ -733,7 +718,7 @@ export async function connect(resume?: AbortSignal): Promise<void> {
   const root = useProject.getState().project?.root;
   const location = projectLocation(root);
   // Only the main desktop window has a project-local list to seed the host.
-  const organizeRoot = phoneServes("agent_organize") || auxiliaryWindow() ? null : location;
+  const organizeRoot = auxiliaryWindow() ? null : location;
   const initialUnread = new Set<string>();
   for (const t of tasks) {
     if (t.unread && t.status !== "archived") {
@@ -1242,9 +1227,7 @@ async function readPage(task: string, subagent: string | null, before: number | 
 }
 
 async function readConversation(task: string, subagent: string | null) {
-  if (!phoneServes("agent_entries_mobile")) return call(commands.agentEntries(task, subagent));
-  const { entries, start, earlier } = await readPage(task, subagent, null, null);
-  return withPage(entries, { start, earlier });
+  return call(commands.agentEntries(task, subagent));
 }
 
 /** Read only the missing range, keeping live updates to the tail while the request is in flight. */

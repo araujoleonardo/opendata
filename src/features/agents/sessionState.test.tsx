@@ -1,5 +1,3 @@
-import { gzipSync } from "node:zlib";
-import * as phoneRoute from "@/phone/route";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { registerActions } from "@/platform/actions";
@@ -17,7 +15,6 @@ import { CHANGES_KIND, changesKey, entriesKey, SESSION_KIND, sessionKey, type Su
 import { ChangesTab } from "./session/ChangesTab";
 import {
   acceptChanges,
-  loadEarlierEntries,
   disconnect,
   updateComposer,
   cancelQueuedEdit,
@@ -2349,32 +2346,6 @@ describe("a pending permission request above the composer", () => {
 
 describe("conversation loading", () => {
   beforeEach(() => useAgents.setState({ entries: new Map() }));
-
-  it("opens just the latest phone page and prepends an earlier page once", async () => {
-    vi.spyOn(phoneRoute, "phoneServes").mockReturnValue(true);
-    const history = backend.entries.get("A")!;
-    const page = (start: number, entries: AgentEntry[]) => ({
-      status: "ok" as const,
-      data: { start, earlier: [], entries: gzipSync(JSON.stringify(entries)).toString("base64"), images: [] },
-    });
-    const older: AgentEntry[] = [{ type: "agent", text: "Earlier answer" }];
-    const request = vi
-      .mocked(commands.agentEntriesMobile)
-      .mockResolvedValueOnce(page(1, history))
-      .mockResolvedValueOnce(page(0, older));
-    render(<SessionEditor input={input("A")} />);
-    expect(await screen.findByText("Answer A")).toBeInTheDocument();
-    expect(request).toHaveBeenCalledExactlyOnceWith("A", null, null, null);
-    const answer = screen.getByText("Answer A");
-    await act(async () => {
-      await Promise.all([loadEarlierEntries("A", null), loadEarlierEntries("A", null)]);
-    });
-    expect(request).toHaveBeenCalledTimes(2);
-    expect(request).toHaveBeenLastCalledWith("A", null, 1, null);
-    expect(screen.getByText("Answer A")).toBe(answer);
-    expect(useAgents.getState().entries.get("A")).toEqual([...older, ...history]);
-    expect(await screen.findByText("Earlier answer")).toBeInTheDocument();
-  });
 
   it.each(["Remote host disconnected", ""])(
     "shows load errors (%s) in the conversation and retries the same task",

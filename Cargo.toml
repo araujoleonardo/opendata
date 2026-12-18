@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "src-tauri", "mobile"]
+members = ["crates/*", "src-tauri"]
 # Plugins and the guest SDK build for wasm32-wasip2 in their own workspaces.
 exclude = ["sdk", "plugins", "vendor"]
 
@@ -23,7 +23,6 @@ ide-search = { path = "crates/ide-search" }
 ide-jsonrpc = { path = "crates/ide-jsonrpc" }
 ide-pair = { path = "crates/ide-pair" }
 ide-lsp = { path = "crates/ide-lsp" }
-ide-dap = { path = "crates/ide-dap" }
 ide-vcs = { path = "crates/ide-vcs" }
 ide-svn = { path = "crates/ide-svn" }
 ide-github = { path = "crates/ide-github" }
@@ -34,9 +33,6 @@ ide-workspace = { path = "crates/ide-workspace" }
 ide-sdk = { path = "crates/ide-sdk" }
 ide-android = { path = "crates/ide-android" }
 ide-build = { path = "crates/ide-build" }
-ide-analysis = { path = "crates/ide-analysis" }
-ide-coverage = { path = "crates/ide-coverage" }
-ide-profiler = { path = "crates/ide-profiler" }
 ide-http = { path = "crates/ide-http" }
 ide-net = { path = "crates/ide-net" }
 ide-db = { path = "crates/ide-db" }
@@ -53,15 +49,10 @@ ide-host = { path = "crates/ide-host" }
 ide-command = { path = "crates/ide-command" }
 ide-mcp = { path = "crates/ide-mcp" }
 ide-scaffold = { path = "crates/ide-scaffold" }
-ide-notebook = { path = "crates/ide-notebook" }
 ide-extension = { path = "crates/ide-extension" }
 ide-plugin = { path = "crates/ide-plugin" }
 ide-cli = { path = "crates/ide-cli" }
-ide-jvm-attach = { path = "crates/ide-jvm-attach" }
 ide-jvm-inspect = { path = "crates/ide-jvm-inspect" }
-ide-jdwp = { path = "crates/ide-jdwp" }
-ide-heap = { path = "crates/ide-heap" }
-ide-streams = { path = "crates/ide-streams" }
 
 # serialization & IPC typing
 serde = { version = "1", features = ["derive"] }

@@ -1,6 +1,6 @@
 [package]
 name = "openidea"
-description = "OpenIDEA desktop shell: an open-source IDE inspired by IntelliJ IDEA"
+description = "OpenData desktop SQL workbench"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -47,13 +47,12 @@ ide-fonts.workspace = true
 ide-vfs.workspace = true
 ide-workspace.workspace = true
 ide-language.workspace = true
-ide-dap.workspace = true
 ide-vcs.workspace = true
 ide-terminal.workspace = true
 ide-run.workspace = true
 ide-sdk.workspace = true
-ide-profiler.workspace = true
 ide-http.workspace = true
+ide-net.workspace = true
 ide-agent.workspace = true
 ide-db.workspace = true
 ide-web.workspace = true

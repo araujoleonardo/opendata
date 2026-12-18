@@ -128,7 +128,7 @@ impl WebSocketHub {
                 .max_write_buffer_size(2 << 20)
                 .max_message_size(Some(MAX_FRAME))
                 .max_frame_size(Some(MAX_FRAME));
-            let tls = ide_http::client::tls_config()
+            let tls = ide_net::client::tls_config()
                 .map(Arc::new)
                 .map(Connector::Rustls)
                 .map_err(|error| ConnectError::Failed(error.message))?;
@@ -282,13 +282,13 @@ fn is_loopback(url: &reqwest::Url) -> bool {
 /// loopback-only); a proxy the tunnel cannot speak to (SOCKS) keeps the direct connection plugins had before.
 async fn open_stream(url: &reqwest::Url, settings: &ProxySettings) -> IdeResult<tokio::net::TcpStream> {
     if is_loopback(url) {
-        return ide_http::tunnel::connect_best_effort(
+        return ide_net::tunnel::connect_best_effort(
             url,
             &ProxySettings { mode: ProxyMode::None, ..Default::default() },
         )
         .await;
     }
-    ide_http::tunnel::connect_best_effort(url, settings).await
+    ide_net::tunnel::connect_best_effort(url, settings).await
 }
 
 fn validate_url(url: &str) -> Result<(), String> {

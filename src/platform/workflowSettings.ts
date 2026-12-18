@@ -954,14 +954,3 @@ export const EXTERNAL_TOOL_MACROS: ReadonlyArray<{ name: string; description: st
   { name: "$SelectedText$", description: "Text selected in the editor" },
   { name: "$Prompt$", description: "Asks for a value when the tool runs" },
 ];
-
-/** Agents › IDE MCP Server limits on the Run tool window's agent tabs. */
-export function agentRunSettings(): AgentRunSettingsValid {
-  return validateAgentRuns(obj(useProject.getState().settings).mcpServer);
-}
-
-/** React hook over {@link agentRunSettings}. */
-export function useAgentRunSettings(): AgentRunSettingsValid {
-  const raw = useProject((p) => obj(p.settings).mcpServer);
-  return validateAgentRuns(raw);
-}

@@ -26,7 +26,6 @@ import {
   useEditorRegistry,
   type EditorDocContext,
 } from "@/editor/api";
-import { onPhoneReconnect, usePhoneRecovery } from "@/phone/session";
 import { isUntitledUri, isVirtualUri } from "@/platform/virtualDocs";
 import { DocSync, type Scheduler, frameScheduler } from "../sync/DocSync";
 import type { DocBackend, DocDirtyEvent, LanguageInfo } from "../backend";
@@ -837,10 +836,6 @@ export class DocModel {
       // `dirty` can lag behind the buffer: a dropped backend event or a reused model. Only a buffer
       // with nothing left to send is a real no-op — otherwise Ctrl+S would silently write nothing.
       if (this.closed || this.meta.readOnly || (!this.meta.dirty && this.sync.idle)) return;
-      if (usePhoneRecovery.getState().current) {
-        if (reason === "auto") return;
-        throw new Error(tx("Server disconnected"));
-      }
       const slot = this.primarySlot();
       if (reason === "explicit") {
         for (const p of _saveParticipants()) {
@@ -885,10 +880,6 @@ export class DocModel {
         if (!synced) throw new Error(tx("Untitled files were not saved"));
         await this.manager.saveAs(this);
         return;
-      }
-      if (usePhoneRecovery.getState().current) {
-        if (reason === "auto") return;
-        throw new Error(tx("Server disconnected"));
       }
       const backend = this.manager.backend;
       const version = this.sync.serverVersion;
@@ -1016,12 +1007,6 @@ export class DocumentManager {
 
   start() {
     this.disposers.push(
-      onPhoneReconnect({
-        pause: () => {
-          for (const model of this.byId.values()) model.sync.pause();
-        },
-        resume: (signal) => this.resumeDocuments(signal),
-      }),
       this.workspaceHistory.start(),
       this.backend.onPatched((e) => this.deliver(e.doc, e.version, (m) => m.sync.remote(e))),
       this.backend.onLanguage?.((e) => this.modelsOf(e.doc).forEach((m) => m.setLanguage(e.language, e.uiMode))) ??
@@ -1045,48 +1030,6 @@ export class DocumentManager {
       }),
     );
     void loadLanguageInfos(this.backend);
-  }
-
-  /** The desktop may retain a shared document or mint a new id after a host restart. */
-  async resumeDocuments(signal: AbortSignal) {
-    const models = [...this.byId.values()];
-    const events: OpeningEvent[] = [];
-    this.openingEvents.add(events);
-    try {
-      const snapshots = await Promise.all(
-        models.map(async (model) => {
-          const info = await this.backend.snapshot(model.doc).catch(() => null);
-          if (signal.aborted || model.closed) return null;
-          if (info?.path === model.path) return info;
-          return isUntitledUri(model.path)
-            ? this.backend.openUntitled(model.path)
-            : model.virtual
-              ? this.backend.openVirtual(model.path)
-              : this.backend.open(model.path);
-        }),
-      );
-      if (signal.aborted) return;
-      for (const [i, model] of models.entries()) {
-        const info = snapshots[i];
-        if (model.closed || !info) continue;
-        if (
-          info.path !== model.path ||
-          !model.sync.canResume(info, model.getMeta().dirty) ||
-          (info.readOnly && !model.sync.idle)
-        )
-          throw new Error("Cannot safely resume document");
-      }
-      for (const model of models) if (!model.closed) this.byId.delete(model.doc);
-      for (const [i, model] of models.entries()) {
-        const info = snapshots[i];
-        if (model.closed || !info) continue;
-        this.byId.set(info.id, model);
-        model.resume(info);
-        for (const e of events) if (e.doc === info.id && e.version >= info.version) e.apply(model);
-      }
-    } finally {
-      this.openingEvents.delete(events);
-    }
   }
 
   stop() {

@@ -10,7 +10,6 @@ import { executeAction } from "@/platform/actions";
 import { logError } from "@/platform/errorLog";
 import { tx } from "@/platform/i18n";
 import { call, callDesktop, commands, isCancelled, isTauri, nextRequestId, onIdeEvent } from "@/platform/ipc";
-import { openProject, useProject } from "@/platform/project";
 import { useRemote } from "@/platform/remote";
 import { commandSession } from "@/platform/hostCommands";
 import {
@@ -212,9 +211,7 @@ async function openCloned(dir: string, remote = useRemote.getState().session?.ta
     });
   };
   try {
-    // The phone has one window: the clone opens in it.
-    if (import.meta.env.VITE_OPENIDEA_PHONE) await openProject(dir);
-    else if (remote) await openRemoteProject(remote, dir);
+    if (remote) await openRemoteProject(remote, dir);
     else await executeAction("file.openProjectPath", { path: dir, onFailed: failed });
   } catch (e) {
     failed(e);
@@ -247,11 +244,7 @@ export function installCloneFinishedEvents(): () => void {
         {
           label: tx("Open"),
           run: () => {
-            const { project, lightEdit } = useProject.getState();
-            // On a phone, as a recent project opens there.
-            if (import.meta.env.VITE_OPENIDEA_PHONE && (project || lightEdit))
-              void executeAction("file.openRecentProject", { path: dest, window: "new" });
-            else void openCloned(dest, remote);
+            void openCloned(dest, remote);
           },
         },
       ],

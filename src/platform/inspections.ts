@@ -488,11 +488,6 @@ export function diagnosticInspection(producer: string, d: Pick<Diagnostic, "code
   return d.code ? { id: codeInspectionId(base, d.code), name: `${name} ${d.code}` } : { id: base, name };
 }
 
-/** The `# noinspection` id of inspection `id`, if it can be suppressed that way. */
-export function suppressIdOf(id: string): string | undefined {
-  return BUILTIN_BY_ID.get(id)?.suppressId;
-}
-
 /** Inspection id of everything a producer reports. */
 export function producerInspectionId(producer: string): string {
   return BUILTIN_BY_PRODUCER.get(producer)?.id ?? `lsp:${producer}`;
@@ -584,11 +579,6 @@ export function inspectionProfile(): ProfileOverrides {
 
 export function activeProfileId(): ProfileId {
   return current().id;
-}
-
-/** Overrides of a named profile from the effective settings. */
-export function profileOverrides(id: ProfileId): ProfileOverrides {
-  return overridesOf(inspectionSettings(), id);
 }
 
 /** Validated inspection settings (effective). */

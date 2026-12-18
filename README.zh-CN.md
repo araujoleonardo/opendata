@@ -14,6 +14,8 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/araujoleonardo/opendata/releases"><b>OpenData</b></a>
+  &nbsp;·&nbsp;
   <a href="https://github.com/l0ng-ai/openidea/releases/latest"><b>上游下载</b></a>
   &nbsp;·&nbsp;
   <a href="https://openidea.sh/zh">上游官网</a>
@@ -33,10 +35,9 @@ https://github.com/user-attachments/assets/234dd54c-1255-4b3a-b35c-533d78d737c0
 
 OpenData 是一款基于 OpenIDEA 的桌面 SQL IDE，用于连接数据库、浏览架构、运行查询和编辑表数据。
 
-编辑器、代码洞察、调试器、Git、终端、数据库客户端和 HTTP 客户端，支持 60 多种语言。
-提供 macOS、Windows 和 Linux 版本。
+使用 SQL 控制台浏览数据库对象并编辑表数据。智能体可处理 SQL 文件，并通过内置数据库 MCP 或自行配置的服务器访问数据库。
 
-在 macOS 上也可以用 Homebrew 安装：
+在 macOS 上可通过 Homebrew 安装上游 OpenIDEA：
 
 ```bash
 brew install --cask l0ng-ai/tap/openidea

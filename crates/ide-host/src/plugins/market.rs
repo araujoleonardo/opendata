@@ -160,12 +160,12 @@ fn read_remote(url: &str, max: usize, deadline: Duration) -> Result<Vec<u8>, Str
         attempt.follow()
     });
     let client =
-        ide_http::client::build_with_redirect(&ide_core::proxy_settings::proxy(), policy).map_err(|e| e.message)?;
+        ide_net::client::build_with_redirect(&ide_core::proxy_settings::proxy(), policy).map_err(|e| e.message)?;
     super::api::net_runtime().block_on(async move {
         let failed = |e: reqwest::Error| match e.is_timeout() {
             true => format!("{url}: no answer in time"),
             // With its cause: "error sending request" alone does not say what failed.
-            false => format!("{url}: {}", ide_http::client::describe(&e.without_url())),
+            false => format!("{url}: {}", ide_net::client::describe(&e.without_url())),
         };
         let too_large = || format!("{url}: larger than {} MiB", max >> 20);
         let mut response = client.get(url).timeout(deadline).send().await.map_err(failed)?;

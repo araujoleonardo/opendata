@@ -3,7 +3,6 @@ import { afterEach, expect, it } from "vitest";
 import { EditorState, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { EditorDocContext } from "@/editor/api";
-import { breakpointGutter } from "@/features/debugger/editor/breakpointGutter";
 import { indexedMarkers } from "@/features/plugins/indexedMarkers";
 import { syntaxDecorationExtensions } from "@/features/plugins/syntaxDecorations";
 import { inlineBlame } from "@/features/vcs/inlineBlame";
@@ -28,7 +27,6 @@ function mount(extensions: Extension): void {
 // A theme built inside an extension factory mounts new CSS rules for every editor that calls it.
 // The rules are never removed, and each insertion makes the browser restyle the whole document.
 it.each([
-  ["breakpointGutter", () => breakpointGutter(ctx)],
   ["inlineBlame", () => inlineBlame(ctx)],
   ["indexedMarkers", () => [iconAreaExtension, indexedMarkers(ctx.path)]],
   ["syntaxDecorations", () => syntaxDecorationExtensions({ active: () => false })],

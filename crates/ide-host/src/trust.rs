@@ -436,7 +436,6 @@ impl crate::Host {
                 project.devtools.stop();
                 project.widget_preview.stop();
                 self.processes.kill_project(&project.root);
-                project.notebooks.restrict().await;
                 let windows: Vec<_> = self
                     .projects
                     .read()
@@ -450,7 +449,6 @@ impl crate::Host {
                     for request in requests {
                         self.cancel_request(request);
                     }
-                    self.debugger.stop_key(&window).await;
                 }
             }
             project.lsp.reconfigure().await;

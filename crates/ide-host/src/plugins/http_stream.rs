@@ -103,7 +103,7 @@ impl HttpStreams {
                             return Err(HostError::Failed(if body.echoes.is_some() {
                                 "HTTP response stream for a request using secrets failed".into()
                             } else {
-                                ide_http::client::describe(&error)
+                                ide_net::client::describe(&error)
                             }));
                         }
                     };

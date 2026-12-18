@@ -38,7 +38,7 @@
     "copyright": "Copyright © 2026 OpenIDEA and OpenData contributors",
     "license": "Apache-2.0",
     "shortDescription": "An open-source SQL IDE",
-    "longDescription": "OpenData is an open-source SQL IDE based on OpenIDEA.",
+    "longDescription": "Connect to databases, explore schemas, run SQL and edit table data in OpenData.",
     "macOS": {
       "entitlements": "./Entitlements.plist",
       "minimumSystemVersion": "11.0"

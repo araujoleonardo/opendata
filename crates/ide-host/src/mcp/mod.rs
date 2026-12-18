@@ -3,7 +3,6 @@ mod automations;
 mod background;
 mod check;
 mod database;
-mod debug;
 mod devcontainer;
 mod edit;
 mod editors;
@@ -45,7 +44,7 @@ impl Registry {
 }
 
 /// The built-in tools by the group Settings › Exposed IDE Tools lists them under.
-fn tool_groups(local_desktop: bool) -> Vec<(&'static str, Vec<tool::Tool>)> {
+fn tool_groups(local_desktop: bool, development_tools: bool) -> Vec<(&'static str, Vec<tool::Tool>)> {
     let mut groups = vec![
         ("Files", files::tools()),
         ("Search", search::tools()),
@@ -62,22 +61,23 @@ fn tool_groups(local_desktop: bool) -> Vec<(&'static str, Vec<tool::Tool>)> {
             ],
         ),
         ("Code Editing", edit::tools()),
-        ("Run", run::tools()),
-        ("Debug", debug::tools()),
+        ("Run", run::tools(development_tools)),
         ("Version Control", vcs::tools()),
-        ("HTTP Client", http::tools()),
         ("Database", database::tools()),
     ];
-    if local_desktop {
-        groups.push(("Dev Containers", devcontainer::tools()));
+    if development_tools {
+        groups.extend([("HTTP Client", http::tools())]);
+        if local_desktop {
+            groups.push(("Dev Containers", devcontainer::tools()));
+        }
     }
     groups.push(("Automations", automations::tools()));
     groups.push(("Plugins", plugins::tools()));
     groups
 }
 
-fn tools(local_desktop: bool) -> Vec<tool::Tool> {
-    tool_groups(local_desktop).into_iter().flat_map(|(_, tools)| tools).collect()
+fn tools(local_desktop: bool, development_tools: bool) -> Vec<tool::Tool> {
+    tool_groups(local_desktop, development_tools).into_iter().flat_map(|(_, tools)| tools).collect()
 }
 
 // What a project lists. A call checks the trust it has then (`call_with_client`), so a later
@@ -93,7 +93,7 @@ fn disabled_tools(host: &Host) -> Vec<String> {
 
 /// Every tool `root` may list, by group, including the ones turned off in the settings.
 fn tool_list(host: &Host, root: &Path, trusted: bool) -> Vec<(&'static str, ide_mcp::Tool)> {
-    let mut all: Vec<_> = tool_groups(host.local_desktop)
+    let mut all: Vec<_> = tool_groups(host.local_desktop, host.development_tools)
         .into_iter()
         .flat_map(|(group, tools)| tools.into_iter().map(move |t| (group, t.metadata)))
         .collect();
@@ -186,7 +186,10 @@ impl Registry {
         {
             return Some(Found::Plugin { plugins, plugin, tool, metadata });
         }
-        tools(self.0.local_desktop).into_iter().find(|t| t.metadata.name == name).map(Found::Builtin)
+        tools(self.0.local_desktop, self.0.development_tools)
+            .into_iter()
+            .find(|t| t.metadata.name == name)
+            .map(Found::Builtin)
     }
 
     /// Whether the tools listed for `root` include those that write and run. Opens nothing:
@@ -516,8 +519,35 @@ impl Registry {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn database_workbench_exposes_sql_file_tools_without_development_tools() {
+        let names = |development_tools| {
+            super::tools(true, development_tools).into_iter().map(|tool| tool.metadata.name).collect::<Vec<_>>()
+        };
+        let desktop = names(false);
+        let full = names(true);
+        for name in ["build_project", "get_run_configurations", "devcontainer_status"] {
+            assert!(full.iter().any(|tool| tool == name), "{name}");
+            assert!(!desktop.iter().any(|tool| tool == name), "{name}");
+        }
+        for name in [
+            "execute_sql_query",
+            "open_file_in_editor",
+            "get_current_file",
+            "get_all_open_file_paths",
+            "search_file",
+            "search_text",
+            "read_file",
+            "apply_patch",
+            "create_new_file",
+            "run_command",
+        ] {
+            assert!(desktop.iter().any(|tool| tool == name), "{name}");
+        }
+    }
+
+    #[test]
     fn restricted_mode_excludes_execution_tools() {
-        let mut tool = super::tools(false).remove(0).metadata;
+        let mut tool = super::tools(false, true).remove(0).metadata;
         assert!(super::allowed(&tool, false));
         tool.read_only = false;
         assert!(!super::allowed(&tool, false));

@@ -828,16 +828,14 @@ function ExternalToolsEditor() {
   );
 }
 
-const dictationOptions: OptionSpec[] = import.meta.env.VITE_OPENIDEA_PHONE
-  ? []
-  : [
-      {
-        kind: "toggle",
-        key: "agents.dictationButton",
-        label: "Show the dictation button in the prompt",
-        hint: "Starts the system's dictation on macOS and Windows. Its language and shortcut are set in the system's keyboard settings.",
-      },
-    ];
+const dictationOptions: OptionSpec[] = [
+  {
+    kind: "toggle",
+    key: "agents.dictationButton",
+    label: "Show the dictation button in the prompt",
+    hint: "Starts the system's dictation on macOS and Windows. Its language and shortcut are set in the system's keyboard settings.",
+  },
+];
 
 function BrowserPopupOption() {
   const page = usePageContext();
@@ -993,7 +991,8 @@ export const TOOLS_PAGES: PageSpec[] = [
       "width",
       "font",
       "voice",
-      ...(import.meta.env.VITE_OPENIDEA_PHONE ? [] : ["dictation", "microphone"]),
+      "dictation",
+      "microphone",
       "read aloud",
       "speech",
       "text to speech",

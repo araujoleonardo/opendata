@@ -12,10 +12,11 @@ use crate::mcp::tool::{Call, Tool};
 use ide_core::IdeResult;
 use std::time::Duration;
 
-pub fn tools() -> Vec<Tool> {
-    let mut tools =
-        vec![configs::get_run_configurations(), configs::execute_run_configuration(), build::build_project()];
-    tools.extend(agent_tools::tools());
+pub fn tools(development_tools: bool) -> Vec<Tool> {
+    let mut tools = agent_tools::tools();
+    if development_tools {
+        tools.extend([configs::get_run_configurations(), configs::execute_run_configuration(), build::build_project()]);
+    }
     tools
 }
 

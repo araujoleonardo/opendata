@@ -125,8 +125,6 @@ pub struct Project {
     pub cache_dir: PathBuf,
     /// Pending launches and retained snapshots, scoped to each workspace project.
     pub(crate) java_launches: crate::ops::java::cache::Sessions,
-    /// Reasons this window was already told why Kotlin is debugged with kotlin-debug-adapter.
-    pub(crate) kotlin_debug_notices: Mutex<HashSet<&'static str>>,
     /// What the last builds reported, for the next ones to replace.
     pub(crate) build_problems: Arc<crate::build_problems::BuildProblems>,
     /// The completion only some plugins asked to complete again ([`crate::ops::lsp::lsp_completion`]).
@@ -140,8 +138,6 @@ pub struct Project {
     pub http_globals: Arc<Mutex<std::collections::HashMap<String, String>>>,
     /// Coding agent tasks (Agents tool window).
     pub agents: Arc<ide_agent::AgentManager>,
-    /// Native notebooks and owned kernels, scoped to this project incarnation.
-    pub notebooks: Arc<crate::notebook::NotebookService>,
     /// The connection to the Unity Editor; polled once the UI first asks for its state.
     pub(crate) unity_editor: Arc<UnityEditor>,
     /// The Unity Editor's com.unity.pipeline service; polled once the UI first asks for its state.
@@ -170,8 +166,6 @@ pub struct Project {
     pub(crate) git_metadata: Option<Arc<ide_vcs::MetadataWatch>>,
     /// Picks up data sources edited on disk outside the Database tool window.
     _db_sources_watch: Option<ide_db::SourcesWatch>,
-    /// The Plots tool window's folder watch, started by the first Python run ([`crate::ops::plots`]).
-    pub(crate) plots_watch: Mutex<Option<notify::RecommendedWatcher>>,
     /// Coalesces overlapping `run_configs` detections for this project.
     pub(crate) run_configs_flight: Arc<RunConfigsFlight>,
     /// Coalesces overlapping full `vcs_status` walks for this project.
@@ -1216,11 +1210,6 @@ impl Host {
 
         let (db, http_history, agents) = self.project_services(&root, &project_key, &settings, &sink);
         let db_sources_watch = db_sources_watch(&db, &sink, &self.runtime);
-        let notebooks = crate::notebook::NotebookService::new(
-            self.local_data_dir.join("notebook-runtime").join(uuid::Uuid::new_v4().to_string()),
-            sink.clone(),
-        );
-        notebooks.set_observer(Arc::new(NotebookLspObserver(lsp.clone())));
         ide_agent::registry::maintain(crate::ops::agent::registry_paths(self));
         let plugin_diagnostics =
             crate::plugins::diagnostics::Diagnostics::new(sink.clone(), self.runtime.clone(), &documents, &root);
@@ -1271,7 +1260,6 @@ impl Host {
             member_trust: RwLock::new(initial_member_trust),
             cache_dir: self.local_data_dir.join("cache").join(&project_key),
             java_launches: Default::default(),
-            kotlin_debug_notices: Mutex::default(),
             build_problems: Arc::default(),
             completion_session: Mutex::default(),
             starter_session: Mutex::default(),
@@ -1279,7 +1267,6 @@ impl Host {
             http_history,
             http_globals: Arc::default(),
             agents,
-            notebooks,
             kotlin_bridge,
             phpstan: Some(phpstan),
             swiftlint: Some(swiftlint),
@@ -1290,7 +1277,6 @@ impl Host {
             _scratch_watcher: scratch_watcher,
             git_metadata,
             _db_sources_watch: db_sources_watch,
-            plots_watch: Mutex::default(),
             run_configs_flight,
             vcs_status_flight,
             libraries_flight,
@@ -1724,10 +1710,6 @@ impl Host {
         };
         let project_key = project_key(&dir);
         let (db, http_history, agents) = self.project_services(&dir, &project_key, &settings, &sink);
-        let notebooks = crate::notebook::NotebookService::new(
-            self.local_data_dir.join("notebook-runtime").join(uuid::Uuid::new_v4().to_string()),
-            sink.clone(),
-        );
         let plugin_diagnostics =
             crate::plugins::diagnostics::Diagnostics::new(sink.clone(), self.runtime.clone(), &documents, &dir);
         documents.add_observer(plugin_diagnostics.clone());
@@ -1778,7 +1760,6 @@ impl Host {
             member_trust: RwLock::default(),
             cache_dir: self.local_data_dir.join("cache").join(&project_key),
             java_launches: Default::default(),
-            kotlin_debug_notices: Mutex::default(),
             build_problems: Arc::default(),
             completion_session: Mutex::default(),
             starter_session: Mutex::default(),
@@ -1786,7 +1767,6 @@ impl Host {
             http_history,
             http_globals: Arc::default(),
             agents,
-            notebooks,
             kotlin_bridge: None,
             phpstan: None,
             swiftlint: None,
@@ -1797,7 +1777,6 @@ impl Host {
             _scratch_watcher: None,
             git_metadata: None,
             _db_sources_watch: None,
-            plots_watch: Mutex::default(),
             run_configs_flight: Arc::default(),
             vcs_status_flight: Arc::default(),
             libraries_flight: Arc::default(),
@@ -3992,25 +3971,6 @@ impl DocumentObserver for LspObserver {
     }
     fn closed(&self, doc: ide_core::DocId, _path: &Path) {
         self.0.did_close(doc);
-    }
-}
-
-/// Feeds the code cells of open notebooks to the Python language servers that sync notebooks.
-struct NotebookLspObserver(Arc<LspManager>);
-
-impl crate::notebook::NotebookObserver for NotebookLspObserver {
-    fn changed(&self, path: &Path, snapshot: &ide_notebook::NotebookSnapshot) {
-        let cells: Vec<ide_lsp::NotebookCell> = snapshot
-            .cells
-            .iter()
-            .filter(|c| c.cell_type == "code")
-            .map(|c| ide_lsp::NotebookCell { id: c.id.clone(), source: c.source.clone() })
-            .collect();
-        // Notebooks run Python kernels only.
-        self.0.sync_notebook(path, &LanguageId::new("python"), &cells);
-    }
-    fn closed(&self, path: &Path) {
-        self.0.close_notebook(path);
     }
 }
 

@@ -16,7 +16,7 @@ pub fn http_requests(text: String) -> IdeResult<Vec<HttpRequestBlock>> {
 #[tauri::command]
 #[specta::specta]
 pub async fn proxy_check_connection(proxy: ide_core::settings::ProxySettings, url: String) -> IdeResult<String> {
-    ide_http::client::check_connection(&proxy, &url, &ide_core::CancellationToken::new()).await
+    ide_net::client::check_connection(&proxy, &url, &ide_core::CancellationToken::new()).await
 }
 
 /// A pasted `curl …` command as `.http` request text; `None` when it isn't one.

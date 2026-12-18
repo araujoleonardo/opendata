@@ -40,12 +40,6 @@
     "completion.arrowMissedFramePct": 2,
     "completion.tbtMs": 50,
 
-    "consoleOutput.streamMs": 4600,
-    "consoleOutput.droppedFramesPct": 2,
-    "consoleOutput.keyP95Ms": 20,
-    "consoleOutput.keyMissedFramePct": 10,
-    "consoleOutput.tbtMs": 50,
-
     "terminalTui.rowsRebuiltPerTuiFrame": 3,
     "terminalTui.styleLayoutMsPerTuiFrame": 6,
     "terminalTui.droppedFramesPct": 2,
@@ -151,9 +145,6 @@
 
     "plugins/load_50": 20000,
     "plugins/cold_activation": 30000,
-    "plugins/syntax_highlights_2k_lines": 50000,
-
-    "heap/index_1m_objects": 400000,
-    "heap/dominators_1m_random": 1000000
+    "plugins/syntax_highlights_2k_lines": 50000
   }
 }

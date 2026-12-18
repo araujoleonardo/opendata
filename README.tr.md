@@ -31,10 +31,9 @@ https://github.com/user-attachments/assets/234dd54c-1255-4b3a-b35c-533d78d737c0
 
 OpenData, veritabanlarına bağlanmak, şemaları incelemek, sorgu çalıştırmak ve tablo verilerini düzenlemek için OpenIDEA tabanlı bir masaüstü SQL IDE’sidir.
 
-Editör, kod analizi, hata ayıklayıcı (debugger), Git, terminal, veritabanı ve HTTP istemcileri;
-60'tan fazla dil için. macOS, Windows ve Linux sürümleri var.
+SQL konsollarını kullanın, veritabanı nesnelerini inceleyin ve tablo verilerini düzenleyin. Aracılar SQL dosyalarıyla çalışabilir ve yerleşik ya da sizin yapılandırdığınız veritabanı MCP sunucusunu kullanabilir.
 
-macOS'ta Homebrew ile de kurabilirsiniz:
+macOS'ta asıl OpenIDEA sürümünü Homebrew ile kurabilirsiniz:
 
 ```bash
 brew install --cask l0ng-ai/tap/openidea

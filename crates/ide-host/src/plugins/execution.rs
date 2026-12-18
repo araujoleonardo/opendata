@@ -1076,51 +1076,7 @@ impl PluginHost {
     }
 }
 
-impl PluginHost {
-    /// The process an `attach-child` configuration's debugger attaches to: the first Attach to
-    /// Process candidate of its kind that `run` (a run of this configuration) started, waited
-    /// for while the run lasts, up to a minute. Only the run's own descendants are candidates.
-    pub fn debug_attach_target(
-        &self,
-        host: &crate::Host,
-        client: &str,
-        config: &str,
-        run: ide_core::RunId,
-    ) -> IdeResult<ide_dap::attach::AttachableProcess> {
-        use super::run_detectors::{DEBUG_ATTACH, DEBUG_ATTACH_CONTAINS};
-        let Some((plugin, id)) = config.strip_prefix(ide_run::EXTERNAL_PREFIX).and_then(|s| s.split_once(':')) else {
-            return Err(IdeError::invalid("not a plugin configuration"));
-        };
-        let workspace = self.shared.workspace().ok_or_else(IdeError::cancelled)?;
-        let owned = workspace.run_configuration(client, plugin, id).map_err(|e| IdeError::invalid(e.to_string()))?;
-        let kind = owned
-            .extras
-            .params
-            .get(DEBUG_ATTACH)
-            .filter(|k| ATTACH_KINDS.contains(&k.as_str()))
-            .ok_or_else(|| IdeError::invalid("this configuration does not attach to a process"))?
-            .clone();
-        let contains = owned.extras.params.get(DEBUG_ATTACH_CONTAINS).cloned();
-        let deadline = Instant::now() + Duration::from_secs(60);
-        loop {
-            let info = crate::ops::run::run_list(host).into_iter().find(|r| r.id == run && r.config_id == owned.id);
-            let Some(pid) = info.as_ref().filter(|r| r.running).and_then(|r| r.pid) else {
-                return Err(IdeError::not_found("the run ended before a process to debug started"));
-            };
-            let found = ide_dap::attach::attachable_descendants(pid)?.into_iter().find(|p| {
-                serde_json::to_value(p.kind).ok().and_then(|v| v.as_str().map(|k| k == kind)) == Some(true)
-                    && contains.as_ref().is_none_or(|t| p.command_line.contains(t.as_str()))
-            });
-            if let Some(process) = found {
-                return Ok(process);
-            }
-            if Instant::now() >= deadline {
-                return Err(IdeError::not_found(format!("no {kind} process started by the run within a minute")));
-            }
-            std::thread::sleep(Duration::from_millis(500));
-        }
-    }
-}
+impl PluginHost {}
 
 /// Internal launch metadata; it is ignored after the original operation finishes.
 pub(super) const RUN_OPERATION: &str = "plugin.operation";
@@ -1257,40 +1213,6 @@ impl PluginHost {
             sender.push_chunk(chunk);
         });
         (wrapped, Some(handle))
-    }
-
-    /// Zero-overhead unless a plugin subscribed to `run-output`: forwards debug console output
-    /// events unchanged and streams capped `DebugEvent::Output` chunks to subscribers.
-    pub(crate) fn wrap_debug_output_sink(
-        self: &Arc<Self>,
-        client: &str,
-        config_id: Option<String>,
-        previous: ide_core::SharedSink,
-    ) -> ide_core::SharedSink {
-        if !self.has_run_output_subscribers() {
-            return previous;
-        }
-        let weak = Arc::downgrade(self);
-        let client = client.to_owned();
-        Arc::new(move |event: ide_core::IdeEvent| {
-            if let ide_core::IdeEvent::Debug {
-                session,
-                event: ide_core::event::DebugEvent::Output { category, output },
-            } = &event
-                && !output.is_empty()
-                && let Some(host) = weak.upgrade()
-            {
-                let clipped = PluginRunOutputHandle::clip_chunk(output.clone());
-                host.run_output_started_event(
-                    &client,
-                    format!("debug-{}", session.0),
-                    config_id.clone(),
-                    category.clone(),
-                    clipped,
-                );
-            }
-            previous.emit(event);
-        })
     }
 
     fn emit_run_started_if_wanted(&self, plugin_id: &str, client: &str, id: String, config: String, debug: bool) {

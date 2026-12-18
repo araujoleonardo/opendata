@@ -51,7 +51,6 @@ export const RUST_BENCHMARKS: Readonly<Record<string, readonly string[]>> = {
     "search_long_line/20mb",
   ],
   "ide-host": ["plugins/load_50", "plugins/cold_activation", "plugins/syntax_highlights_2k_lines"],
-  "ide-heap": ["heap/index_1m_objects", "heap/dominators_1m_random"],
 };
 
 const OBSERVE_ONLY: Readonly<Record<string, true>> = {

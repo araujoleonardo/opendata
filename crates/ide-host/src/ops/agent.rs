@@ -1732,7 +1732,7 @@ async fn probe_http_mcp_server(
             headers.insert(name, val);
         }
     }
-    let client = match ide_http::client::build(proxy) {
+    let client = match ide_net::client::build(proxy) {
         Ok(c) => c,
         Err(e) => {
             return McpProbeResult {
@@ -1765,7 +1765,7 @@ async fn probe_http_mcp_server(
             let resp = req
                 .send()
                 .await
-                .map_err(|e| format!("Request to `{url}` failed: {}", ide_http::client::describe(&e.without_url())))?;
+                .map_err(|e| format!("Request to `{url}` failed: {}", ide_net::client::describe(&e.without_url())))?;
             let status = resp.status();
             let next_session =
                 resp.headers().get("mcp-session-id").and_then(|v| v.to_str().ok()).map(str::to_owned).or(session_id);
@@ -3845,7 +3845,7 @@ async fn push_otlp_traces(
     payload: &str,
     proxy: &ide_core::proxy_settings::ProxySettings,
 ) -> Result<OtlpPushOutcome, String> {
-    let client = ide_http::client::build(proxy).map_err(|e| e.message)?;
+    let client = ide_net::client::build(proxy).map_err(|e| e.message)?;
     let mut req = client
         .post(endpoint)
         .timeout(std::time::Duration::from_secs(15))
@@ -3864,7 +3864,7 @@ async fn push_otlp_traces(
             .map_err(|e| format!("Invalid OTLP header value for `{trimmed}`: {e}"))?;
         req = req.header(name, val);
     }
-    let resp = req.send().await.map_err(|e| ide_http::client::describe(&e.without_url()))?;
+    let resp = req.send().await.map_err(|e| ide_net::client::describe(&e.without_url()))?;
     let status = resp.status().as_u16();
     let (rejected_spans, error_message) = if (200..300).contains(&status) {
         let body = resp.text().await.unwrap_or_default();

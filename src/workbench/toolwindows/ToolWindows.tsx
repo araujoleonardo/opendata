@@ -713,41 +713,6 @@ export function ToolWindowContentTabs({ children }: { children: ReactNode }) {
   return <TabStripRegistry.Provider value={registry}>{children}</TabStripRegistry.Provider>;
 }
 
-/** A sub-page a tool window shows as a phone page: the shell's top bar leads back from it. */
-export interface ToolWindowPageNav {
-  title: ReactNode;
-  /** Under the title: the sub-page's state. */
-  detail?: ReactNode;
-  back: () => void;
-  /** Right of the title (a "⋮" menu). */
-  actions?: ReactNode;
-}
-
-/** The sub-pages tool windows show now, by tool window id (`useToolWindowPageNav`). */
-export const useToolWindowPageNavs = create<{ navs: ReadonlyMap<string, ToolWindowPageNav> }>(() => ({
-  navs: new Map(),
-}));
-
-/**
- * Shows the content at a sub-page while `nav` is set: on a phone the shell's top bar turns into
- * its navigation bar (back, title, actions). Elsewhere it has no effect.
- */
-export function useToolWindowPageNav(nav: ToolWindowPageNav | null) {
-  const id = useContext(ToolWindowFrame)?.tw.id;
-  useLayoutEffect(() => {
-    if (!id) return;
-    const set = (value: ToolWindowPageNav | null) =>
-      useToolWindowPageNavs.setState((s) => {
-        const navs = new Map(s.navs);
-        if (value) navs.set(id, value);
-        else navs.delete(id);
-        return { navs };
-      });
-    set(nav);
-    return () => set(null);
-  }, [id, nav]);
-}
-
 /**
  * The Options (`⋮` Move To / Maximize / Hide) and Hide (`—`) buttons of a tool
  * window that uses `useOwnToolWindowHeader` without a full `ToolWindowHeader`.

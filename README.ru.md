@@ -14,6 +14,8 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/araujoleonardo/opendata/releases"><b>OpenData</b></a>
+  &nbsp;·&nbsp;
   <a href="https://github.com/l0ng-ai/openidea/releases/latest"><b>Сборки OpenIDEA</b></a>
   &nbsp;·&nbsp;
   <a href="https://openidea.sh">Сайт OpenIDEA</a>
@@ -31,10 +33,9 @@ https://github.com/user-attachments/assets/234dd54c-1255-4b3a-b35c-533d78d737c0
 
 OpenData — настольная SQL IDE на основе OpenIDEA для подключения к базам данных, просмотра схем, выполнения запросов и редактирования данных.
 
-Редактор, средства анализа кода, отладчик, Git, терминал, клиенты для работы с базами данных и HTTP.
-Поддержка более 60 языков. Сборки для macOS, Windows и Linux.
+Используйте SQL-консоли, просматривайте объекты базы данных и редактируйте данные таблиц. Агенты работают с SQL-файлами и могут использовать встроенный или настроенный вами MCP-сервер.
 
-На macOS IDE также можно установить через Homebrew:
+На macOS исходный OpenIDEA доступен через Homebrew:
 
 ```bash
 brew install --cask l0ng-ai/tap/openidea

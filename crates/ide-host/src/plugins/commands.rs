@@ -535,19 +535,6 @@ pub async fn plugin_prepare_debug_run(
     blocking(move || plugins.prepare_debug_run(&client, config)).await
 }
 
-/// Waits for the process an `attach-child` plugin configuration's debugger attaches to.
-#[command(trust = trusted)]
-pub async fn plugin_debug_attach_target(
-    host: &Arc<Host>,
-    plugins: &Arc<PluginHost>,
-    window: &str,
-    config: String,
-    run: ide_core::RunId,
-) -> IdeResult<ide_dap::attach::AttachableProcess> {
-    let (plugins, host, client) = (plugins.clone(), host.clone(), window.to_owned());
-    blocking(move || plugins.debug_attach_target(&host, &client, &config, run)).await
-}
-
 /// Bounded slice of a log file tailed for a plugin run console tab.
 #[derive(Clone, Debug, Default, serde::Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -615,7 +602,6 @@ ide_command::domain!(
     plugin_diff_review_action,
     plugin_close_diff_review,
     plugin_context_keys,
-    plugin_debug_attach_target,
     plugin_decoration_sets,
     plugin_device_prepare,
     plugin_device_providers,

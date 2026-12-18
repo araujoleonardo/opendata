@@ -33,8 +33,7 @@ https://github.com/user-attachments/assets/234dd54c-1255-4b3a-b35c-533d78d737c0
 
 OpenData specializes the OpenIDEA workbench for SQL development, from connecting to a database to exploring its schema, running queries and editing table data.
 
-Editor, code insight, debugger, Git, terminal, database and HTTP clients,
-for 60+ languages. Builds for macOS, Windows and Linux.
+Use SQL consoles, explore objects and edit table data. Agents can work with SQL files and use the built-in database MCP or a server you configure.
 
 The upstream OpenIDEA build is also available through Homebrew:
 

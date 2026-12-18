@@ -1,7 +1,6 @@
 import { Channel } from "@tauri-apps/api/core";
-import { parseArgs, parseWindowsArgs } from "./commandLine";
 import { call, commands, ideEventsReady, onIdeEvent, type OutputChunk, type RunConfig, type RunId } from "./ipc";
-import { dirname, useProject } from "./project";
+import { dirname } from "./project";
 import { tx } from "./i18n";
 
 export type DotnetRunner = "vstest" | "mtp" | "mtp-legacy";
@@ -41,12 +40,6 @@ export interface DotnetWorkspace {
   projects: DotnetProject[];
   solutions: DotnetSolution[];
   errors?: string[];
-}
-
-export function dotnetLaunchArgs(params: Readonly<Record<string, string>>, windows: boolean): string[] {
-  const override = params.programArgs?.trim() ? params.programArgs : undefined;
-  const text = override ?? params.profileArgs ?? "";
-  return windows && params.profileExecutable ? parseWindowsArgs(text, override !== undefined) : parseArgs(text);
 }
 
 export function dotnetConfig(args: string[], cwd: string): RunConfig {
@@ -400,29 +393,4 @@ export function dotnetTestArgs(
       : []),
     ...extra,
   ];
-}
-
-export async function prepareDotnetTest(config: RunConfig): Promise<RunConfig> {
-  const root = useProject.getState().project?.root;
-  if (!root || !config.params?.project) return config;
-  const path = dotnetAbsolutePath(root, config.params.project);
-  if (!LANGUAGE_PROJECT.test(path)) {
-    const runner = await runnerMode(dirname(path));
-    return { ...config, params: { ...config.params, runner } };
-  }
-  let project = await evaluateProject(path, config.params.configuration, config.params.framework);
-  if (project.runner !== "vstest" && !project.platformVersion) {
-    await dotnet(["restore", project.path], dirname(project.path));
-    project = await evaluateProject(project.path, config.params.configuration, config.params.framework);
-  }
-  return {
-    ...config,
-    params: {
-      ...config.params,
-      ...(config.params.frameworks || !project.frameworks.length ? {} : { frameworks: project.frameworks.join(";") }),
-      runner: project.runner,
-      adapter: project.adapter,
-      trx: String(project.trx),
-    },
-  };
 }

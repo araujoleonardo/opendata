@@ -133,7 +133,6 @@ pub fn run() {
     match &local_data_dir {
         Ok(data) => {
             ide_tools::extend_process_path(data);
-            ide_dap::adapter::set_tools_root(ide_tools::tools_dir(data));
             ide_sdk::java::add_jdk_root(&ide_tools::jdk::jdks_dir(data));
         }
         Err(error) => tracing::error!("{error}"),
@@ -429,7 +428,7 @@ pub fn run() {
                 state.host.stop_processes_on_exit();
                 state.host.mcp.stop(&state.host);
                 state.host.clear_workspace_edit_history_on_exit();
-                state.host.shutdown_notebooks_on_exit_with(reason);
+                state.host.shutdown_on_exit_with(reason);
             }
             logging::flush_before_exit();
             // Cleanup must finish before update/restart replaces this process.
@@ -597,7 +596,7 @@ fn run_headless_scheduler(identifier: &str) -> i32 {
             }
         }
         host.automations.stop();
-        host.shutdown_notebooks_on_exit();
+        host.shutdown_on_exit();
         host.stop_processes_on_exit();
         host.mcp.stop(&host);
         0

@@ -6,28 +6,27 @@
 
 web
 
-The IDE is a Tauri desktop app for macOS, Windows and Linux. Its UI is a web frontend (React, CSS Modules) inside the system webview, with its own design language rather than each operating system's native one. Scope: this record covers the IDE application only. The openidea.sh docs site and home page (`docs/`) are out of scope.
+OpenData is a Tauri desktop SQL IDE for macOS, Windows and Linux. Its React frontend runs in the system webview using the Islands design system.
 
 ## Users
 
-- **Primary: JetBrains users who want something lighter.** They already know the IntelliJ IDEA keymap, tool windows and search-everything habits, and find IDEA heavy and slow. They do everyday multi-language development on the desktop: editing, navigating, refactoring, running and debugging, Git, terminal, database and HTTP clients.
-- **Primary: developers working with AI coding agents.** They run CLI agents (Claude Code, Codex, Gemini CLI, Copilot, Cursor and others over ACP) inside the IDE as tasks, often several at once, each in its own Git worktree or in the checkout. They review the agents' diffs, answer their permission requests, and give agents the IDE's own tools through the built-in MCP server.
-- **Secondary: people moving from VS Code or Eclipse.** Their keymaps are built in.
+- Developers and database administrators who connect to databases, inspect schemas, run queries and edit table data.
+- SQL users who use agents to explore a catalog, write queries or review changes to SQL files.
 
 ## Product Purpose
 
-OpenIDEA brings the IntelliJ IDEA way of working to a native app with a Rust core: editor, code insight, debugger, Git, terminal, database and HTTP clients for 60+ languages. Success means people who know the IDEA way of working can switch without relearning anything, and it opens, responds and quits much faster while using a fraction of the memory.
+OpenData brings database connections, SQL editing, query results and data administration into one workbench. The editor and project tools support SQL scripts and migrations. Agents can use the built-in database MCP tools and user-configured external servers.
 
 ## Positioning
 
-"The IDE you know, rebuilt in Rust." The habits are familiar (keymap, tool windows, Search Everywhere, Alt+Enter), the app is open source (Apache 2.0), and performance is measured: on the published benchmark, the window opens in 0.9 s against 3.1 s and the app uses 169 MB against 2011 MB. Coding agents are part of the IDE (tasks, worktrees, diffs and the IDE's tools over MCP) rather than a separate chat app.
+A desktop SQL workbench based on OpenIDEA, with familiar keyboard shortcuts and an open-source Rust backend. The [SQL baseline](docs/linha-base-reducao-opendata.md) records the workload and measurement conditions.
 
 ## Operating Context
 
-- Long sessions in one desktop window: the editor in the middle, tool windows docked around it, and keyboard-first navigation (Search Everywhere, Find Action, Go to Class/File/Symbol).
-- Local projects, and remote development over SSH or in dev containers through the `openidea-server` backend.
-- Agent tasks running alongside the developer's own work, with diff review and permission prompts.
-- Built-in themes: Islands Light (the default), Islands Dark, High Contrast, Solarized Light and Solarized Dark, with an option to follow the OS's light or dark mode. Users can import IntelliJ themes and `.icls` colour schemes, and plugins add more themes.
+- Local database files, network database connections, SSH tunnels and saved credentials.
+- SQL consoles, project SQL files, schema exploration and editable table grids.
+- Agent tasks with permission prompts, diff review and IDE tools through MCP.
+- Islands Light is the default theme. Other built-in themes and imported IntelliJ themes are available.
 
 ## Capabilities and Constraints
 
@@ -54,9 +53,8 @@ Other facts:
 
 ## Evidence on Hand
 
-- Benchmark table and method: `README.md`, `perf/compare`. The conditions are stated with it: freqtrade, warm caches, median of 5 runs, Windows 11, 32-core AMD.
-- Demo video linked from `README.md`.
-- No testimonials, customer logos or user counts exist. Do not fabricate them.
+- [SQL baseline and upgrade profile](docs/linha-base-reducao-opendata.md).
+- [Workbench reduction and verification](docs/plano-reducao-opendata.md).
 
 ## Product Principles
 

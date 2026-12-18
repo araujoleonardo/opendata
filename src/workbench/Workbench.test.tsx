@@ -716,7 +716,6 @@ describe("workbench shell", () => {
     loadToolWindowLayout("/shell");
     expect(await screen.findByText("shell-demo")).toBeInTheDocument();
     expect(screen.getByText("project view")).toBeInTheDocument();
-    expect(screen.getByText("Search Everywhere", { selector: "dt, dt *" })).toBeInTheDocument();
     expect(document.documentElement.dataset.theme).toBe("light");
     unmount();
     dispose();

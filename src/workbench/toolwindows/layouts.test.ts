@@ -154,7 +154,10 @@ describe("tool window layouts", () => {
     restoreDefaultLayout();
     setToolWindowSize("left", 340);
     loadProjectToolWindowLayout("/work/c");
-    expect(toolWindowLayoutSnapshot()).toEqual(defaultLayoutSnapshot());
+    expect(toolWindowLayoutSnapshot()).toEqual({
+      ...defaultLayoutSnapshot(),
+      visible: { ...defaultLayoutSnapshot().visible, left: null, right: "database" },
+    });
   });
 
   it("loads older active layouts without stripe choices using contribution defaults", () => {
@@ -189,7 +192,8 @@ describe("tool window layouts", () => {
     showToolWindow("terminal");
     restoreDefaultLayout();
     expect(isToolWindowVisible("terminal")).toBe(false);
-    expect(isToolWindowVisible("project")).toBe(true);
+    expect(isToolWindowVisible("project")).toBe(false);
+    expect(useToolWindowLayout.getState().visible.right).toBe("database");
   });
 
   it("saves view modes with a layout; the default layout docks and pins every window", () => {

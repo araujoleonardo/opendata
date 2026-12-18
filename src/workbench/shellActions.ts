@@ -73,11 +73,7 @@ export function registerShellActions(): () => void {
       category: "File",
       when: "projectOpen",
       run: async ({ arg }) => {
-        if (import.meta.env.VITE_OPENIDEA_PHONE) {
-          await executeAction("phone.closeProject");
-          return;
-        }
-        // A paired phone confirms one location. The window may have switched since then.
+        // The caller confirms one location. The window may have switched since then.
         const current = () => projectLocation(useProject.getState().project?.root);
         const target = current();
         if (!target || (typeof arg === "string" && arg !== target)) return;

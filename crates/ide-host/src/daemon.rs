@@ -630,7 +630,6 @@ async fn disconnected_timeout(host: &Arc<Host>, policy: RemoteIdlePolicy) -> io:
 fn has_live_work(host: &Host) -> bool {
     !host.terminals.list().is_empty()
         || host.processes.has_live_runs()
-        || !host.debugger.sessions(None).is_empty()
         || host.automations.keeps_remote_daemon_alive(host)
         || host
             .projects()

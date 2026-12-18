@@ -3,7 +3,7 @@
 //! [`parse`] splits a file into requests, [`env`] resolves `{{variables}}` from
 //! `http-client(.private).env.json`, [`exec`] sends a request (cancellable,
 //! timed) and [`history`] keeps the responses. Requests go through the clients of
-//! [`ide_net`], re-exported here for the crates that have not moved to it yet.
+//! [`ide_net`].
 
 mod body;
 mod budget;
@@ -16,10 +16,6 @@ pub mod history;
 mod import_run;
 pub mod parse;
 mod script;
-
-#[cfg(target_os = "macos")]
-pub use ide_net::system_pac_route;
-pub use ide_net::{client, tunnel};
 
 pub use body::RequestBody;
 pub use env::Environments;

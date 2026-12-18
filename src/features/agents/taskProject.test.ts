@@ -1,5 +1,3 @@
-import { gzipSync } from "node:zlib";
-import * as phoneRoute from "@/phone/route";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentTask, ProjectInfo } from "@/bindings";
 import { useRemote } from "@/platform/remote";
@@ -30,7 +28,6 @@ const backend = vi.hoisted(() => ({
   prompt: vi.fn(),
   subscribe: vi.fn(),
   providers: vi.fn(),
-  mobileSubscribe: vi.fn(),
   organize: vi.fn(),
   markUnread: vi.fn(),
   open: vi.fn(),
@@ -55,7 +52,6 @@ vi.mock("@/platform/ipc", async (original) => ({
     agentFork: backend.fork,
     agentPrompt: backend.prompt,
     agentSubscribe: backend.subscribe,
-    agentSubscribeMobile: backend.mobileSubscribe,
     agentProviders: backend.providers,
   },
 }));
@@ -133,31 +129,6 @@ beforeEach(() => {
   updateComposer(HOME, { text: "submitted in A" });
 });
 afterEach(() => disconnect());
-
-it("restores every task field from the phone subscription without a second subscription", async () => {
-  const served = vi.spyOn(phoneRoute, "phoneServes").mockImplementation((name) => name === "agent_subscribe_mobile");
-  try {
-    const tasks = [task("一个会话"), task("second")];
-    const shared = { name: "shared", description: "相同", hint: null };
-    const other = { name: "shared", description: "different", hint: null };
-    const packed = [
-      tasks,
-      [shared, other],
-      [
-        [0, 1],
-        [1, 0],
-      ],
-    ];
-    backend.mobileSubscribe.mockResolvedValue(ok(gzipSync(JSON.stringify(packed)).toString("base64")));
-    tasks[0]!.commands = [shared, other];
-    tasks[1]!.commands = [other, shared];
-    await connect();
-    expect([...useAgents.getState().tasks.values()]).toEqual(tasks);
-    expect(backend.subscribe).not.toHaveBeenCalled();
-  } finally {
-    served.mockRestore();
-  }
-});
 
 it("keeps the agent chosen in each project", async () => {
   await connect();
@@ -274,26 +245,6 @@ it("seeds the shared list from the desktop and listens for edits from the phone"
   disconnect();
   channel.onmessage({ type: "taskOrganization", revision: 3, organization: layout });
   expect(useAgents.getState().organize.pinned).toEqual([]);
-});
-
-it("ignores the phone's old pin, then reapplies a phone edit over a concurrent desktop change", async () => {
-  const served = vi.spyOn(phoneRoute, "phoneServes").mockImplementation((name) => name !== "agent_subscribe_mobile");
-  try {
-    backend.tasks = records;
-    saveOrganize("/project-a", { ...layout, pinned: ["source"] });
-    backend.organize.mockResolvedValueOnce(ok([false, 1, layout]));
-    await connect();
-    expect(backend.organize).toHaveBeenCalledWith("/project-a", 0, null);
-    expect(useAgents.getState().organize).toEqual(layout);
-    const desktop = { ...layout, pinned: ["a", "b"] };
-    const merged = { ...layout, pinned: ["a", "b", "source"] };
-    backend.organize.mockResolvedValueOnce(ok([false, 2, desktop])).mockResolvedValueOnce(ok([true, 3, merged]));
-    pinTasks(["source"], true);
-    await vi.waitFor(() => expect(backend.organize).toHaveBeenLastCalledWith("/project-a", 2, merged));
-    expect(useAgents.getState().organize).toEqual(merged);
-  } finally {
-    served.mockRestore();
-  }
 });
 
 it("keeps a second edit made before the host acknowledges the first one", async () => {

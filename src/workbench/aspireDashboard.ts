@@ -34,8 +34,3 @@ export function watchAspireDashboard(key: string, name: string): (text: string) 
     });
   };
 }
-
-/** The AppHost ended: its dashboard and token went with it. */
-export function expireAspireDashboard(key: string): void {
-  notifications().expire?.(key);
-}

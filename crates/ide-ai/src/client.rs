@@ -39,7 +39,7 @@ impl AiService {
             Gemini => ("/v1beta/models", "models", "name"),
             _ => ("/models", "data", "id"),
         };
-        let client = ide_http::client::shared_without_redirects()?;
+        let client = ide_net::client::shared_without_redirects()?;
         let result = self.request(self.protocol, client.get(format!("{}{path}", self.endpoint(self.protocol)))).await?;
         let mut models: Vec<_> = result[list]
             .as_array()
@@ -90,7 +90,7 @@ impl AiService {
                 )
             }
         };
-        let client = ide_http::client::shared_without_redirects()?;
+        let client = ide_net::client::shared_without_redirects()?;
         let request = client.post(url).header("content-type", "application/json").body(body.to_string());
         let result = self.request(model.protocol, request).await?;
         if result[output].as_array().is_some_and(|items| !items.is_empty()) && result["error"].is_null() {

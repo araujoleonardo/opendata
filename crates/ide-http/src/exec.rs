@@ -2,12 +2,12 @@
 
 use crate::body::RequestBody;
 use crate::charset;
-use crate::client::{describe, with_scheme};
 use crate::env::{Environments, Resolver};
 use crate::parse::{BodyPart, RawRequest};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use ide_core::{CancellationToken, IdeError, IdeResult};
+use ide_net::client::{describe, with_scheme};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::cell::RefCell;
@@ -431,7 +431,7 @@ fn request_to(
 
 /// Fails as [`execute`] would when `req` cannot be put on the wire at all.
 pub(crate) fn check_sendable(req: &PreparedRequest) -> IdeResult<()> {
-    let client = crate::client::shared_without_redirects()?;
+    let client = ide_net::client::shared_without_redirects()?;
     let method = reqwest::Method::from_bytes(req.method.as_bytes())
         .map_err(|_| IdeError::invalid(format!("invalid method {}", req.method)))?;
     let url = req.url.parse::<reqwest::Url>().map_err(|e| IdeError::invalid(format!("invalid request: {e}")))?;
@@ -462,7 +462,7 @@ async fn send(
 /// re-sent across hosts. The followed hops are reported in the response.
 /// Cancelled when `cancel` fires.
 pub async fn execute(req: &PreparedRequest, cancel: &CancellationToken) -> IdeResult<HttpResponse> {
-    let client = crate::client::shared_without_redirects()?;
+    let client = ide_net::client::shared_without_redirects()?;
     let method = reqwest::Method::from_bytes(req.method.as_bytes())
         .map_err(|_| IdeError::invalid(format!("invalid method {}", req.method)))?;
     let original = req.url.parse::<reqwest::Url>().map_err(|e| IdeError::invalid(format!("invalid request: {e}")))?;

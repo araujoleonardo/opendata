@@ -12,7 +12,6 @@ pub mod app;
 pub mod caches;
 pub mod clipboard;
 pub mod db;
-pub mod debug;
 pub mod doc;
 pub mod file_dialog;
 pub mod fonts;
@@ -25,7 +24,6 @@ pub mod nav;
 pub mod notification;
 pub mod perf;
 pub mod plugin;
-pub mod profiler;
 pub mod ssh;
 pub mod vcs;
 pub mod web;
@@ -197,7 +195,6 @@ fn catalogue() -> (tauri_specta::Commands<tauri::Wry>, Vec<Command>) {
         desktop caches;
         desktop clipboard;
         desktop db;
-        desktop debug;
         desktop file_dialog;
         desktop fonts;
         desktop fs;
@@ -210,7 +207,6 @@ fn catalogue() -> (tauri_specta::Commands<tauri::Wry>, Vec<Command>) {
         desktop notification;
         desktop perf;
         desktop plugin;
-        desktop profiler;
         desktop remote_dev;
         desktop remote_iroh;
         desktop ssh;
@@ -248,29 +244,22 @@ pub(crate) use command_names;
 const RETIRED_DOMAINS: &[&[&str]] = &[
     ide_host::__domain_assembly!(@names [crate::commands::command_names] {}),
     ide_host::__domain_build!(@names [crate::commands::command_names] {}),
-    ide_host::__domain_coverage!(@names [crate::commands::command_names] {}),
-    ide_host::__domain_debug!(@names [crate::commands::command_names] {}),
     ide_host::__domain_dependencies!(@names [crate::commands::command_names] {}),
     ide_host::__domain_deploy!(@names [crate::commands::command_names] {}),
     ide_host::__domain_docker!(@names [crate::commands::command_names] {}),
     ide_host::__domain_flutter!(@names [crate::commands::command_names] {}),
-    ide_host::__domain_heap!(@names [crate::commands::command_names] {}),
     ide_host::__domain_http!(@names [crate::commands::command_names] {}),
     ide_host::__domain_ios!(@names [crate::commands::command_names] {}),
     ide_host::__domain_run!(@names [crate::commands::command_names] {}),
     ide_host::__domain_run_commands!(@names [crate::commands::command_names] {}),
     ide_host::__domain_scaffold!(@names [crate::commands::command_names] {}),
-    ide_host::__domain_stream_trace!(@names [crate::commands::command_names] {}),
-    ide_host::__domain_thread_dump!(@names [crate::commands::command_names] {}),
     ide_host::__domain_unity!(@names [crate::commands::command_names] {}),
     ide_host::__domain_xcode_clean!(@names [crate::commands::command_names] {}),
     ide_host::__domain_xcode_files!(@names [crate::commands::command_names] {}),
     android::__desktop_domain!(@names [crate::commands::command_names] {}),
-    debug::__desktop_domain!(@names [crate::commands::command_names] {}),
     http::__desktop_domain!(@names [crate::commands::command_names] {}),
     mobile::__desktop_domain!(@names [crate::commands::command_names] {}),
     nav::__desktop_domain!(@names [crate::commands::command_names] {}),
-    profiler::__desktop_domain!(@names [crate::commands::command_names] {}),
     remote_dev::__desktop_domain!(@names [crate::commands::command_names] {}),
     remote_iroh::__desktop_domain!(@names [crate::commands::command_names] {}),
 ];
@@ -322,14 +311,11 @@ mod tests {
     fn retires_application_development_commands_only() {
         for name in [
             "build_run",
-            "coverage_collect",
-            "debug_start",
             "deploy_sync",
             "docker_snapshot",
             "http_history",
             "iroh_pair_host",
             "mobile_pair",
-            "profiler_collect",
             "remote_connect",
             "remote_invoke",
             "run_start",

@@ -93,7 +93,7 @@ impl WebdavStore {
     }
 
     fn client(&self) -> IdeResult<reqwest::Client> {
-        ide_http::client::shared()
+        ide_net::client::shared()
     }
 
     fn request(&self, builder: reqwest::RequestBuilder) -> reqwest::RequestBuilder {

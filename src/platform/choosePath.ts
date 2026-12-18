@@ -38,11 +38,7 @@ export function registerHostPathChooser(chooser: HostChooser): () => void {
 }
 
 /** Every command runs on another machine without a window of its own there (a paired phone). */
-let otherMachine = false;
-
-export function setCommandsRunElsewhere(elsewhere: boolean) {
-  otherMachine = elsewhere;
-}
+const otherMachine = false;
 
 export const commandsRunElsewhere = () => otherMachine;
 

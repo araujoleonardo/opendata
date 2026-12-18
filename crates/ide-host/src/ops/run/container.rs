@@ -334,11 +334,10 @@ impl Debugging {
     }
 }
 
-/// The managed install the local debugger falls back to (`ide_dap::adapter::prepare_debugpy`):
-/// the folder holding the `debugpy` package, when it is installed.
+/// The managed install of the `debugpy` package, when it is installed: the folder holding it.
 pub(super) fn ide_debugpy(data_dir: &Path) -> Option<PathBuf> {
-    let tools = ide_dap::adapter::tools_root().unwrap_or_else(|| ide_tools::tools_dir(data_dir));
-    let lib = ide_tools::python_lib_dir(&tools, ide_dap::adapter::DEBUGPY_TOOL);
+    let tools = ide_tools::tools_dir(data_dir);
+    let lib = ide_tools::python_lib_dir(&tools, "debugpy");
     lib.join("debugpy").join("__init__.py").is_file().then_some(lib)
 }
 

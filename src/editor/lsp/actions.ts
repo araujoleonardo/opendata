@@ -5,7 +5,6 @@ import type { EditorView } from "@codemirror/view";
 import { executeAction, registerActions, type Action } from "@/platform/actions";
 import {
   activeEditor,
-  attachDocument,
   editorsFor,
   focusedCellEditor,
   registerSaveParticipant,
@@ -262,20 +261,6 @@ async function cleanup(target: EditorView | DocumentAttachment, o: CleanupOption
   return "context" in target
     ? formatAttachedDocument(target, ranges)
     : formatDocument(target, { explicit: false, selectionOnly: false, ranges });
-}
-
-/** Clean up and save one file of a background batch through its shared document. */
-export async function cleanupFile(path: string, o: CleanupOptions): Promise<FormatResult | null> {
-  const doc = await attachDocument(path, { preserveTabHistory: true }).catch(() => null);
-  if (!doc) return null;
-  try {
-    const result = await cleanup(doc, o);
-    // Save actions could reformat the entire file after a changed-text-only reformat.
-    await doc.save({ exact: true });
-    return result;
-  } finally {
-    doc.release();
-  }
 }
 
 const generateItem = (e: GenerateEntry) => ({

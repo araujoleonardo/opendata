@@ -1014,17 +1014,21 @@ mod tests {
         let window = "main";
         let active = host.begin_project_request(window, RequestId(1));
         std::thread::scope(|threads| {
-            // Hold close at heap cleanup, which follows cancellation of registered requests.
-            let heap = host.heap_windows.lock();
-            let close = threads.spawn(|| host.close_project_detached(window));
-            let deadline = Instant::now() + Duration::from_secs(3);
-            while !active.is_cancelled() && Instant::now() < deadline {
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            let drained = active.is_cancelled();
-            let detached = host.project(window).is_err();
-            drop(heap);
-            close.join().unwrap();
+            // Hold close at the project's view detach, which follows cancellation of registered requests.
+            let project = host.project(window).unwrap();
+            let mut close = None;
+            let (mut drained, mut detached) = (false, false);
+            project.views.replay(window, || {
+                close = Some(threads.spawn(|| host.close_project_detached(window)));
+                let deadline = Instant::now() + Duration::from_secs(3);
+                while !active.is_cancelled() && Instant::now() < deadline {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                drained = active.is_cancelled();
+                detached = host.project(window).is_err();
+                None
+            });
+            close.unwrap().join().unwrap();
 
             assert!(drained, "close did not reach the cancellation step");
             assert!(detached, "close drained its requests while the old project was still available");

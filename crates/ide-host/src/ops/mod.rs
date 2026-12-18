@@ -3,15 +3,12 @@
 //! and the command's arguments, and streams through [`Emit`] callbacks.
 
 pub mod agent;
-pub mod analysis;
 pub mod android_resources;
 pub mod assembly;
 pub mod bdd;
 pub mod build;
 pub mod bytes;
-pub mod coverage;
 pub mod db;
-pub mod debug;
 pub mod dependencies;
 pub mod deploy;
 pub mod devcontainer;
@@ -21,7 +18,6 @@ pub mod env;
 pub mod flutter;
 pub mod fs;
 pub mod github;
-pub mod heap;
 pub mod history;
 pub mod host_metrics;
 pub mod http;
@@ -31,8 +27,6 @@ pub mod jvm_icons;
 pub mod lsp;
 pub mod maven_placeholder;
 pub mod nav;
-pub mod notebook;
-pub mod plots;
 pub mod project;
 pub mod pytest_fixtures;
 mod python;
@@ -47,11 +41,9 @@ pub mod search;
 pub mod settings_sync;
 pub mod spell;
 pub mod ssh;
-pub mod stream_trace;
 pub mod svn;
 pub mod syntax;
 pub mod term;
-pub mod thread_dump;
 pub mod tools;
 pub mod unity;
 pub mod vcs;
@@ -92,13 +84,10 @@ impl<T> Clone for Channel<T> {
 // Every module that declares `#[command]`s, by domain name.
 ide_command::domains!(
     agent: crate::ops::agent,
-    analysis: crate::ops::analysis,
     assembly: crate::ops::assembly,
     build: crate::ops::build,
     bytes: crate::ops::bytes,
-    coverage: crate::ops::coverage,
     db: crate::ops::db,
-    debug: crate::ops::debug,
     dependencies: crate::ops::dependencies,
     deploy: crate::ops::deploy,
     doc: crate::ops::doc,
@@ -108,7 +97,6 @@ ide_command::domains!(
     flutter: crate::ops::flutter,
     fs: crate::ops::fs,
     github: crate::ops::github,
-    heap: crate::ops::heap,
     history: crate::ops::history,
     host_metrics: crate::ops::host_metrics,
     http: crate::ops::http,
@@ -120,8 +108,6 @@ ide_command::domains!(
     mcp: crate::mcp::service,
     mcp_reports: crate::mcp::reports,
     nav: crate::ops::nav,
-    notebook: crate::ops::notebook,
-    plots: crate::ops::plots,
     plugins_commands: crate::plugins::commands,
     plugins_commit: crate::plugins::commit,
     plugins_index_ops: crate::plugins::index_ops,
@@ -142,10 +128,8 @@ ide_command::domains!(
     spell: crate::ops::spell,
     ssh: crate::ops::ssh,
     svn: crate::ops::svn,
-    stream_trace: crate::ops::stream_trace,
     syntax: crate::ops::syntax,
     term: crate::ops::term,
-    thread_dump: crate::ops::thread_dump,
     tools: crate::ops::tools,
     unity: crate::ops::unity,
     vcs: crate::ops::vcs,

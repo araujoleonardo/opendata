@@ -28,7 +28,7 @@ tempfile.workspace = true
 
 # The macOS PAC route curl can't read (see `Http::base`).
 [target.'cfg(target_os = "macos")'.dependencies]
-ide-http.workspace = true
+ide-net.workspace = true
 
 [target.'cfg(unix)'.dev-dependencies]
 libc = "0.2"

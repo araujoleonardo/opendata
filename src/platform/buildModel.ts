@@ -3,7 +3,7 @@
  * features that follow the build (run, Project view) without loading it again.
  */
 import { create } from "zustand";
-import type { BuildModel, BuildTool, RunConfig } from "./ipc";
+import type { BuildModel, RunConfig } from "./ipc";
 
 export interface SharedBuildModel {
   /** Project the model belongs to. */
@@ -38,23 +38,4 @@ export function withMavenRunnerToggles(config: RunConfig): RunConfig {
   return args.length === config.args.length
     ? config
     : { ...config, args, isTest: mavenSkipTests ? false : config.isTest };
-}
-
-export function buildToolProjectDirectory(root: string, dir: string): string {
-  const prefix = root.endsWith("/") ? root : `${root}/`;
-  return (dir === root || dir.startsWith(prefix) ? dir.slice(prefix.length) : dir) || ".";
-}
-
-type BuildToolLaunch = (tool: BuildTool, line: string, directory: string) => RunConfig | null;
-let buildToolLaunch: BuildToolLaunch | undefined;
-
-export function registerBuildToolLaunch(provider: BuildToolLaunch): () => void {
-  buildToolLaunch = provider;
-  return () => {
-    if (buildToolLaunch === provider) buildToolLaunch = undefined;
-  };
-}
-
-export function buildToolLaunchConfig(tool: BuildTool, line: string, directory: string): RunConfig | null {
-  return buildToolLaunch?.(tool, line, directory) ?? null;
 }

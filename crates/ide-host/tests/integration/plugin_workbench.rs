@@ -1016,18 +1016,6 @@ debugAdapter = "debugpy"
 
     let dbg_err = plugins.prepare_debug_run("main", ungranted.clone()).unwrap_err();
     assert_eq!(dbg_err.kind, ide_core::error::ErrorKind::PermissionDenied, "{dbg_err}");
-    let debug_launch = |program: &std::path::Path| ide_dap::LaunchConfig {
-        name: ungranted.name.clone(),
-        adapter: "debugpy".into(),
-        request: "launch".into(),
-        program: None,
-        args: vec![],
-        cwd: Some(f.root.clone().into()),
-        env: Default::default(),
-        extra_json: Some(
-            serde_json::json!({ "__openideaPluginRun": { "config": ungranted, "program": program } }).to_string(),
-        ),
-    };
 
     let malformed = ide_run::RunConfig { kind: "plugin:run-form-test".into(), ..ungranted.clone() };
     assert!(
@@ -1161,9 +1149,6 @@ debugAdapter = "debugpy"
 
     // 4. Revoking `process:custom-tool` immediately blocks subsequent Run and Debug launches.
     plugins.set_capability("run-form-test", "process:custom-tool", false).unwrap();
-    let debug_err =
-        ide_host::ops::debug::debug_start(&f.host, "main", debug_launch(&canonical_tool)).await.unwrap_err();
-    assert_eq!(debug_err.kind, ide_core::error::ErrorKind::PermissionDenied, "{debug_err}");
     assert_eq!(
         ide_host::ops::run::run_start(&f.host, "main", ungranted.clone(), ide_host::ops::Channel::new(|_| {}), None)
             .await

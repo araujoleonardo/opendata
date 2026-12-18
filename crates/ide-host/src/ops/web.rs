@@ -25,7 +25,7 @@ fn loopback_client() -> IdeResult<reqwest::Client> {
     let stay = reqwest::redirect::Policy::custom(|attempt| {
         if is_loopback(attempt.url()) && attempt.previous().len() < 5 { attempt.follow() } else { attempt.stop() }
     });
-    ide_http::client::build_with_redirect(&direct, stay)
+    ide_net::client::build_with_redirect(&direct, stay)
 }
 
 /// Whether `url`, a server on this machine, answers a browser with an HTML document: a page

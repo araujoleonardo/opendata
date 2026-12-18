@@ -1,6 +1,3 @@
-/** Django projects: the `manage.py` a file belongs to. */
-import { call, commands } from "./ipc";
-
 const INSTALLED = /\/(?:site-packages|node_modules|\.venv|venv)\//;
 const depth = (path: string) => path.split("/").length;
 
@@ -15,9 +12,4 @@ export function pickManage(paths: readonly string[], near?: string | null): stri
     ? containing.sort((a, b) => depth(b) - depth(a))
     : own.sort((a, b) => depth(a) - depth(b) || a.localeCompare(b));
   return sorted[0] ?? null;
-}
-
-/** Looks the project's `manage.py` files up in the index (none while it is still building). */
-export async function findManage(near?: string | null): Promise<string | null> {
-  return pickManage((await call(commands.findFilesNamed("manage.py"))).map(String), near);
 }

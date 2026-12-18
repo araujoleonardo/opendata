@@ -362,7 +362,7 @@ fn network_error(error: reqwest::Error, sensitive: bool) -> HostError {
     if sensitive {
         return HostError::Failed("HTTP request using secrets failed".into());
     }
-    HostError::Failed(ide_http::client::describe(&error))
+    HostError::Failed(ide_net::client::describe(&error))
 }
 
 fn response_headers(response: &reqwest::Response) -> Vec<(String, String)> {
@@ -1657,7 +1657,7 @@ impl PluginApi {
                 Err(error) => attempt.error(error),
             }
         });
-        let client = ide_http::client::build_with_redirect(&ide_core::proxy_settings::proxy(), policy)
+        let client = ide_net::client::build_with_redirect(&ide_core::proxy_settings::proxy(), policy)
             .map_err(|e| HostError::Failed(e.message))?;
         let builder = client.request(method, &request.url).headers(headers);
         let builder = match body {
