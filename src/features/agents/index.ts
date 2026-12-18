@@ -86,6 +86,7 @@ import {
   agentIcon,
   closeActiveTask,
   closeAndNewTask,
+  composerDraft,
   connect,
   disconnect,
   openHome,
@@ -583,7 +584,14 @@ export function activate(): () => void {
         icon: "plus",
         when: "projectOpen",
         keywords: ["agent", "claude", "codex", "gemini", "ai"],
-        run: ({ arg }) => openHome(typeof arg === "string" ? arg : undefined),
+        run: ({ arg }) => {
+          if (arg && typeof arg === "object" && "append" in arg && typeof arg.append === "string") {
+            const draft = composerDraft("home").text.trimEnd();
+            openHome(draft ? `${draft}\n\n${arg.append}` : arg.append);
+          } else {
+            openHome(typeof arg === "string" ? arg : undefined);
+          }
+        },
       },
       {
         id: "agents.refreshModels",

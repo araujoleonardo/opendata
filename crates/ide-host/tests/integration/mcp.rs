@@ -4404,6 +4404,94 @@ async fn execute_sql_query_can_be_denied_without_changing_the_database() {
     assert_eq!(count.rows, vec![vec![Some("150".into())]]);
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn execute_sql_query_rechecks_the_destination_even_in_brave_mode() {
+    let h = Harness::new();
+    sqlite_fixture(&h).await;
+    h.trust().await;
+    h.host.mcp_requests.set_ready("main", true);
+    h.set("runWithoutConfirmation", json!(true));
+    let db = h.host.project("main").unwrap().db.clone();
+    let sql = "SELECT name FROM users WHERE id = 2";
+    let query = h.error("execute_sql_query", json!({"connectionId": "db", "sql": sql}));
+    let approve = async {
+        let id = h.request().await;
+        let shown = h.shown("main");
+        let McpUiRequest::Confirm { detail: Some(detail), .. } = &shown[0].1 else {
+            panic!("expected a SQL review");
+        };
+        assert!(detail.contains("Connection ID: db\n"), "{detail}");
+        assert!(detail.ends_with(sql), "{detail}");
+        let alternate = h.root.join("other.sqlite");
+        std::fs::File::create(&alternate).unwrap();
+        let source = DataSource { file: Some(alternate.into()), ..db.source("db").unwrap() };
+        db.save_sources(vec![source]).await.unwrap();
+        h.host.mcp_requests.answer("main", id, true, None).unwrap();
+    };
+    let (error, ()) = tokio::join!(query, approve);
+    assert!(error.contains("data source changed"), "{error}");
+    assert!(!db.is_connected("db"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cancelling_sql_review_closes_the_prompt_without_connecting() {
+    let h = Harness::new();
+    sqlite_fixture(&h).await;
+    h.trust().await;
+    h.host.mcp_requests.set_ready("main", true);
+    let db = h.host.project("main").unwrap().db.clone();
+    db.disconnect("db").await;
+    let cancel = CancellationToken::new();
+    let (host, root, token) = (h.host.clone(), h.root.clone(), cancel.clone());
+    let pending = tokio::task::spawn_blocking(move || {
+        Registry::new(host).call(
+            &root,
+            "execute_sql_query",
+            &json!({"connectionId": "db", "sql": "SELECT name FROM users"}).to_string(),
+            token,
+        )
+    });
+    h.request().await;
+    cancel.cancel();
+    let error = pending.await.unwrap().unwrap_err();
+    assert!(format!("{error:?}").contains("cancelled"), "{error:?}");
+    assert!(h.shown("main").is_empty());
+    assert!(!db.is_connected("db"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sql_patch_waits_for_review_and_does_not_apply_to_a_new_revision() {
+    let h = Harness::new();
+    h.trust().await;
+    h.host.mcp_requests.set_ready("main", true);
+    h.set("runWithoutConfirmation", json!(true));
+    let path = h.root.join("orders.sql");
+    let before = "SELECT * FROM orders;\n";
+    let after = "SELECT id FROM orders;\n";
+    std::fs::write(&path, before).unwrap();
+    let args = json!({"input": "*** Begin Patch\n*** Update File: orders.sql\n@@\n-SELECT * FROM orders;\n+SELECT id FROM orders;\n*** End Patch"});
+    let patch = h.call("apply_patch", args.clone());
+    let change_while_reviewing = async {
+        let id = h.request().await;
+        let shown = h.shown("main");
+        let McpUiRequest::Confirm { detail: Some(detail), .. } = &shown[0].1 else {
+            panic!("expected a SQL diff review");
+        };
+        assert!(detail.contains("-SELECT * FROM orders;\n+SELECT id FROM orders;"), "{detail}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+        std::fs::write(&path, "SELECT total FROM orders;\n").unwrap();
+        h.host.mcp_requests.answer("main", id, true, None).unwrap();
+    };
+    let (result, ()) = tokio::join!(patch, change_while_reviewing);
+    assert!(result.contains("0 out of 1 operations applied"), "{result}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "SELECT total FROM orders;\n");
+
+    std::fs::write(&path, before).unwrap();
+    let result = confirmed(&h, "apply_patch", args).await;
+    assert!(result.contains("1 out of 1 operations applied"), "{result}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), after);
+}
+
 /// A crafted project file cannot route a tool to a plugin-owned source: its id is refused when
 /// plugin-owned, a `:database` suffix is refused, and two entries with one id are refused.
 #[tokio::test(flavor = "multi_thread")]

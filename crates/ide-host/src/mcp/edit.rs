@@ -42,10 +42,14 @@ fn is_dirty(project: &Project, path: &Path) -> bool {
 
 async fn create_or_replace(call: &Call, path: PathBuf, text: Option<String>, overwrite: bool) -> IdeResult<()> {
     let project = call.project.clone();
-    let edit = call
+    let shown = call.display(&path);
+    let sql = project.languages.detect(&path, None).as_str() == "sql";
+    let preview_path = shown.clone();
+    let (edit, review) = call
         .host
         .blocking(move || {
             let mut files = Vec::new();
+            let mut review = None;
             if path.exists() {
                 if !overwrite {
                     return Err(IdeError::invalid("File already exists"));
@@ -54,6 +58,9 @@ async fn create_or_replace(call: &Call, path: PathBuf, text: Option<String>, ove
                     let info = project.documents.open(&path)?;
                     let result: IdeResult<()> = (|| {
                         let snap = project.documents.text_snapshot(info.id)?;
+                        if sql {
+                            review = diff::review_diff(&preview_path, &snap.text, &text)?;
+                        }
                         let doc = ide_text::Document::new(&snap.text);
                         let edits = doc
                             .diff(&text)
@@ -80,6 +87,9 @@ async fn create_or_replace(call: &Call, path: PathBuf, text: Option<String>, ove
             } else {
                 files.push(FileEdit::Create { path: path.clone().into(), overwrite: false });
                 if let Some(text) = text {
+                    if sql {
+                        review = diff::review_diff(&preview_path, "", &text)?;
+                    }
                     files.push(FileEdit::Edit {
                         path: path.into(),
                         edits: vec![TextEdit { range: Range::point(Pos::new(0, 0)), new_text: text }],
@@ -87,14 +97,25 @@ async fn create_or_replace(call: &Call, path: PathBuf, text: Option<String>, ove
                     });
                 }
             }
-            Ok(WorkspaceEdit { files, preconditions: Vec::new() })
+            Ok((WorkspaceEdit { files, preconditions: Vec::new() }, review))
         })
         .await?;
     if edit.files.is_empty() {
         return Ok(());
     }
     let edit = crate::ops::lsp::prepare_workspace_edit(&call.host, call.window(), edit).await?;
+    review_sql_change(call, &shown, review).await?;
     crate::ops::lsp::apply_agent_workspace_edit(&call.host, call.window(), edit).await
+}
+
+async fn review_sql_change(call: &Call, path: &str, diff: Option<String>) -> IdeResult<()> {
+    if let Some(diff) = diff {
+        call.confirm_always(&format!("SQL change in {path}"), Some(diff)).await?;
+        if call.cancel.is_cancelled() {
+            return Err(IdeError::cancelled());
+        }
+    }
+    Ok(())
 }
 
 /// The open document of `path`, or a transient one (`true`: close it after use).
@@ -241,7 +262,7 @@ fn apply_patch() -> Tool {
         "apply_patch",
         "Apply a patch using the Codex apply_patch format or unified git diff format.
 Supports Add, Delete, and Update operations with optional Move to path for updates.
-Paths must stay inside the project directory.",
+Paths must stay inside the project directory. SQL text updates show a diff and require approval before applying.",
         |call| async move {
             let input = [call.opt_str("input")?, call.opt_str("patch")?]
                 .into_iter()
@@ -364,8 +385,10 @@ async fn apply_op(call: &Call, op: FileOp, notes: &mut Vec<String>) -> IdeResult
                 None => None,
             };
             let shown = call.display(&path);
+            let preview_path = shown.clone();
+            let sql = project.languages.detect(&path, None).as_str() == "sql";
             let (p, target) = (project.clone(), path.clone());
-            let (mut edit, fuzzy, dirty) = host
+            let (mut edit, fuzzy, dirty, review) = host
                 .blocking(move || {
                     refresh_from_disk(&p, std::slice::from_ref(&target));
                     let info = p.documents.open(&target)?;
@@ -373,6 +396,8 @@ async fn apply_op(call: &Call, op: FileOp, notes: &mut Vec<String>) -> IdeResult
                         let snap = p.documents.text_snapshot(info.id)?;
                         let dirty = p.documents.is_dirty(info.id)?;
                         let applied = patch::apply(&snap.text, &hunks).map_err(IdeError::invalid)?;
+                        let review =
+                            if sql { diff::review_diff(&preview_path, &snap.text, &applied.text)? } else { None };
                         let text = ide_text::Document::new(&snap.text);
                         let edits = text
                             .diff(&applied.text)
@@ -397,6 +422,7 @@ async fn apply_op(call: &Call, op: FileOp, notes: &mut Vec<String>) -> IdeResult
                             },
                             applied.fuzzy,
                             dirty,
+                            review,
                         ))
                     })();
                     p.documents.close(info.id);
@@ -407,6 +433,7 @@ async fn apply_op(call: &Call, op: FileOp, notes: &mut Vec<String>) -> IdeResult
                 edit.files.push(FileEdit::Rename { from: path.into(), to: to.into() });
             }
             let edit = crate::ops::lsp::prepare_workspace_edit(&host, call.window(), edit).await?;
+            review_sql_change(call, &shown, review).await?;
             crate::ops::lsp::apply_agent_workspace_edit(&host, call.window(), edit).await?;
             if dirty {
                 notes.push(format!("{shown}: patched the unsaved editor buffer"));

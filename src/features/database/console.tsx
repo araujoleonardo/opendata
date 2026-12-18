@@ -23,6 +23,7 @@ import { Decoration, EditorView, ViewPlugin, WidgetType, showPanel, type Panel }
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { sqlEditorLanguage, type EditorDocContext } from "@/editor/api";
+import { executeAction } from "@/platform/actions";
 import { call, commands, type DbSessionContext, type DbStatementOutcome } from "@/platform/ipc";
 import { shortcutLabel } from "@/platform/keymap";
 import { Icon, IconButton, Select, Toolbar, lazyComponent } from "@/ui";
@@ -421,6 +422,7 @@ function ConsoleBar({ path, view }: { path: string; view: EditorView }) {
   const manual = useDatabase((s) => !!bound && consoleUsesManualCommit(s, bound, path));
   const pending = useDatabase((s) => !!bound && consoleHasPending(s, bound, path));
   const inEditor = useProject((s) => inEditorResults(s.settings));
+  const trusted = useProject((s) => s.project?.trusted);
   // SQL resolution scopes in the settings can move the console to another data source.
   useProject((s) => s.settings);
   const boundId = bound ? splitTarget(bound).id : null;
@@ -493,6 +495,15 @@ function ConsoleBar({ path, view }: { path: string; view: EditorView }) {
         title="Execute Script"
         disabled={!bound || running}
         onClick={() => void executeScriptInView(view, path)}
+      />
+      <IconButton
+        icon="toolwindow-agents"
+        title="Ask Agent about SQL"
+        disabled={!source?.id || !!source.pluginOwner || !trusted}
+        onClick={() => {
+          view.focus();
+          void executeAction("db.askAgent");
+        }}
       />
       <span className={styles.toolbarSeparator} />
       <IconButton icon="history" title="Browse Query History" disabled={!bound} onClick={() => openHistory(path)} />

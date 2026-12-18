@@ -14469,5 +14469,7 @@
   "1 run": "1 次运行",
   "{runCountDisplay} runs": "{runCountDisplay} 次运行",
   "Resize inspector": "调整检查器宽度",
-  "Remote Development is not available in this app. The project stays in Recent Projects.": "此应用不提供远程开发。该项目仍保留在最近的项目中。"
+  "Remote Development is not available in this app. The project stays in Recent Projects.": "此应用不提供远程开发。该项目仍保留在最近的项目中。",
+  "Ask Agent about SQL": "向智能体询问 SQL",
+  "Help me write or refactor SQL for this context.\n{context}\n\nUse the built-in database MCP to inspect the selected connection and its catalog before drafting SQL. Use the exact connectionId and database from this context. When database is absent, use the connection's configured database. Qualify names when the selected schema matters.\nShow the proposed SQL before executing it. Use execute_sql_query for a single read-only statement after I ask to run it. Leave writes and DDL for me to run in the console.\nFor a project SQL file, use apply_patch so I can review the diff before it is applied. For a console outside the project, return the proposed SQL in the reply.": "请根据以下上下文帮我编写或重构 SQL。\n{context}\n\n请先使用内置数据库 MCP 检查选定的数据源和目录，再编写 SQL。请使用上下文中准确的 connectionId 和 database。未指定 database 时，使用数据源配置的数据库。在所选架构中解析名称时，请使用限定名称。\n请在执行前展示拟使用的 SQL。在我要求运行后，使用 execute_sql_query 执行一条只读语句。写入和 DDL 由我在控制台中运行。\n对于项目中的 SQL 文件，请使用 apply_patch，让我在应用前审查差异。对于项目外的控制台，请在回复中给出建议的 SQL。"
 }

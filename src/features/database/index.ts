@@ -11,6 +11,7 @@ import { tx } from "@/platform/i18n";
 import { call, commands, emitLocalIdeEvent, onIdeEvent } from "@/platform/ipc";
 import { registerActions, type ActionContext } from "@/platform/actions";
 import { databaseSearchIndex } from "./search";
+import { askAgentAboutSql } from "./agentTask";
 import { activeCellGrid } from "./cellActions";
 import {
   activeTableEditor,
@@ -417,6 +418,20 @@ export function activate(): () => void {
           if (id) await newConsole(id, consoleStartSchema(arg, id));
           else toolWindowService().show(DB_TOOL_WINDOW, true);
         },
+      },
+      {
+        id: "db.askAgent",
+        title: "Ask Agent about SQL",
+        category: "Database",
+        icon: "toolwindow-agents",
+        when: `projectOpen && editorLangId == ${SQL_LANGUAGE}`,
+        enabled: () => {
+          const editor = activeEditor();
+          if (!editor || editor.ctx.virtual || !useProject.getState().project?.trusted) return false;
+          const source = sourceById(consoleSource(editor.ctx.path));
+          return !!source?.id && !source.pluginOwner;
+        },
+        run: askAgentAboutSql,
       },
       {
         id: "db.execute",

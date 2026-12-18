@@ -12,7 +12,7 @@ import {
   type ReactNode,
 } from "react";
 import clsx from "clsx";
-import { call, commands, type RecentProject, type RecentProjectGroup } from "@/platform/ipc";
+import type { RecentProject, RecentProjectGroup } from "@/platform/ipc";
 import { revealInFileManager, showInFileManagerLabel } from "@/platform/fileManager";
 import { parseRemoteLocation } from "@/platform/remote";
 import {
@@ -225,10 +225,7 @@ export function recentMenu(project: RecentProject, onOpened?: () => void, onRemo
           id: "openInNewWindow",
           label: "Open in New Window",
           icon: "folder-open",
-          run: () =>
-            void call(commands.windowOpenRemote(remote.target, remote.path, true, false))
-              .then(() => onOpened?.())
-              .catch(() => undefined),
+          run: () => void openRecent(project, "new").then((ok) => ok && onOpened?.()),
         }
       : { kind: "action", action: "file.openInNewWindow", arg: project.path, label: "Open in New Window" },
     {

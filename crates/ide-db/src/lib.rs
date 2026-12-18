@@ -2081,12 +2081,33 @@ impl DbManager {
         max_rows: usize,
         cancel: &CancellationToken,
     ) -> IdeResult<QueryResult> {
-        // Refuse a driver without a read-only session before opening (and connecting) its pool.
         let source = self.source(id)?;
+        self.execute_reviewed_read_only_query(id, &source, statement, max_rows, cancel).await
+    }
+
+    /// Runs against the source settings selected for this query. A cached connection or a source
+    /// reconfigured while the confirmation was open may describe a different database.
+    pub async fn execute_reviewed_read_only_query(
+        &self,
+        id: &str,
+        source: &DataSource,
+        statement: &str,
+        max_rows: usize,
+        cancel: &CancellationToken,
+    ) -> IdeResult<QueryResult> {
+        // Refuse a driver without a read-only session before opening (and connecting) its pool.
         if !matches!(source.driver, DbDriver::Sqlite | DbDriver::Postgres | DbDriver::Mysql | DbDriver::Oracle) {
             return Err(conn::read_only_unsupported(source.driver));
         }
-        self.pool(id).await?.execute_read_only(statement, max_rows, cancel).await
+        let stale = || IdeError::new(ErrorKind::OutOfSync, "The data source changed; review the query again");
+        if !self.source(id)?.same_except_visibility(source) {
+            return Err(stale());
+        }
+        let connection = self.connection(id).await?;
+        if !connection.source.same_except_visibility(source) {
+            return Err(stale());
+        }
+        connection.pool.execute_read_only(statement, max_rows, cancel).await
     }
 
     /// Refuses transaction control anywhere in a guarded console script before running its first statement.

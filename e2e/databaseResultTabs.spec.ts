@@ -592,6 +592,8 @@ test("Tab goes from a result tab to its first cell, and the result toolbar is on
 }) => {
   await openFromTree(page, "README.md");
   await seedResults(page);
+  await page.getByRole("button", { name: "SQL client", exact: true }).click();
+  await page.getByRole("option", { name: /beta-console\.sql · Beta database/ }).click();
   const grid = page.getByRole("grid");
   const cell = page.getByRole("gridcell", { name: "beta rows", exact: true });
   await expect(cell).toHaveAttribute("aria-selected", "false");
@@ -606,9 +608,13 @@ test("Tab goes from a result tab to its first cell, and the result toolbar is on
   await expect(toolbar.getByRole("button", { name: "Table", exact: true })).toBeFocused();
   await page.keyboard.press("ArrowRight");
   await expect(toolbar.getByRole("button", { name: "Chart", exact: true })).toBeFocused();
-  // The SQL client controls sit between the result tabs and the toolbar.
+  const output = page.locator('section[aria-label="Database Output"]');
   await page.keyboard.press("Shift+Tab");
-  await expect(page.getByRole("button", { name: "Open Client in Editor", exact: true })).toBeFocused();
+  await expect(output.getByRole("button", { name: "Hide", exact: true })).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(output.getByRole("button", { name: "Options", exact: true })).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(output.getByRole("button", { name: "Open Client in Editor", exact: true })).toBeFocused();
   await tab(page, "Result 2").focus();
   // The toolbar is entered at the control used last.
   await page.keyboard.press("Tab");

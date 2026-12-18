@@ -247,15 +247,19 @@ pub(crate) use command_names;
 /// still serves them; T6 of the reduction plan removes them.
 const RETIRED_DOMAINS: &[&[&str]] = &[
     ide_host::__domain_assembly!(@names [crate::commands::command_names] {}),
+    ide_host::__domain_build!(@names [crate::commands::command_names] {}),
     ide_host::__domain_coverage!(@names [crate::commands::command_names] {}),
     ide_host::__domain_debug!(@names [crate::commands::command_names] {}),
     ide_host::__domain_dependencies!(@names [crate::commands::command_names] {}),
+    ide_host::__domain_deploy!(@names [crate::commands::command_names] {}),
+    ide_host::__domain_docker!(@names [crate::commands::command_names] {}),
     ide_host::__domain_flutter!(@names [crate::commands::command_names] {}),
     ide_host::__domain_heap!(@names [crate::commands::command_names] {}),
     ide_host::__domain_http!(@names [crate::commands::command_names] {}),
     ide_host::__domain_ios!(@names [crate::commands::command_names] {}),
     ide_host::__domain_run!(@names [crate::commands::command_names] {}),
     ide_host::__domain_run_commands!(@names [crate::commands::command_names] {}),
+    ide_host::__domain_scaffold!(@names [crate::commands::command_names] {}),
     ide_host::__domain_stream_trace!(@names [crate::commands::command_names] {}),
     ide_host::__domain_thread_dump!(@names [crate::commands::command_names] {}),
     ide_host::__domain_unity!(@names [crate::commands::command_names] {}),
@@ -267,16 +271,28 @@ const RETIRED_DOMAINS: &[&[&str]] = &[
     mobile::__desktop_domain!(@names [crate::commands::command_names] {}),
     nav::__desktop_domain!(@names [crate::commands::command_names] {}),
     profiler::__desktop_domain!(@names [crate::commands::command_names] {}),
+    remote_dev::__desktop_domain!(@names [crate::commands::command_names] {}),
+    remote_iroh::__desktop_domain!(@names [crate::commands::command_names] {}),
 ];
 
-/// Commands of a retired domain that a retained view still calls: detected run configurations
-/// (project tree, bytecode viewer), the terminal's system environment, GraphQL requests and the
-/// proxy check of Settings › HTTP Proxy, which data sources use.
-const RETAINED: &[&str] = &["run_configs", "run_system_env", "http_execute", "proxy_check_connection"];
+/// Shared commands still used by the project tree, workspace dialog, terminal, GraphQL,
+/// HTTP proxy settings, SSH folder picker and the desktop startup probe.
+const RETAINED: &[&str] = &[
+    "android_modules",
+    "build_model",
+    "http_execute",
+    "proxy_check_connection",
+    "remote_current",
+    "remote_list",
+    "run_configs",
+    "run_system_env",
+    "scaffold_free_name",
+];
 
 /// Whether the desktop refuses `command` because its tool was retired.
 pub fn retired(command: &str) -> bool {
-    !RETAINED.contains(&command) && RETIRED_DOMAINS.iter().any(|domain| domain.contains(&command))
+    command == "window_open_remote"
+        || (!RETAINED.contains(&command) && RETIRED_DOMAINS.iter().any(|domain| domain.contains(&command)))
 }
 
 /// The trust class `command` declares; `None` for a name no command has.
@@ -304,15 +320,35 @@ mod tests {
     /// The database client refuses the retired tools and keeps what its views call.
     #[test]
     fn retires_application_development_commands_only() {
-        for name in ["debug_start", "run_start", "coverage_collect", "profiler_collect", "mobile_pair", "http_history"]
-        {
+        for name in [
+            "build_run",
+            "coverage_collect",
+            "debug_start",
+            "deploy_sync",
+            "docker_snapshot",
+            "http_history",
+            "iroh_pair_host",
+            "mobile_pair",
+            "profiler_collect",
+            "remote_connect",
+            "remote_invoke",
+            "run_start",
+            "scaffold_create",
+            "window_open_remote",
+        ] {
             assert!(super::trust_of(name).is_some() && super::retired(name), "{name}");
         }
         for name in [
+            "android_modules",
+            "build_model",
             "run_configs",
             "run_system_env",
             "http_execute",
             "proxy_check_connection",
+            "remote_current",
+            "remote_list",
+            "scaffold_free_name",
+            "wsl_resolve",
             "db_sources",
             "db_execute",
             "db_test_external_tunnel",

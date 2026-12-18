@@ -39,7 +39,7 @@ import { usePlatform } from "@/platform/platformInfo";
 import { useProject } from "@/platform/project";
 import { remoteLocation, useRemote } from "@/platform/remote";
 import { ContextMenuHost, resolveMenuItems } from "@/ui";
-import { registerSettingsPage } from "@/workbench/contributions";
+import { notifications, provideNotificationService, registerSettingsPage } from "@/workbench/contributions";
 import { MessagesHost } from "@/workbench/messages";
 import { projectInitials } from "@/workbench/projectColor";
 import { handleListKey } from "./ProjectsPage";
@@ -275,6 +275,29 @@ describe("Welcome › Projects", () => {
     const remote = resolveMenuItems(recentMenu(p("app", remoteLocation({ kind: "ssh", config: "box" }, "/srv/app"))));
     expect(remote.map((i) => i.key)).toContain("color");
     expect(remote.map((i) => i.key)).not.toContain("icon");
+  });
+
+  it("keeps a remote recent when Open in New Window is unavailable", async () => {
+    const previous = notifications();
+    const notify = vi.fn();
+    provideNotificationService({ notify });
+    try {
+      const path = remoteLocation({ kind: "ssh", config: "box" }, "/srv/app");
+      const opened = vi.fn();
+      const menu = resolveMenuItems(recentMenu(p("app", path), opened));
+      menu.find((item) => item.key === "openInNewWindow")!.run!();
+      await act(async () => {});
+      expect(notify).toHaveBeenCalledWith(
+        expect.objectContaining({
+          level: "warning",
+          actions: [expect.objectContaining({ label: "Remove from Recent Projects" })],
+        }),
+      );
+      expect(opened).not.toHaveBeenCalled();
+      expect(removeRecentProject).not.toHaveBeenCalled();
+    } finally {
+      provideNotificationService(previous);
+    }
   });
 
   it("reveals a local recent project from an SSH window's project switcher", async () => {
