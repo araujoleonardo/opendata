@@ -23,13 +23,9 @@ ide-search = { path = "crates/ide-search" }
 ide-jsonrpc = { path = "crates/ide-jsonrpc" }
 ide-lsp = { path = "crates/ide-lsp" }
 ide-vcs = { path = "crates/ide-vcs" }
-ide-svn = { path = "crates/ide-svn" }
-ide-github = { path = "crates/ide-github" }
-ide-p4 = { path = "crates/ide-p4" }
 ide-terminal = { path = "crates/ide-terminal" }
 ide-workspace = { path = "crates/ide-workspace" }
 ide-sdk = { path = "crates/ide-sdk" }
-ide-http = { path = "crates/ide-http" }
 ide-net = { path = "crates/ide-net" }
 ide-db = { path = "crates/ide-db" }
 ide-web = { path = "crates/ide-web" }

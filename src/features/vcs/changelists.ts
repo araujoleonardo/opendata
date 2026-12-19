@@ -275,13 +275,6 @@ export function perforceRoot(): string | null {
 /** Ids the UI gave lists it created → the ids the server gave them, until the lists are read again. */
 const createdIds = new Map<string, string>();
 
-/** The changelist number behind a list id (0 = the default changelist). */
-export function perforceChange(id: string): number {
-  if (id === DEFAULT_LIST_ID) return 0;
-  const number = Number(createdIds.get(id) ?? id);
-  return Number.isInteger(number) ? number : 0;
-}
-
 /** The server's lists as the lists of the Commit window; `active` is kept when it still exists. */
 export function backendState(lists: readonly BackendChangelist[], root: string, active: string): ChangelistState {
   const files: Record<string, string> = {};

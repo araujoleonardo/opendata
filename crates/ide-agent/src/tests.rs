@@ -3,8 +3,6 @@
 use super::*;
 use tokio::io::duplex;
 
-mod svn;
-
 #[test]
 fn permission_uses_its_own_command_payload() {
     let command = "python3 -c 'import pathlib\npathlib.Path(\"a.txt\").touch()'";

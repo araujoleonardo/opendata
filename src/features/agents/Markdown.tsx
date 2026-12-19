@@ -29,16 +29,7 @@ import { editorService, type DeclarationChoice } from "@/workbench/contributions
 import { hasMermaid, renderMermaidIn } from "@/features/viewers/markdown/mermaid";
 import { subscribeTheme, themeKey } from "@/platform/themeWatch";
 import { fileHref, pathLink, symbolRef, webUrl, type PathLink, type SymbolRef } from "./conversation";
-import {
-  fetchGithubMeta,
-  getResolvedMeta,
-  isStaleMeta,
-  issueIcon,
-  openGithubItem,
-  parseGithubItemUrl,
-  prIcon,
-  type ParsedGithubItemUrl,
-} from "./ghMeta";
+import { issueIcon, openGithubItem, parseGithubItemUrl, prIcon, type ParsedGithubItemUrl } from "./ghMeta";
 import { useAgentsHomeDir } from "./home";
 import { loadImages, type MessageImages } from "./markdownImages";
 import { fileExists, referenceHover } from "./ReferenceChip";
@@ -620,7 +611,7 @@ function enhance(root: HTMLElement, cwd: string, home: string | null, images: Me
       anchor.dataset.ghRepo = gh.ownerRepo;
       anchor.dataset.ghNumber = String(gh.number);
       githubPills.set(anchor, { item: gh, pending: false });
-      paintGithubPill(anchor, gh, getResolvedMeta(gh.cacheKey));
+      paintGithubPill(anchor, gh, undefined);
     }
   });
   const copies: HTMLButtonElement[] = [];
@@ -812,24 +803,6 @@ export function Markdown({
     const blocks = painted.current;
     return () => clearBlocks(blocks, 0);
   }, []);
-  // Include pills in blocks reused across streamed chunks.
-  useEffect(() => {
-    const root = ref.current;
-    if (!root || !isTauri()) return;
-    for (const anchor of root.querySelectorAll<HTMLAnchorElement>("a[data-gh-kind]")) {
-      const pill = githubPills.get(anchor);
-      if (!pill || pill.pending) continue;
-      const { item } = pill;
-      const cached = getResolvedMeta(item.cacheKey);
-      if (cached) paintGithubPill(anchor, item, cached);
-      if (!isStaleMeta(item.cacheKey)) continue;
-      pill.pending = true;
-      void fetchGithubMeta(null, item.cacheKey, item.ownerRepo, item.kind, item.number).then((meta) => {
-        pill.pending = false;
-        if (meta && root.contains(anchor)) paintGithubPill(anchor, item, meta);
-      });
-    }
-  });
   useEffect(() => (ref.current ? referenceHover(ref.current) : undefined), []);
   /** Symbol spans resolved using the last set of reply and session hints. */
   const looked = useRef(new WeakSet<Element>());

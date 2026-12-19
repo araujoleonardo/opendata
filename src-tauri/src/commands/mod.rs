@@ -16,10 +16,10 @@ pub mod file_dialog;
 pub mod fonts;
 pub mod fs;
 pub mod hotkeys;
-pub mod http;
 pub mod input_method;
 pub mod lsp;
 pub mod nav;
+pub mod net;
 pub mod notification;
 pub mod perf;
 pub mod plugin;
@@ -194,10 +194,10 @@ fn catalogue() -> (tauri_specta::Commands<tauri::Wry>, Vec<Command>) {
         desktop fonts;
         desktop fs;
         desktop hotkeys;
-        desktop http;
         desktop input_method;
         desktop lsp;
         desktop nav;
+        desktop net;
         desktop notification;
         desktop perf;
         desktop plugin;
@@ -231,16 +231,11 @@ macro_rules! command_names {
 }
 pub(crate) use command_names;
 
-/// Domains of the application development tools the desktop no longer offers. T6.4 removes
-/// the remaining HTTP client domain.
-const RETIRED_DOMAINS: &[&[&str]] = &[
-    ide_host::__domain_http!(@names [crate::commands::command_names] {}),
-    http::__desktop_domain!(@names [crate::commands::command_names] {}),
-    nav::__desktop_domain!(@names [crate::commands::command_names] {}),
-];
+/// Domains of the application development tools the desktop no longer offers.
+const RETIRED_DOMAINS: &[&[&str]] = &[nav::__desktop_domain!(@names [crate::commands::command_names] {})];
 
-/// Shared commands still used by GraphQL and HTTP proxy settings. T6.4 moves them out.
-const RETAINED: &[&str] = &["http_execute", "proxy_check_connection"];
+/// Shared commands exempted from `RETIRED_DOMAINS`.
+const RETAINED: &[&str] = &[];
 
 /// Whether the desktop refuses `command` because its tool was retired.
 pub fn retired(command: &str) -> bool {
@@ -258,11 +253,9 @@ mod tests {
     /// The database client refuses the retired tools and keeps what its views call.
     #[test]
     fn retires_application_development_commands_only() {
-        assert!(super::trust_of("http_history").is_some() && super::retired("http_history"));
         for name in [
             "fs_free_name",
             "term_system_env",
-            "http_execute",
             "proxy_check_connection",
             "remote_list",
             "db_sources",

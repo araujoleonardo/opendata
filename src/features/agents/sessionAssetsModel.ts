@@ -3,7 +3,7 @@
  * (Issues, Commits, Discussions), and Artifacts (Websites, Files) from the task's
  * conversation entries and live Git/GitHub metadata.
  */
-import type { AgentEntry, AgentTask, PullRequestSummary } from "@/bindings";
+import type { AgentEntry, AgentTask } from "@/bindings";
 import { basename } from "@/platform/project";
 import { expandHomePath, fileHref, pathLink } from "./conversation";
 import { fencedBlocks, messageTokens, parseMention, resolveTyped } from "./composerModel";
@@ -120,18 +120,6 @@ export function saveTaskDismissed(taskId: string, keys: ReadonlySet<string>) {
 
 export function clearDismissedAssets(taskId: string) {
   saveTaskDismissed(taskId, new Set());
-}
-
-const DEFAULT_BRANCHES = new Set(["main", "master", "develop", "dev", "trunk", "head"]);
-
-/** True when `branch` is a feature/topic branch worth checking for an associated PR. */
-export function isFeatureBranch(branch: string | null | undefined): branch is string {
-  if (!branch) return false;
-  const clean = branch.trim();
-  if (!clean || DEFAULT_BRANCHES.has(clean.toLowerCase())) return false;
-  // Detached SHA.
-  if (/^[0-9a-f]{7,40}$/i.test(clean)) return false;
-  return true;
 }
 
 /**
@@ -901,7 +889,6 @@ export interface ExtractAssetsOptions {
   entries: readonly AgentEntry[] | null;
   home?: string | null;
   remoteUrl?: string | null;
-  branchPullRequests?: readonly PullRequestSummary[];
   remoteMeta?: ReadonlyMap<string, RemoteItemMeta>;
   dismissed?: ReadonlySet<string>;
 }
@@ -911,7 +898,6 @@ export function extractSessionAssets({
   entries,
   home,
   remoteUrl,
-  branchPullRequests,
   remoteMeta,
   dismissed,
 }: ExtractAssetsOptions): SessionAssetsData {
@@ -1200,14 +1186,6 @@ export function extractSessionAssets({
       if (link) foundFile(link.path, "mention");
     }
   };
-
-  // Seed branch PRs first so conversation activity after them naturally ranks newer if touched again.
-  for (const bpr of branchPullRequests ?? []) {
-    const classified = classifyUrl(bpr.url);
-    if (classified?.kind !== "pr") continue;
-    const state = normalizeState(bpr.state, false, bpr.isDraft) ?? "open";
-    touchPr(classified, bpr.title, state);
-  }
 
   const readEntry = (entry: AgentEntry) => {
     if (entry.type === "user") {

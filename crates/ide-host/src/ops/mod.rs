@@ -9,10 +9,8 @@ pub mod db;
 pub mod doc;
 pub mod env;
 pub mod fs;
-pub mod github;
 pub mod history;
 pub mod host_metrics;
-pub mod http;
 pub mod lsp;
 pub mod nav;
 pub mod project;
@@ -26,7 +24,6 @@ pub mod search;
 pub mod settings_sync;
 pub mod spell;
 pub mod ssh;
-pub mod svn;
 pub mod syntax;
 pub mod term;
 pub mod tools;
@@ -71,10 +68,8 @@ ide_command::domains!(
     doc_commands: crate::ops::doc::commands,
     env: crate::ops::env,
     fs: crate::ops::fs,
-    github: crate::ops::github,
     history: crate::ops::history,
     host_metrics: crate::ops::host_metrics,
-    http: crate::ops::http,
     lsp: crate::ops::lsp,
     mcp: crate::mcp::service,
     mcp_reports: crate::mcp::reports,
@@ -91,13 +86,11 @@ ide_command::domains!(
     search_commands: crate::ops::search::commands,
     spell: crate::ops::spell,
     ssh: crate::ops::ssh,
-    svn: crate::ops::svn,
     syntax: crate::ops::syntax,
     term: crate::ops::term,
     tools: crate::ops::tools,
     vcs: crate::ops::vcs,
     vcs_commands: crate::ops::vcs::commands,
-    vcs_p4: crate::ops::vcs::p4,
     web: crate::ops::web,
 );
 

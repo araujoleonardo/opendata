@@ -802,15 +802,6 @@ export const commands = {
 	 */
 	fsSynchronizeDirectories: (left: string, right: string, operations: DirectorySyncOperation[], request: RequestId, onProgress: Channel<DirectorySyncProgress>) => typedError<DirectorySyncFailure[], IdeError>(__TAURI_INVOKE("fs_synchronize_directories", { left, right, operations, request, onProgress })),
 	fsUndoDelete: (undo: DeletionUndo) => typedError<IpcPath[], IdeError>(__TAURI_INVOKE("fs_undo_delete", { undo })),
-	/**  The repositories of the account gh is signed in to ("Get from Version Control" › GitHub); needs no project. */
-	ghAccountRepos: () => typedError<GhAccountRepos, IdeError>(__TAURI_INVOKE("gh_account_repos")),
-	/**  A GitHub GraphQL / REST call through `gh api`; returns the response body. */
-	ghApi: (repo: string | null, request: GhApiRequest) => typedError<string, IdeError>(__TAURI_INVOKE("gh_api", { repo, request })),
-	ghAvailability: (repo: string | null) => typedError<GhAvailability, IdeError>(__TAURI_INVOKE("gh_availability", { repo })),
-	ghPrCheckout: (repo: string | null, request: RequestId, number: number, onOutput: Channel<string>) => typedError<null, IdeError>(__TAURI_INVOKE("gh_pr_checkout", { repo, request, number, onOutput })),
-	ghPrList: (repo: string | null, query: PrListQuery) => typedError<PullRequestSummary[], IdeError>(__TAURI_INVOKE("gh_pr_list", { repo, query })),
-	/**  Fetches what is missing to diff a pull request locally; returns the revisions to compare. */
-	ghPrPrepareDiff: (repo: string | null, request: RequestId, number: number, headOid: string, baseOid: string, baseRef: string, nameWithOwner: string, onOutput: Channel<string>) => typedError<PrDiffRevisions, IdeError>(__TAURI_INVOKE("gh_pr_prepare_diff", { repo, request, number, headOid, baseOid, baseRef, nameWithOwner, onOutput })),
 	/**  Reads the GitHub CLI (`gh`) keyring accounts and which account applies to `window`'s project. */
 	ghProjectAccountStatus: () => typedError<GhProjectAccountStatus, IdeError>(__TAURI_INVOKE("gh_project_account_status")),
 	/**
@@ -845,41 +836,6 @@ export const commands = {
 	 *  `include_processes` is true, the process breakdown of OpenIDEA and top host processes.
 	 */
 	hostMetrics: (includeProcesses: boolean) => typedError<HostMetrics, IdeError>(__TAURI_INVOKE("host_metrics", { includeProcesses })),
-	/**
-	 *  Convert to cURL and Copy: request `index` of `text` (the editor buffer of `path`), with
-	 *  the variables of `env` substituted, as a cURL command.
-	 */
-	httpCurl: (path: string | null, text: string, index: number, env: string | null) => typedError<string, IdeError>(__TAURI_INVOKE("http_curl", { path, text, index, env })),
-	/**
-	 *  The environment file for the request file `path` (`is_private`: the private one): the nearest
-	 *  existing one, else a new one next to it.
-	 */
-	httpEnvironmentFile: (path: IpcPath, isPrivate: boolean) => typedError<IpcPath, IdeError>(__TAURI_INVOKE("http_environment_file", { path, isPrivate })),
-	/**  Environment names from the `http-client(.private).env.json` files that apply to `path`. */
-	httpEnvironments: (path: string | null) => typedError<string[], IdeError>(__TAURI_INVOKE("http_environments", { path })),
-	/**
-	 *  Sends request `index` of `text` (the editor buffer of `path`) and records
-	 *  the exchange in the response history. Cancel with `cancel_request(request)`.
-	 */
-	httpExecute: (request: RequestId, path: string | null, text: string, index: number, env: string | null, envPath: string | null, overrides: ([string, string])[]) => typedError<HttpExchange_Serialize, IdeError>(__TAURI_INVOKE("http_execute", { request, path, text, index, env, envPath, overrides })),
-	/**  A pasted `curl …` command as `.http` request text; `None` when it isn't one. */
-	httpFromCurl: (command: string) => __TAURI_INVOKE<string | null>("http_from_curl", { command }),
-	httpHistory: () => typedError<HttpHistoryEntry[], IdeError>(__TAURI_INVOKE("http_history")),
-	httpHistoryClear: () => typedError<null, IdeError>(__TAURI_INVOKE("http_history_clear")),
-	httpHistoryGet: (id: string) => typedError<HttpExchange_Serialize, IdeError>(__TAURI_INVOKE("http_history_get", { id })),
-	/**  The requests of an `.http` file (gutter run icons, Run All). */
-	httpRequests: (text: string) => typedError<HttpRequestBlock[], IdeError>(__TAURI_INVOKE("http_requests", { text })),
-	/**
-	 *  Expands the `run` directive at `index` into the requests it sends. Does not send them.
-	 *  File reads happen on the blocking pool.
-	 */
-	httpRunSteps: (request: RequestId, path: string | null, text: string, index: number) => typedError<RunStep[], IdeError>(__TAURI_INVOKE("http_run_steps", { request, path, text, index })),
-	/**
-	 *  Where `{{name}}` is defined in the environment files that apply to request file `path`
-	 *  (Navigate › Declaration on a variable), private file first. With `env`, only the key a request
-	 *  run in that environment reads.
-	 */
-	httpVariableDefinitions: (path: IpcPath, name: string, env: string | null) => typedError<Location[], IdeError>(__TAURI_INVOKE("http_variable_definitions", { path, name, env })),
 	indexFileExtensions: () => typedError<ExtensionCount[], IdeError>(__TAURI_INVOKE("index_file_extensions")),
 	indexSetPaused: (id: TaskId, paused: boolean) => typedError<null, IdeError>(__TAURI_INVOKE("index_set_paused", { id, paused })),
 	indexStatus: () => typedError<IndexStatus_Serialize, IdeError>(__TAURI_INVOKE("index_status")),
@@ -1303,34 +1259,6 @@ export const commands = {
 	 */
 	navResolveModule: (name: string, from: IpcPath) => typedError<string | null, IdeError>(__TAURI_INVOKE("nav_resolve_module", { name, from })),
 	openProject: (path: string) => typedError<ProjectInfo_Serialize, IdeError>(__TAURI_INVOKE("open_project", { path })),
-	/**  The default changelist and the numbered pending ones, with their files. */
-	p4Changelists: (root: string | null) => typedError<PendingChangelist[], IdeError>(__TAURI_INVOKE("p4_changelists", { root })),
-	/**  Opens files for edit (new files for add) in `change`. */
-	p4Edit: (paths: string[], change: number | null) => typedError<OperationResult, IdeError>(__TAURI_INVOKE("p4_edit", { paths, change })),
-	/**  Integrates, merges or copies between two paths (or, on a stream client, from the parent stream). */
-	p4Integrate: (root: string | null, integration: P4Integration) => typedError<OperationResult, IdeError>(__TAURI_INVOKE("p4_integrate", { root, integration })),
-	p4Login: (root: string | null, password: string) => typedError<LoginStatus, IdeError>(__TAURI_INVOKE("p4_login", { root, password })),
-	/**
-	 *  Finds files changed outside Perforce below `paths` (empty = the workspace) and, unless
-	 *  `preview`, opens them.
-	 */
-	p4Reconcile: (root: string | null, paths: string[], change: number | null, preview: boolean) => typedError<OperationResult, IdeError>(__TAURI_INVOKE("p4_reconcile", { root, paths, change, preview })),
-	/**  Resolves `paths` (empty = everything unresolved) the way `mode` says. */
-	p4Resolve: (root: string | null, paths: string[], mode: ResolveMode) => typedError<OperationResult, IdeError>(__TAURI_INVOKE("p4_resolve", { root, paths, mode })),
-	/**  Reverts opened files of the workspace that did not change, in one changelist or (`None`) all of them. */
-	p4RevertUnchanged: (root: string | null, change: number | null) => typedError<OperationResult, IdeError>(__TAURI_INVOKE("p4_revert_unchanged", { root, change })),
-	/**  Deletes shelved files of a changelist (`depot_files` empty = its whole shelf). */
-	p4ShelfDelete: (root: string | null, change: number, depotFiles: string[]) => typedError<null, IdeError>(__TAURI_INVOKE("p4_shelf_delete", { root, change, depotFiles })),
-	/**  Shelves files of a numbered changelist (`paths` empty = all of them). */
-	p4Shelve: (root: string | null, change: number, paths: string[]) => typedError<OperationResult, IdeError>(__TAURI_INVOKE("p4_shelve", { root, change, paths })),
-	/**  Syncs `paths` (empty = the workspace) to `rev` (`None` = head). With `preview`, reports only. */
-	p4Sync: (root: string | null, paths: string[], rev: string | null, force: boolean, preview: boolean) => typedError<OperationResult, IdeError>(__TAURI_INVOKE("p4_sync", { root, paths, rev, force, preview })),
-	/**  Files waiting for a resolve. */
-	p4Unresolved: (root: string | null) => typedError<UnresolvedFile[], IdeError>(__TAURI_INVOKE("p4_unresolved", { root })),
-	/**  Restores shelved files of `source` into `target` (`None` = the changelist they were shelved from). */
-	p4Unshelve: (root: string | null, source: number, target: number | null, depotFiles: string[], force: boolean) => typedError<OperationResult, IdeError>(__TAURI_INVOKE("p4_unshelve", { root, source, target, depotFiles, force })),
-	/**  The Perforce workspaces of the project. */
-	p4Workspaces: () => typedError<P4WorkspaceInfo[], IdeError>(__TAURI_INVOKE("p4_workspaces")),
 	/**  Files and folders that continue `prefix`, a path being typed in `from`. */
 	pathCompletions: (from: IpcPath, prefix: string) => typedError<PathCompletion[], IdeError>(__TAURI_INVOKE("path_completions", { from, prefix })),
 	/**  Laravel and Symfony route sources for the request-path index of Search Everywhere. */
@@ -1859,111 +1787,6 @@ export const commands = {
 	sshTest: (config: SshConfiguration, secret: string | null) => typedError<string, IdeError>(__TAURI_INVOKE("ssh_test", { config, secret })),
 	/**  Trusts the host key that failed the last connection of configuration `id`. */
 	sshTrustHost: (id: string) => typedError<null, IdeError>(__TAURI_INVOKE("ssh_trust_host", { id })),
-	/**
-	 *  The conflicts dialog's Accept Deletion on a tree conflict whose incoming change deleted
-	 *  `path`: the conflict is resolved and the local item removed.
-	 */
-	svnAcceptIncomingDelete: (path: string) => typedError<null, IdeError>(__TAURI_INVOKE("svn_accept_incoming_delete", { path })),
-	/**  Lists configured or standard-layout branches and tags for a Subversion working copy. */
-	svnBranchLayout: (request: RequestId, repo: string | null) => typedError<SvnBranchLayout, IdeError>(__TAURI_INVOKE("svn_branch_layout", { request, repo })),
-	/**  Reads the text contents of a remote file URL (`svn cat`, max 4 MiB). */
-	svnCatUrl: (request: RequestId, url: string, revision: string | null) => typedError<string, IdeError>(__TAURI_INVOKE("svn_cat_url", { request, url, revision })),
-	/**
-	 *  Get from Version Control › Subversion: `svn checkout` of `url` into `dest`, with the
-	 *  window's project settings when it has a project, the global ones otherwise. svn's progress
-	 *  lines go to `on_output`; `cancel_request(request)` stops it (as Git's clone).
-	 */
-	svnCheckout: (request: RequestId, url: string, dest: string, onOutput: Channel<string>, revision: string | null, depth: "empty" | "files" | "immediates" | "infinity" | null, ignoreExternals: boolean | null, force: boolean | null) => typedError<null, IdeError>(__TAURI_INVOKE("svn_checkout", { request, url, dest, onOutput, revision, depth, ignoreExternals, force })),
-	/**
-	 *  VCS › Subversion › Cleanup: finishes or undoes an interrupted operation and
-	 *  releases the working copy's lock.
-	 */
-	svnCleanup: (repo: string | null) => typedError<null, IdeError>(__TAURI_INVOKE("svn_cleanup", { repo })),
-	/**  VCS › Subversion › Cleanup with unversioned/ignored removal, externals, and pristine vacuuming. */
-	svnCleanupOptions: (repo: string | null, options: SvnCleanupOptions) => typedError<null, IdeError>(__TAURI_INVOKE("svn_cleanup_options", { repo, options })),
-	/**  Summarizes differences between the selected working-copy item (or the whole working copy) and `target_url`. */
-	svnCompareWithUrl: (request: RequestId, repo: string | null, targetUrl: string, path: string | null) => typedError<SvnBranchCompareEntry[], IdeError>(__TAURI_INVOKE("svn_compare_with_url", { request, repo, targetUrl, path })),
-	/**  VCS › Subversion › Merge From… (Select Revisions): unmerged revisions on `source_url`. */
-	svnEligibleRevisions: (repo: string | null, sourceUrl: string, limit: number | null, beforeRevision: number | null, request: RequestId) => typedError<SvnEligibleRevisionsPage, IdeError>(__TAURI_INVOKE("svn_eligible_revisions", { repo, sourceUrl, limit, beforeRevision, request })),
-	/**  Exports an unversioned tree from a repository URL or working copy path into `dest`. */
-	svnExport: (request: RequestId, source: string, dest: string, revision: string | null, depth: "empty" | "files" | "immediates" | "infinity" | null, ignoreExternals: boolean | null, overwrite: boolean | null, onOutput: Channel<string>) => typedError<null, IdeError>(__TAURI_INVOKE("svn_export", { request, source, dest, revision, depth, ignoreExternals, overwrite, onOutput })),
-	/**  Adds `pattern` to the `svn:ignore` property of `path`'s parent directory. */
-	svnIgnorePattern: (path: string, pattern: string) => typedError<null, IdeError>(__TAURI_INVOKE("svn_ignore_pattern", { path, pattern })),
-	/**  Lists incoming remote updates for a Subversion working copy (`svn status -u --xml`). */
-	svnIncoming: (request: RequestId, repo: string | null) => typedError<SvnIncomingChange[], IdeError>(__TAURI_INVOKE("svn_incoming", { request, repo })),
-	/**
-	 *  Incoming: for each Subversion working copy, the revisions the server has that it does not, as
-	 *  IntelliJ's Incoming tab lists them. The working copies are read side by side, so one whose
-	 *  server does not answer does not hold up the others. `quiet` (the tab reading by itself, not a
-	 *  Refresh) asks for no login: a working copy that needs one shows the error instead.
-	 */
-	svnIncomingRevisions: (request: RequestId, quiet: boolean) => typedError<SvnIncomingRevisions, IdeError>(__TAURI_INVOKE("svn_incoming_revisions", { request, quiet })),
-	/**  Repository URL of `path` inside a Subversion working copy. */
-	svnItemUrl: (path: string) => typedError<string, IdeError>(__TAURI_INVOKE("svn_item_url", { path })),
-	/**  Lists direct child entries of a remote repository URL (`svn list --xml`). */
-	svnListUrl: (request: RequestId, url: string, revision: string | null) => typedError<SvnRemoteEntry[], IdeError>(__TAURI_INVOKE("svn_list_url", { request, url, revision })),
-	/**  VCS › Subversion › Lock: `svn lock` with a comment; `steal` takes a lock someone else holds. */
-	svnLock: (paths: string[], comment: string, steal: boolean) => typedError<null, IdeError>(__TAURI_INVOKE("svn_lock", { paths, comment, steal })),
-	/**  VCS › Subversion › Merge From…: runs `svn merge` with streaming output. */
-	svnMerge: (repo: string | null, request: RequestId, options: SvnMergeOptions, onOutput: Channel<string>) => typedError<SvnMergeResult, IdeError>(__TAURI_INVOKE("svn_merge", { repo, request, options, onOutput })),
-	/**  Working copy vs `BASE` Subversion properties of `path`. */
-	svnPropertiesDiff: (path: string) => typedError<SvnPropertyDiff[], IdeError>(__TAURI_INVOKE("svn_properties_diff", { path })),
-	/**  VCS › Subversion › Relocate: the same repository at a new URL (another host or scheme). */
-	svnRelocate: (repo: string | null, url: string) => typedError<null, IdeError>(__TAURI_INVOKE("svn_relocate", { repo, url })),
-	/**  Copies a remote repository URL to another URL (`svn copy --parents`). */
-	svnRemoteCopy: (request: RequestId, sourceUrl: string, destUrl: string, revision: string | null, message: string) => typedError<number | null, IdeError>(__TAURI_INVOKE("svn_remote_copy", { request, sourceUrl, destUrl, revision, message })),
-	/**  Deletes a remote repository URL (`svn delete`). */
-	svnRemoteDelete: (request: RequestId, url: string, message: string) => typedError<number | null, IdeError>(__TAURI_INVOKE("svn_remote_delete", { request, url, message })),
-	/**  Fetches recent commits for a remote Subversion URL (`svn log --xml`). */
-	svnRemoteLog: (request: RequestId, url: string, revision: string | null, limit: number | null) => typedError<Commit_Serialize[], IdeError>(__TAURI_INVOKE("svn_remote_log", { request, url, revision, limit })),
-	/**  Creates a directory at a remote repository URL (`svn mkdir --parents`). */
-	svnRemoteMkdir: (request: RequestId, url: string, message: string) => typedError<number | null, IdeError>(__TAURI_INVOKE("svn_remote_mkdir", { request, url, message })),
-	/**  Reads a changed path at a fixed revision without requiring a checkout of that path. */
-	svnRepositoryFileAt: (repo: string, path: string, revision: string) => typedError<string | null, IdeError>(__TAURI_INVOKE("svn_repository_file_at", { repo, path, revision })),
-	svnRepositoryInfo: (repo: string | null) => typedError<SvnRepositoryInfo, IdeError>(__TAURI_INVOKE("svn_repository_info", { repo })),
-	/**  Subversion Log › Reverse Merge Revision (`svn merge -c -REV`). */
-	svnRevertRevision: (repo: string | null, request: RequestId, revision: number, onOutput: Channel<string>) => typedError<SvnMergeResult, IdeError>(__TAURI_INVOKE("svn_revert_revision", { repo, request, revision, onOutput })),
-	/**
-	 *  Update Info › Group by Changelist: the revisions `from` to `to` of the working copy at `repo`,
-	 *  newest first, with their files.
-	 */
-	svnRevisionsBetween: (request: RequestId, repo: string, from: number, to: number) => typedError<SvnIncomingRevision[], IdeError>(__TAURI_INVOKE("svn_revisions_between", { request, repo, from, to })),
-	/**  Sets or deletes property `name` of `path`, optionally recursively (`-R`). */
-	svnSetPropertyOptions: (path: string, name: string, value: string | null, recursive: boolean) => typedError<null, IdeError>(__TAURI_INVOKE("svn_set_property_options", { path, name, value, recursive })),
-	/**
-	 *  Merge From…: the files of `revisions` of `source_url`, newest first, each also given as its
-	 *  place in the working copy at `repo` (what merging them changes there).
-	 */
-	svnSourceRevisions: (request: RequestId, repo: string | null, sourceUrl: string, revisions: number[]) => typedError<SvnIncomingRevision[], IdeError>(__TAURI_INVOKE("svn_source_revisions", { request, repo, sourceUrl, revisions })),
-	/**
-	 *  Switches a Subversion working copy (or subtree target when `repo` points inside a checkout)
-	 *  to an arbitrary repository URL with optional revision/depth.
-	 */
-	svnSwitchUrl: (request: RequestId, repo: string | null, url: string, revision: string | null, depth: "empty" | "files" | "immediates" | "infinity" | null, ignoreAncestry: boolean | null) => typedError<number | null, IdeError>(__TAURI_INVOKE("svn_switch_url", { request, repo, url, revision, depth, ignoreAncestry })),
-	/**  VCS › Subversion › Unlock; `force` breaks a lock this working copy does not hold. */
-	svnUnlock: (paths: string[], force: boolean) => typedError<null, IdeError>(__TAURI_INVOKE("svn_unlock", { paths, force })),
-	/**  VCS › Subversion › Update Directory… with explicit revision, depth, set-depth, and ignore-externals. */
-	svnUpdateOptions: (repo: string | null, request: RequestId, paths: string[], options: SvnUpdateOptions, onOutput: Channel<string>) => typedError<SvnUpdateResult, IdeError>(__TAURI_INVOKE("svn_update_options", { repo, request, paths, options, onOutput })),
-	/**
-	 *  Working Copies Information › Format › Change: `svn upgrade` of the working copy at `repo`
-	 *  to the format `version` (`1.8`, `1.15`).
-	 */
-	svnUpgrade: (request: RequestId, repo: string, version: string) => typedError<null, IdeError>(__TAURI_INVOKE("svn_upgrade", { request, repo, version })),
-	/**
-	 *  The root URL of the repository a remote `url` is in: Get from VCS › Subversion checks a
-	 *  folder out under its path from there, as IntelliJ's checkout does.
-	 */
-	svnUrlRepositoryRoot: (request: RequestId, url: string) => typedError<string, IdeError>(__TAURI_INVOKE("svn_url_repository_root", { request, url })),
-	/**
-	 *  Settings › Subversion › Test. Auto-detection runs anywhere; a path of the user's or the
-	 *  project's choosing runs only in a trusted project (as Git's Test does).
-	 */
-	svnVersion: (executable: string) => typedError<SvnVersion, IdeError>(__TAURI_INVOKE("svn_version", { executable })),
-	/**
-	 *  Reads metadata for one Subversion working copy (`repo = Some`) or all Subversion working copies in the project,
-	 *  with their switched folders; `request` stops the scan for those.
-	 */
-	svnWorkingCopyInfo: (request: RequestId, repo: string | null) => typedError<SvnWorkingCopyInfo[], IdeError>(__TAURI_INVOKE("svn_working_copy_info", { request, repo })),
 	/**  `ERROR` / `MISSING` nodes (e.g. a missing `;`) in document order. */
 	syntaxErrors: (doc: DocId, request: number | null) => typedError<SyntaxErrors, IdeError>(__TAURI_INVOKE("syntax_errors", { doc, request })),
 	/**
@@ -2658,15 +2481,6 @@ export type ActiveTask = {
 export type ActiveTheme = {
 	pluginId: string,
 	theme: ThemeDef,
-};
-
-/**  A file a command acted on (`sync`, `reconcile`, `integrate`, `edit`…). */
-export type AffectedFile = {
-	path: IpcPath | null,
-	depotFile: string,
-	/**  `added`, `updated`, `deleted`, `refreshed` for a sync; the open action otherwise. */
-	action: string,
-	rev: number | null,
 };
 
 /**  What accepting a worktree task's changes copied into the local checkout. */
@@ -6862,18 +6676,6 @@ export type ConflictKind =
 /**  Which version the user accepts, relative to the merge editor's labels. */
 export type ConflictSide = "ours" | "theirs";
 
-/**  The server, user and client of a workspace (`p4 info`). */
-export type Connection = {
-	serverAddress: string,
-	serverVersion: string,
-	user: string,
-	client: string,
-	clientRoot: IpcPath,
-	/**  The stream of a stream client (`//stream/main`). */
-	stream: string | null,
-	caseSensitive: boolean,
-};
-
 /**  The user's answer on an install or consent page. */
 export type Consent = {
 	/**
@@ -9660,61 +9462,11 @@ export type GeneralSettings = {
 	lastRunVersion?: string,
 };
 
-/**  A repository of the signed-in account (owned, collaborator, or organization member). */
-export type GhAccountRepo = {
-	/**  `owner/name`. */
-	nameWithOwner: string,
-	description: string | null,
-	private: boolean,
-	fork: boolean,
-	archived: boolean,
-	/**  What `git clone` takes: HTTPS, or SSH when gh's `git_protocol` is `ssh`. */
-	cloneUrl: string,
-};
-
-/**  The account's repositories, or why they can't be listed. */
-export type GhAccountRepos = { kind: "ready"; login: string; repos: GhAccountRepo[] } | 
-/**  No `gh` executable was found. */
-{ kind: "notInstalled" } | 
-/**  `gh auth login` has not been run (or the token expired). */
-{ kind: "notLoggedIn"; message: string } | { kind: "error"; message: string };
-
-/**
- *  A GitHub API call through `gh api`: GraphQL (`endpoint` `graphql`, `body`
- *  `{"query", "variables"}`) or REST (`repos/{owner}/{repo}/…`, gh fills in the
- *  placeholders from the project's remote).
- */
-export type GhApiRequest = {
-	/**  `GET`, `POST`, `PATCH`, `PUT`, `DELETE`. */
-	method: string,
-	endpoint: string,
-	/**  JSON request body, sent on stdin. */
-	body: string | null,
-	/**  Follow REST `Link` pages; the result is the array of all pages (`--slurp`). */
-	paginate: boolean,
-	/**
-	 *  The repository's GitHub host (`ghe.example.com`); none: gh's default host. `gh api`
-	 *  doesn't take the host from the remote as `gh pr` does.
-	 */
-	host?: string | null,
-};
-
 /**  An authenticated `github.com` account stored in GitHub CLI (`gh`). */
 export type GhAuthAccount = {
 	login: string,
 	active: boolean,
 };
-
-/**  Whether pull requests can be shown for the project, and why not. */
-export type GhAvailability = { kind: "ready"; repo: GhRepo; 
-/**  The signed-in user. */
-login: string | null } | 
-/**  No `gh` executable was found. */
-{ kind: "notInstalled" } | 
-/**  `gh auth login` has not been run (or the token expired). */
-{ kind: "notLoggedIn"; message: string } | 
-/**  The project has no GitHub remote (or is not a git repository). */
-{ kind: "notGitHub"; message: string } | { kind: "error"; message: string };
 
 /**  GitHub CLI accounts available on this machine and which one applies to the project. */
 export type GhProjectAccountStatus = {
@@ -9726,19 +9478,6 @@ export type GhProjectAccountStatus = {
 	effectiveAccount: string | null,
 	/**  Non-active `gh` account with access to this project's GitHub remote when `configured_account` is empty. */
 	suggestedAccount: string | null,
-};
-
-export type GhRepo = {
-	/**  `owner/name`. */
-	nameWithOwner: string,
-	url: string,
-	defaultBranch: string | null,
-	/**  Merge methods the repository allows (all of them when gh does not say). */
-	mergeCommitAllowed: boolean,
-	squashMergeAllowed: boolean,
-	rebaseMergeAllowed: boolean,
-	/**  The signed-in user's permission: `ADMIN`, `MAINTAIN`, `WRITE`, `TRIAGE`, `READ`; empty when unknown. */
-	viewerPermission: string,
 };
 
 export type GitActionBranch = {
@@ -10174,119 +9913,6 @@ export type HoverAction = {
 	tooltip: string | null,
 	command: string,
 	argument: string | null,
-};
-
-/**  One request with its outcome. */
-export type HttpExchange = HttpExchange_Serialize | HttpExchange_Deserialize;
-
-/**  One request with its outcome. */
-export type HttpExchange_Deserialize = {
-	entry: HttpHistoryEntry,
-	request: PreparedRequest,
-	response: HttpResponse | null,
-	/**
-	 *  Response-handler script outcome; absent when the request had no handlers
-	 *  or when reading history written before scripts existed.
-	 */
-	script?: HttpScriptResult | null,
-	/**
-	 *  Pre-request script logs. Absent when the request had no pre-request script,
-	 *  or when reading history written before the field existed.
-	 */
-	preScript?: HttpPreScriptResult | null,
-};
-
-/**  One request with its outcome. */
-export type HttpExchange_Serialize = {
-	entry: HttpHistoryEntry,
-	request: PreparedRequest,
-	response: HttpResponse | null,
-	/**
-	 *  Response-handler script outcome; absent when the request had no handlers
-	 *  or when reading history written before scripts existed.
-	 */
-	script?: HttpScriptResult | null,
-	/**
-	 *  Pre-request script logs. Absent when the request had no pre-request script,
-	 *  or when reading history written before the field existed.
-	 */
-	preScript?: HttpPreScriptResult | null,
-};
-
-export type HttpHistoryEntry = {
-	id: string,
-	/**  Unix epoch, ms. */
-	timeMs: number | null,
-	name: string | null,
-	method: string,
-	url: string,
-	/**  `None` when the request failed. */
-	status: number | null,
-	totalMs: number | null,
-	/**  The `.http` file the request came from. */
-	file: IpcPath | null,
-	error: string | null,
-};
-
-/**
- *  Logs from the pre-request scripts of one request. No tests and no error:
- *  a script error prevents the request from being sent.
- */
-export type HttpPreScriptResult = {
-	logs: string[],
-};
-
-/**  One request of a file, as shown by the gutter and the Run All list. */
-export type HttpRequestBlock = {
-	/**  0-based index among the file's requests. */
-	index: number,
-	name: string | null,
-	method: string,
-	/**  URL as written (variables not substituted). */
-	url: string,
-	/**  0-based line of the request line. */
-	line: number,
-	/**  First and last line (0-based, inclusive) of the block, separator excluded. */
-	startLine: number,
-	endLine: number,
-	/**  `"request"` or `"run"`. */
-	kind: string,
-};
-
-export type HttpResponse = {
-	status: number,
-	statusText: string,
-	version: string,
-	headers: ([string, string])[],
-	contentType: string | null,
-	/**  Followed redirects, first hop first; empty when not redirected. */
-	redirects?: RedirectHop[],
-	/**
-	 *  Body as text, in the encoding the response declares (UTF-8 when it declares none); `None`
-	 *  for binary bodies.
-	 */
-	body: string | null,
-	/**  Size in bytes as received (after decompression). */
-	size: number | null,
-	truncated: boolean,
-	/**  Request start → response headers. */
-	ttfbMs: number | null,
-	/**  Request start → body fully read. */
-	totalMs: number | null,
-};
-
-/**  Logs, tests and errors from the handlers of one request. */
-export type HttpScriptResult = {
-	tests: HttpScriptTest[],
-	logs: string[],
-	error: string | null,
-};
-
-/**  Outcome of one `client.test(name, fn)`. */
-export type HttpScriptTest = {
-	name: string,
-	passed: boolean,
-	message: string | null,
 };
 
 export type HunkKind = "added" | "modified" | "deleted";
@@ -11041,14 +10667,6 @@ export type InstalledIntellijTheme = {
 	/**  The IDE is set to this theme. */
 	active: boolean,
 };
-
-export type IntegrateKind = 
-/**  `p4 integrate`: branch or propagate between two paths. */
-"integrate" | 
-/**  `p4 merge`: bring the source's changes in for resolving. */
-"merge" | 
-/**  `p4 copy`: make the target identical to the source. */
-"copy";
 
 export type IntellijThemeFile = {
 	/**  The `themeProvider` id (what `laf.xml` names), or the file name without `.theme.json`. */
@@ -11865,13 +11483,6 @@ export type LogQuery = {
 	summaryOnly?: boolean,
 	/**  Inclusive refresh boundary. Clients join only verified linear prefixes. */
 	stopAt?: string | null,
-};
-
-export type LoginStatus = {
-	loggedIn: boolean,
-	user: string,
-	/**  Seconds until the ticket expires, when the server says. */
-	expiresIn: number | null,
 };
 
 export type LspRefreshKind = "inlayHints" | "semanticTokens" | "codeLens" | 
@@ -13057,34 +12668,6 @@ export type OpenProject = {
 	current: boolean,
 };
 
-/**  A file opened in the workspace (`p4 opened`, with its resolve state). */
-export type OpenedFile = {
-	path: IpcPath,
-	relPath: string,
-	depotFile: string,
-	/**  `edit`, `add`, `delete`, `branch`, `integrate`, `move/add`, `move/delete`, `import`, `archive`. */
-	action: string,
-	/**  The pending changelist holding it; 0 is the default changelist. */
-	change: number,
-	fileType: string,
-	haveRev: number | null,
-	headRev: number | null,
-	/**  A newer revision or an integration waits to be resolved. */
-	unresolved: boolean,
-	/**  Workspace-relative path the file was moved from (`move/add`). */
-	movedFrom: string | null,
-	locked: boolean,
-	/**  Others who have it opened, as `user@client`. */
-	otherOpen: string[],
-};
-
-/**  The outcome of a command over many files: what it did and what the server said. */
-export type OperationResult = {
-	files: AffectedFile[],
-	/**  Notes and warnings: "file(s) up-to-date", "must resolve before submitting"… */
-	messages: string[],
-};
-
 export type OtelExportResult = OtelExportResult_Serialize | OtelExportResult_Deserialize;
 
 export type OtelExportResult_Deserialize = {
@@ -13133,23 +12716,6 @@ export type OutlineItem = {
 	self_type?: Range | null,
 	/**  Kotlin `object`, `annotation class` and `abstract class`, from the syntax tree. */
 	flavor?: TypeFlavor | null,
-};
-
-/**  What `p4_integrate` does: `source` into `target` (depot or local file arguments). */
-export type P4Integration = {
-	kind: IntegrateKind,
-	source: string,
-	target: string,
-	/**  The changelist receiving the opened files (`None` = default). */
-	change: number | null,
-	/**  Report what would be opened, without opening it. */
-	preview: boolean,
-};
-
-/**  A Perforce workspace of the project. */
-export type P4WorkspaceInfo = {
-	root: IpcPath,
-	connection: Connection,
 };
 
 /**  A text file of a package the UI generated, at its `/`-separated path in the package. */
@@ -13264,17 +12830,6 @@ export type PatchTarget = "project" | "repository";
 export type PathCompletion = {
 	name: string,
 	dir: boolean,
-};
-
-/**  A pending changelist of this workspace with the files opened in it. */
-export type PendingChangelist = {
-	/**  0 is the default changelist. */
-	number: number,
-	description: string,
-	timeMs: number | null,
-	files: OpenedFile[],
-	/**  It has shelved files. */
-	shelved: boolean,
 };
 
 export type PendingCommitApply = {
@@ -14010,50 +13565,10 @@ export type Pos = {
 	col: number,
 };
 
-/**  Revisions to diff a pull request's files with, present in the local repository. */
-export type PrDiffRevisions = {
-	/**  Merge base of base and head (what GitHub's "Files changed" compares with). */
-	base: string,
-	head: string,
-	/**  Changed files with rename information. */
-	files: ChangedFile[],
-	/**  Worktree root the file paths are relative to. */
-	root: IpcPath,
-};
-
-export type PrLabel = {
-	name: string,
-	/**  Hex colour without `#`, as GitHub stores it. */
-	color: string,
-};
-
-export type PrListQuery = {
-	state: PrStateFilter,
-	authorMe: boolean,
-	reviewRequested: boolean,
-	assigneeMe: boolean,
-	/**  Free text / GitHub search qualifiers. */
-	search: string,
-	limit: number,
-};
-
-export type PrState = "open" | "closed" | "merged";
-
-export type PrStateFilter = "open" | "closed" | "merged" | "all";
-
 export type PreparedPartialCommit = {
 	/**  LF version of the selected text before running the language server. */
 	before: string,
 	text: string,
-};
-
-/**  A request ready to send: variables substituted, includes read. */
-export type PreparedRequest = {
-	name: string | null,
-	method: string,
-	url: string,
-	headers: ([string, string])[],
-	body: string | null,
 };
 
 /**  Appearance › Presentation Assistant: shows the name and shortcut of each action the user runs. */
@@ -14291,24 +13806,6 @@ export type ProxySettings = {
 	login?: string,
 	/**  Kept in the saved passwords rather than `settings.toml`; filled in when settings are read. */
 	password?: string,
-};
-
-export type PullRequestSummary = {
-	number: number,
-	title: string,
-	author: string,
-	state: PrState,
-	isDraft: boolean,
-	headRef: string,
-	baseRef: string,
-	createdAt: string,
-	updatedAt: string,
-	labels: PrLabel[],
-	/**  `APPROVED`, `CHANGES_REQUESTED`, `REVIEW_REQUIRED`, or `None`. */
-	reviewDecision: string | null,
-	url: string,
-	additions: number,
-	deletions: number,
 };
 
 /**
@@ -14696,13 +14193,6 @@ export type RecentProjectGroup = {
 	expanded?: boolean,
 };
 
-/**  One followed redirect: the response and the `Location` it pointed to. */
-export type RedirectHop = {
-	status: number,
-	statusText: string,
-	location: string,
-};
-
 export type RefactoringProblem = {
 	severity: ProblemSeverity,
 	message: string,
@@ -14965,18 +14455,6 @@ export type RequestId = number;
 /**  `git reset` modes offered by Reset Current Branch to Here. */
 export type ResetMode = "soft" | "mixed" | "hard" | "keep";
 
-export type ResolveMode = 
-/**  `-am`: merge, leaving files with conflicts unresolved. */
-"merge" | 
-/**  `-as`: accept whichever side changed; skip files both changed. */
-"safe" | 
-/**  `-af`: merge and accept the result even with conflict markers. */
-"forceMerge" | 
-/**  `-ay`: keep the workspace file. */
-"yours" | 
-/**  `-at`: take the depot's file. */
-"theirs";
-
 /**  How interrupted agent tasks are handled when a project reopens. */
 export type ResumeInterruptedPolicy = 
 /**  Show Interrupted markers, banner and balloon; wait for the user to click Resume. */
@@ -15163,17 +14641,6 @@ export type RunStarted = {
 	id: string,
 	config: string,
 	debug: boolean,
-};
-
-/**
- *  One request a `run` expands to. `file` is the file that contains the request.
- *  `overrides` are closest-to-the-user first: an outer `(@…)` wins over an inner one.
- */
-export type RunStep = {
-	file: IpcPath,
-	text: string,
-	index: number,
-	overrides: ([string, string])[],
 };
 
 /**
@@ -16409,14 +15876,6 @@ export type SubagentUsageSummary = {
 
 export type SubmoduleRollbackSource = "head" | "index";
 
-/**  One entry returned by `svn_compare_with_url`. */
-export type SvnBranchCompareEntry = {
-	path: string,
-	item: string,
-	props: string,
-	kind: string,
-};
-
 /**
  *  Settings › Version Control › Subversion (`vcs.svn`).
  *  Branch and tag URL layout configured for one Subversion repository.
@@ -16426,148 +15885,6 @@ export type SvnBranchConfig = {
 	trunkUrl?: string,
 	/**  Folders holding branches/tags (e.g. `["https://svn.example.com/repos/project/branches"]`). */
 	branchLocations?: string[],
-};
-
-/**  One discovered branch or tag folder returned inside `SvnBranchLayout`. */
-export type SvnBranchEntry = {
-	name: string,
-	url: string,
-	kind: string,
-	revision: number | null,
-	timeMs: number | null,
-};
-
-/**  Repository trunk and branch/tag layout returned by `svn_branch_layout`. */
-export type SvnBranchLayout = {
-	currentUrl: string,
-	repositoryRoot: string,
-	trunkUrl: string | null,
-	branchLocations: string[],
-	branches: SvnBranchEntry[],
-};
-
-export type SvnCleanupOptions = {
-	removeUnversioned?: boolean,
-	removeIgnored?: boolean,
-	includeExternals?: boolean,
-	vacuumPristines?: boolean,
-};
-
-/**  Checkout / merge depth for Subversion commands. */
-export type SvnDepth = "empty" | "files" | "immediates" | "infinity";
-
-/**  An eligible source revision returned to the Merge From… dialog. */
-export type SvnEligibleRevision = {
-	revision: number,
-	author: string,
-	timeMs: number | null,
-	message: string,
-};
-
-/**  Paginated response from `svn_eligible_revisions`. */
-export type SvnEligibleRevisionsPage = {
-	items: SvnEligibleRevision[],
-	hasMore: boolean,
-	total: number,
-};
-
-/**  Incoming remote change returned by `svn_incoming`. */
-export type SvnIncomingChange = {
-	path: string,
-	relPath: string,
-	item: string,
-	props: string,
-	revision: number | null,
-	author: string,
-	timeMs: number | null,
-	hasLocalChange: boolean,
-	lockedBy: string | null,
-};
-
-export type SvnIncomingPath = {
-	/**  `A`, `D`, `M` or `R`. */
-	action: string,
-	/**  Repository path: `/trunk/a.txt`. */
-	path: string,
-	/**  The file in the working copy, for a path under the working copy's URL. */
-	local: string | null,
-	kind: string,
-	/**  The repository path it was copied from (`svn copy`, or the new half of a move). */
-	copyFrom?: string | null,
-	copyFromRevision?: number | null,
-};
-
-/**  A revision committed after a working copy's BASE: a row of the Incoming tab. */
-export type SvnIncomingRevision = {
-	/**  The working copy it is incoming to. */
-	root: string,
-	revision: number,
-	author: string,
-	timeMs: number | null,
-	message: string,
-	paths: SvnIncomingPath[],
-};
-
-/**
- *  The Incoming tab's revisions of every Subversion working copy, and the working copies that
- *  could not be read.
- */
-export type SvnIncomingRevisions = {
-	revisions: SvnIncomingRevision[],
-	errors: SvnWorkingCopyError[],
-};
-
-/**  Options sent from the Subversion Merge From… dialog. */
-export type SvnMergeOptions = {
-	sourceUrl: string,
-	revisions: string | null,
-	reintegrate?: boolean,
-	dryRun?: boolean,
-	recordOnly?: boolean,
-	ignoreAncestry?: boolean,
-	force?: boolean,
-	ignoreWhitespace?: string | null,
-	depth?: SvnDepth | null,
-};
-
-/**  Result counts and output lines from `svn_merge` / `svn_revert_revision`. */
-export type SvnMergeResult = {
-	updated: number,
-	added: number,
-	deleted: number,
-	conflicted: number,
-	output: string[],
-};
-
-/**  Working copy vs `BASE` comparison of one Subversion property. */
-export type SvnPropertyDiff = {
-	name: string,
-	value: string | null,
-	baseValue: string | null,
-};
-
-/**  One entry returned by `svn_list_url` for the Repository Browser. */
-export type SvnRemoteEntry = {
-	name: string,
-	kind: string,
-	size: number | null,
-	revision: number | null,
-	author: string,
-	timeMs: number | null,
-};
-
-/**
- *  Where a working copy points (VCS › Subversion › Relocate shows the current URL), and what
- *  the Working Copies tab shows of it.
- */
-export type SvnRepositoryInfo = {
-	url: string,
-	rootUrl: string,
-	uuid: string,
-	revision: number | null,
-	depth: string,
-	/**  The oldest svn release that reads the working copy (`1.8`); `None` before svn 1.15. */
-	format: string | null,
 };
 
 /**  Settings › Version Control › Subversion (`vcs.svn`). */
@@ -16594,61 +15911,6 @@ export type SvnSettings = {
 	 *  Global only.
 	 */
 	typedUrls?: string[],
-};
-
-export type SvnUpdateOptions = {
-	revision?: string | null,
-	depth?: SvnDepth | null,
-	setDepth?: boolean,
-	ignoreExternals?: boolean,
-};
-
-export type SvnUpdateResult = {
-	revision: number | null,
-	updated: number,
-	added: number,
-	deleted: number,
-	merged: number,
-	conflicted: number,
-	output: string[],
-};
-
-/**
- *  Settings › Version Control › Subversion: the svn found on `PATH` or in a usual
- *  install folder, and the version of `executable` (that one when empty).
- */
-export type SvnVersion = {
-	detected: string | null,
-	version: string | null,
-	error: string | null,
-};
-
-export type SvnWorkingCopyError = {
-	root: string,
-	message: string,
-};
-
-/**  Working copy metadata returned by `svn_working_copy_info`. */
-export type SvnWorkingCopyInfo = {
-	root: string,
-	url: string,
-	repositoryRoot: string,
-	uuid: string,
-	revision: number | null,
-	lastChangedRev: number | null,
-	lastChangedAuthor: string,
-	lastChangedTimeMs: number | null,
-	depth: string,
-	format: string | null,
-	isSwitched: boolean,
-	/**  `root` is the root of its working copy (IntelliJ's "Working copy root"). */
-	isWcRoot: boolean,
-	/**  A working copy of its own inside another one: an `svn:externals` definition. */
-	isExternal: boolean,
-	/**  Why the working copy could not be read; the other fields are then empty. */
-	error: string | null,
-	/**  The formats the configured svn can convert it to (Format › Change), oldest first. */
-	formats: string[],
 };
 
 /**  A machine members may run on, as Settings and the composer show it. */
@@ -17680,19 +16942,6 @@ export type UnrealProjectInfo = {
 	 *  only reason such a project offers no run configuration at all.
 	 */
 	engine: UnrealEngine | null,
-};
-
-/**  A file waiting for `p4 resolve`. */
-export type UnresolvedFile = {
-	path: IpcPath,
-	relPath: string,
-	/**  `content`, `filetype`, `move`, `delete`, `branch`… */
-	resolveType: string,
-	/**  The depot file the other side comes from and its revision. */
-	fromFile: string,
-	fromRev: number | null,
-	baseFile: string | null,
-	baseRev: number | null,
 };
 
 export type UpdateCheck = {

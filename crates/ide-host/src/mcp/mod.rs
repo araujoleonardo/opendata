@@ -10,7 +10,6 @@ mod vcs;
 pub use background::{BackgroundProjects, McpBackgroundHold, McpBackgroundProject};
 pub use requests::Requests;
 mod files;
-mod http;
 mod page;
 mod plugins;
 pub mod reports;
@@ -61,10 +60,7 @@ fn tool_groups(local_desktop: bool, development_tools: bool) -> Vec<(&'static st
         ("Version Control", vcs::tools()),
         ("Database", database::tools()),
     ];
-    if development_tools {
-        groups.extend([("HTTP Client", http::tools())]);
-    }
-    let _ = local_desktop;
+    let _ = (local_desktop, development_tools);
     groups.push(("Automations", automations::tools()));
     groups.push(("Plugins", plugins::tools()));
     groups

@@ -366,11 +366,6 @@ interface BranchPreset {
 
 /** New Branch from the current HEAD or a selected revision. */
 export async function newBranch(from?: BranchSource, repo = currentRepo(), preset?: BranchPreset) {
-  // A Subversion working copy has no local branches: New Branch is Create Branch or Tag.
-  if (vcsKindOf(repo) === "subversion") {
-    const { createSvnLine } = await import("./svn");
-    return createSvnLine(repo);
-  }
   // Git's branches: the project's Git repositories only (a working copy has none to make).
   const roots = useVcs.getState().roots.filter((root) => vcsKindOf(root) === "git");
   if (!from && roots.length > 1) return createBranch(roots, from, repo && roots.includes(repo) ? repo : roots[0]);

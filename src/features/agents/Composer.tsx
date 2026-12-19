@@ -30,7 +30,6 @@ import type {
   AgentEntry,
   AgentImage,
   AgentTask,
-  PullRequestSummary,
   SendKey,
   SymbolMatch,
   WhileRunning,
@@ -149,16 +148,7 @@ const MAX_ITEMS = 12;
 const MAX_OPEN_EDITORS = 5;
 const NO_IMAGES: AgentImage[] = [];
 
-type Section =
-  | "command"
-  | "skill"
-  | "open"
-  | "project"
-  | "context"
-  | "files"
-  | "sessions"
-  | "prs"
-  | ComposerMention["group"];
+type Section = "command" | "skill" | "open" | "project" | "context" | "files" | "sessions" | ComposerMention["group"];
 
 /** Who or where `@` can name besides files (a swarm's members, agents, machines): inserted as `@name`. */
 export interface ComposerMention {
@@ -181,7 +171,6 @@ type Item =
   | { kind: "commandArg"; command: string; subcommand?: string; choice: AgentCommandChoice }
   | { kind: "context"; source: AgentContextSource }
   | { kind: "symbol"; symbol: SymbolMatch; path: string; rel: string }
-  | { kind: "pr"; pr: PullRequestSummary }
   | { kind: "session"; task: AgentTask }
   | { kind: "mention"; mention: ComposerMention }
   /** A `!` command line's completion: an earlier command, or a path for the word at the caret. */
@@ -210,20 +199,12 @@ const SECTION_TITLES: Record<Section, string> = {
   context: "Context",
   files: "Files",
   sessions: "Sessions",
-  prs: "Pull Requests",
   members: "Members",
   agents: "Agents",
   machines: "Machines",
 };
 
 const MAX_SESSION_ITEMS = 4;
-
-function prIconName(pr: PullRequestSummary) {
-  if (pr.state === "merged") return "github-pr-merged" as const;
-  if (pr.state === "closed") return "github-pr-closed" as const;
-  if (pr.isDraft) return "github-pr-draft" as const;
-  return "github-pr-open" as const;
-}
 
 function summarizeSessionReference(task: AgentTask, entries: readonly AgentEntry[]): string {
   const lines: string[] = [];
@@ -363,7 +344,6 @@ export function Composer(props: ComposerProps) {
     !props.disabled && !props.readOnly && suggestions.length > 0 ? suggestions[suggestionIndex]! : null;
   const [completion, setCompletion] = useState<Completion | null>(null);
   const [files, setFiles] = useState<Item[]>([]);
-  const [prs, setPrs] = useState<Item[]>([]);
   const [active, setActive] = useState(0);
   const recalled = useRef<{ index: number; stash: string }>({
     index: -1,
@@ -649,39 +629,6 @@ export function Composer(props: ComposerProps) {
     };
   }, [completion?.kind, completion?.query, root, refOf]);
 
-  // `#` completion: GitHub pull requests of the project repository.
-  useEffect(() => {
-    if (completion?.kind !== "pr") return;
-    if (typeof commands.ghPrList !== "function") return;
-    let alive = true;
-    const query = completion.query;
-    const timer = setTimeout(() => {
-      call(
-        commands.ghPrList(projectRoot || null, {
-          state: "all",
-          authorMe: false,
-          reviewRequested: false,
-          assigneeMe: false,
-          search: query,
-          limit: MAX_ITEMS,
-        }),
-      )
-        .then((found) => {
-          if (!alive) return;
-          const q = query.toLowerCase();
-          const filtered = q
-            ? found.filter((p) => String(p.number).includes(q) || p.title.toLowerCase().includes(q))
-            : found;
-          setPrs(filtered.slice(0, MAX_ITEMS).map((pr) => ({ kind: "pr", pr })));
-        })
-        .catch(() => alive && setPrs([]));
-    }, 100);
-    return () => {
-      alive = false;
-      clearTimeout(timer);
-    };
-  }, [completion?.kind, completion?.query, projectRoot]);
-
   // `!` completion: paths under the task's folder for the word being typed.
   // Every task's `!` commands, for a conversation that hasn't run one yet.
   const recentCommands = useAgents((s) => s.history);
@@ -725,9 +672,7 @@ export function Composer(props: ComposerProps) {
         : [];
       return shellFound?.query === shellQuery ? [...earlier, ...shellFound.items] : earlier;
     }
-    if (completion.kind === "pr") {
-      return prs.length > 0 ? [{ kind: "section", source: "prs" }, ...prs] : [];
-    }
+    if (completion.kind === "pr") return [];
     if (completion.kind === "file") {
       const q = completion.query.toLowerCase();
       if (q.startsWith("#") || isPathQuery(q)) return files;
@@ -832,7 +777,6 @@ export function Composer(props: ComposerProps) {
   }, [
     completion,
     files,
-    prs,
     tasks,
     id,
     shellFound,
@@ -886,12 +830,6 @@ export function Composer(props: ComposerProps) {
   const accept = (item: Item | undefined, descend = false) => {
     if (!item || item.kind === "section" || !completion) return;
     const current = viewRef.current?.state.doc.toString() ?? text;
-    if (item.kind === "pr") {
-      const next = applyCompletion(current, completion, item.pr.url);
-      setText(next.text, next.caret);
-      setCompletion(null);
-      return;
-    }
     if (item.kind === "session") {
       const view = viewRef.current;
       const at = completion;
@@ -1828,21 +1766,19 @@ export function Composer(props: ComposerProps) {
                 ? `section:${item.source}`
                 : item.kind === "file"
                   ? item.path
-                  : item.kind === "pr"
-                    ? `pr:${item.pr.number}`
-                    : item.kind === "session"
-                      ? `session:${item.task.id}`
-                      : item.kind === "mention"
-                        ? `mention:${item.mention.group}:${item.mention.name}`
-                        : item.kind === "shell"
-                          ? `shell:${item.history ? "history" : "path"}:${item.text}`
-                          : item.kind === "context"
-                            ? `context:${item.source.id}`
-                            : item.kind === "symbol"
-                              ? `symbol:${item.path}:${item.symbol.range.start.line}:${item.symbol.name}`
-                              : item.kind === "commandArg"
-                                ? `commandArg:${item.command}:${item.subcommand ?? ""}:${item.choice.name}`
-                                : `${item.command.source ?? "command"}:${item.command.name}`
+                  : item.kind === "session"
+                    ? `session:${item.task.id}`
+                    : item.kind === "mention"
+                      ? `mention:${item.mention.group}:${item.mention.name}`
+                      : item.kind === "shell"
+                        ? `shell:${item.history ? "history" : "path"}:${item.text}`
+                        : item.kind === "context"
+                          ? `context:${item.source.id}`
+                          : item.kind === "symbol"
+                            ? `symbol:${item.path}:${item.symbol.range.start.line}:${item.symbol.name}`
+                            : item.kind === "commandArg"
+                              ? `commandArg:${item.command}:${item.subcommand ?? ""}:${item.choice.name}`
+                              : `${item.command.source ?? "command"}:${item.command.name}`
             }
             isSection={isSection}
             renderSection={(item) => item.kind === "section" && tx(SECTION_TITLES[item.source])}
@@ -1851,20 +1787,10 @@ export function Composer(props: ComposerProps) {
             onActivate={(item) => accept(item)}
             focusable={false}
             hoverSelects
-            aria-label={tx(
-              completion.kind === "pr" ? "Pull Requests" : completion.kind === "file" ? "Files" : "Commands",
-            )}
+            aria-label={tx(completion.kind === "file" ? "Files" : "Commands")}
             className={styles.items}
             renderItem={(item) => {
               if (item.kind === "section") return null;
-              if (item.kind === "pr")
-                return (
-                  <>
-                    <Icon name={prIconName(item.pr)} size={16} />
-                    <span className={styles.itemName}>#{item.pr.number}</span>
-                    <span className={styles.itemDetail}>{item.pr.title}</span>
-                  </>
-                );
               if (item.kind === "session") {
                 const branch = branchLabel(item.task.branch);
                 return (

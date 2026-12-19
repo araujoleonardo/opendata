@@ -927,11 +927,6 @@ export function notifySvnProjectUpdated() {
   }));
 }
 
-/** Signals the Subversion Working Copies Information tab to reload metadata. */
-export function notifySvnWorkingCopiesChanged() {
-  useSvnPanelRefresh.setState((s) => ({ wcInfoVersion: s.wcInfoVersion + 1 }));
-}
-
 /** Tracks the open project and backend events. Returns a disposer. */
 export function installVcsStore(): () => void {
   const syncFetchContext = ({ hasRemotes, remoteBusy }: VcsState) =>

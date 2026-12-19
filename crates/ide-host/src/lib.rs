@@ -25,7 +25,6 @@ mod requests;
 pub mod settings_webdav;
 pub mod shell_env;
 pub(crate) mod singleflight;
-pub mod svn;
 pub mod swarm_machines;
 mod swiftlint;
 pub mod trust;
@@ -96,8 +95,6 @@ pub struct Host {
     pub(crate) development_tools: bool,
     /// Finders of non-Git working copies ([`Host::with_vcs_provider`]); Git is built in.
     pub(crate) vcs_providers: Vec<Arc<dyn ide_vcs::BackendProvider>>,
-    /// Subversion is on ([`Host::with_subversion`]); `Some(true)` shows svn's prompts in dialogs.
-    pub(crate) subversion: Option<bool>,
     pub(crate) mcp_executable: Arc<RwLock<Option<PathBuf>>>,
     pub mcp: mcp::McpService,
     plugin_host: Arc<RwLock<std::sync::Weak<plugins::PluginHost>>>,
@@ -249,14 +246,6 @@ impl Host {
         self
     }
 
-    /// Adds Subversion: every project gets its own svn settings ([`svn`]) and finds its
-    /// working copies. `prompts` routes svn's login and certificate prompts to the project's
-    /// window (the desktop app, which answers them with `ssh_askpass_answer`).
-    pub fn with_subversion(mut self, prompts: bool) -> Self {
-        self.subversion = Some(prompts);
-        self
-    }
-
     /// Sets the global event sink used for app-wide background task updates.
     pub fn with_global_sink(self, sink: SharedSink) -> Self {
         self.clone_tasks.set_sink(sink);
@@ -307,7 +296,6 @@ impl Host {
             local_database_tunnels: false,
             development_tools: true,
             vcs_providers: Vec::new(),
-            subversion: None,
             mcp_executable: Arc::default(),
             mcp: Default::default(),
             diagnostics,

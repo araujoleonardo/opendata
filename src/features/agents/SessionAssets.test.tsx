@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { AgentEntry, AgentTask, PullRequestSummary } from "@/bindings";
+import type { AgentEntry, AgentTask } from "@/bindings";
 import * as ipc from "@/platform/ipc";
 import * as openUrlMod from "@/platform/openUrl";
-import { SessionAssets, resetSessionAssetsCacheForTests } from "./SessionAssets";
+import { SessionAssets } from "./SessionAssets";
 import { clearDismissedAssets, extractSessionAssets, parseRemoteCoordinates } from "./sessionAssetsModel";
 import { emptyDraft } from "./composerModel";
 import { useAgents } from "./store";
@@ -202,7 +202,6 @@ describe("extractSessionAssets", () => {
 describe("SessionAssets component", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    resetSessionAssetsCacheForTests();
     clearDismissedAssets("task-1");
     useAgents.setState({ composers: new Map([["task-1", emptyDraft()]]) });
     vi.spyOn(openUrlMod, "openExternalUrl").mockResolvedValue();
@@ -212,52 +211,14 @@ describe("SessionAssets component", () => {
     vi.restoreAllMocks();
   });
 
-  it("renders PR, created Issue, Reference, and Artifact pills, enriches via ghApi, inserts into composer, and persists dismissals", async () => {
+  it("renders PR, created Issue, and Artifact pills, inserts into composer, and persists dismissals", async () => {
     vi.spyOn(ipc, "isTauri").mockReturnValue(true);
-    const branchSummary: PullRequestSummary = {
-      number: 120021,
-      title: "telemetry: register storage latency metrics",
-      author: "alex",
-      state: "merged",
-      isDraft: false,
-      headRef: "feat/session",
-      baseRef: "main",
-      createdAt: "2026-11-15T00:00:00Z",
-      updatedAt: "2026-11-15T01:00:00Z",
-      labels: [],
-      reviewDecision: "APPROVED",
-      url: "https://github.com/acme/monorepo/pull/120021",
-      additions: 10,
-      deletions: 2,
-    };
     vi.spyOn(ipc, "call").mockImplementation(async (promise) => {
       return promise;
     });
     vi.spyOn(ipc.commands, "vcsRemotes").mockResolvedValue([
       { name: "origin", url: "git@github-personal:acme/monorepo.git" },
     ] as never);
-    vi.spyOn(ipc.commands, "ghPrList").mockResolvedValue([branchSummary] as never);
-    vi.spyOn(ipc.commands, "ghApi").mockImplementation((_repo, req) => {
-      if (req.endpoint === "repos/acme/monorepo/pulls/122518") {
-        return Promise.resolve(
-          JSON.stringify({
-            title: "bench: add multi-host throughput harness",
-            state: "open",
-            draft: false,
-            merged: false,
-          }),
-        ) as never;
-      }
-      if (req.endpoint === "repos/github/copilot-cli/issues/4275") {
-        return Promise.resolve(
-          JSON.stringify({
-            title: "ACP: expose contextTier as a session config option",
-            state: "open",
-          }),
-        ) as never;
-      }
-      return Promise.resolve("{}") as never;
-    });
 
     const entries: AgentEntry[] = [
       {
@@ -272,7 +233,11 @@ describe("SessionAssets component", () => {
         kind: "execute",
         status: "completed",
         locations: [],
-        output: "",
+        output: JSON.stringify({
+          html_url: "https://github.com/acme/monorepo/pull/122518",
+          title: "bench: add multi-host throughput harness",
+          state: "open",
+        }),
         diffs: [],
       },
       {
@@ -306,20 +271,19 @@ describe("SessionAssets component", () => {
       <SessionAssets task={makeTask()} entries={entries} head="feat/session" onFocusComposer={onFocus} />,
     );
 
-    const prPill = await screen.findByRole("button", { name: "2 Pull Requests" });
+    const prPill = await screen.findByRole("button", { name: "1 Pull Request" });
     expect(prPill).toBeInTheDocument();
     // References are no longer surfaced as pills; created Issues + Artifacts are unified under Resources.
     expect(screen.queryByRole("button", { name: /Reference/ })).toBeNull();
     const resourcesPill = screen.getByRole("button", { name: "3 Resources" });
     expect(resourcesPill).toBeInTheDocument();
 
-    // Open Pull Requests popup and verify ghApi-enriched title.
+    // Open Pull Requests popup and verify title extracted from tool output.
     fireEvent.click(prPill);
     const prDialog = await screen.findByRole("dialog", { name: "Pull Requests" });
     await waitFor(() => {
       expect(within(prDialog).getByText("bench: add multi-host throughput harness")).toBeInTheDocument();
     });
-    expect(within(prDialog).getByText("telemetry: register storage latency metrics")).toBeInTheDocument();
 
     // Click PR row to open externally.
     fireEvent.click(within(prDialog).getByText("bench: add multi-host throughput harness"));
@@ -374,7 +338,6 @@ describe("SessionAssets binary file artifacts", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    resetSessionAssetsCacheForTests();
     clearDismissedAssets("task-1");
     useAgents.setState({ composers: new Map([["task-1", emptyDraft()]]) });
     vi.spyOn(ipc, "isTauri").mockReturnValue(true);

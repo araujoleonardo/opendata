@@ -75,9 +75,6 @@ pub struct Project {
     /// it cannot read), with the marker's time then: saving files there does not scan again
     /// until the marker or the svn settings change.
     unresolved_markers: Arc<Mutex<HashMap<PathBuf, Option<std::time::SystemTime>>>>,
-    /// How svn runs for this project (Settings › Version Control › Subversion, its prompts);
-    /// `None` without Subversion support.
-    pub svn: Option<Arc<ide_svn::SvnContext>>,
     /// Explicitly opened external logs remain read-only and outside project indexing.
     pub(crate) external_log_repos: RwLock<Vec<Arc<Repo>>>,
     /// Incrementally maintained syntax trees of the open documents.
@@ -100,10 +97,6 @@ pub struct Project {
     pub(crate) completion_session: Mutex<Option<crate::ops::lsp::CompletionSession>>,
     /// Database tool window: data sources and their connections.
     pub db: Arc<ide_db::DbManager>,
-    /// HTTP Client responses (IDEA's `.idea/httpRequests`), in the app data dir.
-    pub http_history: Arc<ide_http::History>,
-    /// Session variables from `client.global.set` in `.http` response handlers.
-    pub http_globals: Arc<Mutex<std::collections::HashMap<String, String>>>,
     /// Coding agent tasks (Agents tool window).
     pub agents: Arc<ide_agent::AgentManager>,
     pub(crate) swiftlint: Option<Arc<crate::swiftlint::SwiftLint>>,
@@ -381,16 +374,7 @@ impl Host {
         documents.add_observer(tsc_watch.clone());
         let repos = Arc::new(RwLock::new(Repos::enclosing(&root)?));
         let backends: Arc<RwLock<Vec<Arc<dyn Backend>>>> = Arc::default();
-        // Subversion's settings and prompts belong to this project (and its window).
-        let svn = self.subversion.map(|prompts| crate::svn::context(&sink, prompts));
-        if let Some(ctx) = &svn {
-            ctx.set_settings(crate::svn::settings(&settings.read_effective(|s| s.vcs.svn.clone())));
-        }
-        let mut providers = self.vcs_providers.clone();
-        if let Some(ctx) = &svn {
-            providers.push(Arc::new(ide_svn::Provider::new(ctx.clone())));
-        }
-        let vcs_providers: Arc<[Arc<dyn BackendProvider>]> = providers.into();
+        let vcs_providers: Arc<[Arc<dyn BackendProvider>]> = self.vcs_providers.clone().into();
         let backend_scan: Arc<Mutex<()>> = Arc::default();
         let repos_retried: Arc<AtomicBool> = Arc::default();
         let unresolved_markers: Arc<Mutex<HashMap<PathBuf, Option<std::time::SystemTime>>>> = Arc::default();
@@ -745,7 +729,7 @@ impl Host {
         mark("git");
         tracing::info!("opened {} in window {window} in {} ms {laps:?}", root.display(), started.elapsed().as_millis());
 
-        let (db, http_history, agents) = self.project_services(&root, &project_key, &settings, &sink);
+        let (db, agents) = self.project_services(&root, &project_key, &settings, &sink);
         let db_sources_watch = db_sources_watch(&db, &sink, &self.runtime);
         ide_agent::registry::maintain(crate::ops::agent::registry_paths(self));
         let plugin_diagnostics =
@@ -773,7 +757,6 @@ impl Host {
             backend_scan,
             repos_retried,
             unresolved_markers,
-            svn,
             external_log_repos: RwLock::default(),
             structure: Arc::new(StructureService::new(syntax.clone())),
             syntax,
@@ -784,8 +767,6 @@ impl Host {
             cache_dir: self.local_data_dir.join("cache").join(&project_key),
             completion_session: Mutex::default(),
             db,
-            http_history,
-            http_globals: Arc::default(),
             agents,
             swiftlint: Some(swiftlint),
             tsc_watch: Some(tsc_watch),
@@ -872,14 +853,14 @@ impl Host {
         Ok(OpenedProject { project, carried_untitled })
     }
 
-    /// Database connections, HTTP Client history and coding agents of the project at `root`.
+    /// Database connections and coding agents of the project at `root`.
     pub(crate) fn project_services(
         &self,
         root: &Path,
         project_key: &str,
         settings: &Arc<SettingsStore>,
         sink: &SharedSink,
-    ) -> (Arc<ide_db::DbManager>, Arc<ide_http::History>, Arc<ide_agent::AgentManager>) {
+    ) -> (Arc<ide_db::DbManager>, Arc<ide_agent::AgentManager>) {
         let db = Arc::new(
             ide_db::DbManager::new(
                 root.to_path_buf(),
@@ -890,9 +871,8 @@ impl Host {
             .with_global_sources(self.data_dir.clone())
             .with_local_external_tunnels(self.local_database_tunnels),
         );
-        let http_history = Arc::new(ide_http::History::new(self.data_dir.join("http-history").join(project_key)));
         let agents = self.automations.take_or_build_project_agents(self, root, project_key, settings, sink);
-        (db, http_history, agents)
+        (db, agents)
     }
 
     pub(crate) fn create_agent_manager(
@@ -1071,22 +1051,15 @@ impl Host {
         settings: &Arc<SettingsStore>,
         sink: &SharedSink,
     ) {
-        let mut providers = self.vcs_providers.clone();
-        // Reading status and BASE is local: svn never asks for a login here.
-        let svn = self.subversion.map(|_| crate::svn::context(sink, false));
-        if let Some(ctx) = &svn {
-            providers.push(Arc::new(ide_svn::Provider::new(ctx.clone())));
-        }
+        let providers = self.vcs_providers.clone();
         if providers.is_empty() {
             return;
         }
-        let (settings, trust) = (settings.clone(), self.trust.clone());
+        let _ = (settings, sink);
+        let trust = self.trust.clone();
         agents.set_working_copy_hook(Arc::new(move |folder| {
             if !trust.window_trusted(folder).unwrap_or(false) {
                 return Ok(None);
-            }
-            if let Some(ctx) = &svn {
-                ctx.set_settings(crate::svn::settings(&settings.read_effective(|s| s.vcs.svn.clone())));
             }
             for provider in &providers {
                 if let Some(found) = provider.discover(folder)? {
@@ -1200,7 +1173,7 @@ impl Host {
             }
         };
         let project_key = project_key(&dir);
-        let (db, http_history, agents) = self.project_services(&dir, &project_key, &settings, &sink);
+        let (db, agents) = self.project_services(&dir, &project_key, &settings, &sink);
         let plugin_diagnostics =
             crate::plugins::diagnostics::Diagnostics::new(sink.clone(), self.runtime.clone(), &documents, &dir);
         documents.add_observer(plugin_diagnostics.clone());
@@ -1227,7 +1200,6 @@ impl Host {
             backend_scan: Arc::default(),
             repos_retried: Arc::default(),
             unresolved_markers: Arc::default(),
-            svn: None,
             external_log_repos: RwLock::default(),
             structure: Arc::new(StructureService::new(syntax.clone())),
             syntax,
@@ -1238,8 +1210,6 @@ impl Host {
             cache_dir: self.local_data_dir.join("cache").join(&project_key),
             completion_session: Mutex::default(),
             db,
-            http_history,
-            http_globals: Arc::default(),
             agents,
             swiftlint: None,
             tsc_watch: None,
@@ -1720,20 +1690,7 @@ impl Project {
     /// Settings › Version Control › Subversion as this project has them, for its next svn
     /// command. An untrusted project's own svn settings never run (as with its Git executable):
     /// the global ones apply. Written only when they changed.
-    pub fn apply_svn_settings(&self) {
-        let Some(ctx) = &self.svn else { return };
-        let svn = if self.is_trusted() {
-            self.settings.read_effective(|s| s.vcs.svn.clone())
-        } else {
-            self.settings.layer(ide_workspace::settings::SettingsScope::Global).vcs.svn
-        };
-        let next = crate::svn::settings(&svn);
-        if ctx.settings() != next {
-            ctx.set_settings(next);
-            // Another svn may read the folders this one could not.
-            self.unresolved_markers.lock().clear();
-        }
-    }
+    pub fn apply_svn_settings(&self) {}
 
     /// Tells the UI that what version control reports changed without a file event (a file
     /// was opened for edit).

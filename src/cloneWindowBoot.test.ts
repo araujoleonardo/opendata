@@ -5,7 +5,6 @@ import { embeddedTerminal } from "./workbench/contributions";
 vi.mock("./features/app/locale", () => ({ installLocaleSync: () => () => {} }));
 vi.mock("./features/settings/runtime", () => ({ trackRuntimeSettings: () => () => {} }));
 vi.mock("./workbench/dialogWindow", () => ({ activateDialogWindow: () => () => {} }));
-vi.mock("./features/github/clone/source", () => ({ githubCloneSource: { id: "github" } }));
 vi.mock("./features/vcs/cloneWindow", () => ({ activateCloneLaunches: () => () => {}, CloneWindow: () => null }));
 
 describe("bootCloneWindow", () => {

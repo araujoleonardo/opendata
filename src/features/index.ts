@@ -26,9 +26,7 @@ import { activate as tools } from "./tools";
 import { activate as scratch } from "./scratch";
 import { activate as viewers } from "./viewers";
 import { activate as web } from "./web";
-import { activate as github } from "./github";
 import { activate as database } from "./database";
-import { activate as graphql } from "./graphql";
 import { activate as agents } from "./agents";
 import { activate as vim } from "./vim";
 import { activate as ssh } from "./ssh";
@@ -62,9 +60,7 @@ const features: Array<[string, Activate?]> = [
   ["scratch", scratch],
   ["viewers", viewers],
   ["web", web],
-  ["github", github],
   ["database", database],
-  ["graphql", graphql],
   ["agents", agents],
   ["vim", vim],
   ["ssh", ssh],

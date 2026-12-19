@@ -1,11 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { EditorView } from "@codemirror/view";
-import type { AgentConfigOption, AgentTask, PullRequestSummary } from "@/bindings";
+import type { AgentConfigOption, AgentTask } from "@/bindings";
 import { useEditorRegistry, type TextEditorHandle } from "@/editor/api";
 
 const ipcMocks = vi.hoisted(() => ({
-  ghPrList: vi.fn(),
   agentEntries: vi.fn(),
   findFiles: vi.fn(),
   findDirs: vi.fn(),
@@ -16,7 +15,6 @@ vi.mock("@/platform/ipc", async (importOriginal) => {
     ...real,
     commands: {
       ...real.commands,
-      ghPrList: (...args: unknown[]) => ipcMocks.ghPrList(...args),
       agentEntries: (...args: unknown[]) => ipcMocks.agentEntries(...args),
       findFiles: (...args: unknown[]) => ipcMocks.findFiles(...args),
       findDirs: (...args: unknown[]) => ipcMocks.findDirs(...args),
@@ -47,7 +45,6 @@ const ID = "composer-redesign-test";
 
 beforeEach(() => {
   localStorage.clear();
-  ipcMocks.ghPrList.mockReset().mockResolvedValue({ status: "ok", data: [] });
   ipcMocks.agentEntries.mockReset().mockResolvedValue({ status: "ok", data: [] });
   ipcMocks.findFiles.mockReset().mockResolvedValue({ status: "ok", data: [] });
   ipcMocks.findDirs.mockReset().mockResolvedValue({ status: "ok", data: [] });
@@ -409,44 +406,6 @@ describe("Composer # PR and @ Session completions", () => {
     expect(completionAt("check #12", 9)).toEqual({ kind: "pr", query: "12", from: 6, to: 9 });
     expect(completionAt("check @#Foo", 11)).toEqual({ kind: "file", query: "#Foo", from: 6, to: 11 });
     expect(completionAt("# Heading", 9)).toBeNull();
-  });
-
-  it("completes GitHub PRs on # and inserts the PR URL", async () => {
-    const pr: PullRequestSummary = {
-      number: 42,
-      title: "Redesign composer UX",
-      author: "thomas",
-      state: "open",
-      isDraft: false,
-      headRef: "composer_ux",
-      baseRef: "main",
-      createdAt: "2026-12-01T00:00:00Z",
-      updatedAt: "2026-12-05T00:00:00Z",
-      labels: [],
-      reviewDecision: null,
-      url: "https://github.com/openidea/idea/pull/42",
-      additions: 10,
-      deletions: 2,
-    };
-    ipcMocks.ghPrList.mockResolvedValue({ status: "ok", data: [pr] });
-    render(
-      <Composer
-        id={ID}
-        placeholder="Reply"
-        root="/p"
-        projectRoot="/p"
-        commands={[]}
-        history={[]}
-        config={[]}
-        onSubmit={vi.fn()}
-      />,
-    );
-    const box = screen.getByRole("textbox", { name: "Message" });
-    typeIn(box, "See #42");
-    const list = await screen.findByRole("listbox", { name: "Pull Requests" });
-    expect(within(list).getByRole("option")).toHaveTextContent("#42Redesign composer UX");
-    fireEvent.keyDown(box, { key: "Enter" });
-    expect(textOf(box)).toBe("See https://github.com/openidea/idea/pull/42 ");
   });
 
   it("completes other sessions on @ and inserts a structured summary block", async () => {

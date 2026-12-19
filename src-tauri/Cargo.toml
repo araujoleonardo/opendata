@@ -50,7 +50,6 @@ ide-language.workspace = true
 ide-vcs.workspace = true
 ide-terminal.workspace = true
 ide-sdk.workspace = true
-ide-http.workspace = true
 ide-net.workspace = true
 ide-agent.workspace = true
 ide-db.workspace = true

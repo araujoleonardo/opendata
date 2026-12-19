@@ -202,7 +202,6 @@ mod rebase_editor;
 mod revision_documents;
 mod worktree_setup;
 pub use commands::*;
-pub mod p4;
 pub(crate) use rebase_editor::RebaseEditors;
 pub(crate) use revision_documents::RevisionDocuments;
 

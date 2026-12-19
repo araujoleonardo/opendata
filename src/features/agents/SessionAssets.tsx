@@ -4,8 +4,8 @@
  * References (mentioned issues/commits/discussions) are no longer auto-collected as pills.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { AgentEntry, AgentTask, PullRequestSummary } from "@/bindings";
-import { call, commands, isTauri, onIdeEvent } from "@/platform/ipc";
+import type { AgentEntry, AgentTask } from "@/bindings";
+import { isTauri } from "@/platform/ipc";
 import { openWithSystemApp } from "@/platform/fileManager";
 import { tx, useTx } from "@/platform/i18n";
 import { openExternalUrl } from "@/platform/openUrl";
@@ -15,32 +15,18 @@ import { Icon, IconButton, Popup, copyText, fileIconName, type IconName } from "
 import { mentionOf, type FileRef } from "./composerModel";
 import { useAgentsHomeDir } from "./home";
 import { originRemoteUrl } from "./originRemote";
-import { branchLabel, isBusy } from "./model";
 import {
   extractSessionAssets,
-  isFeatureBranch,
   loadTaskDismissed,
   parseRemoteCoordinates,
   saveTaskDismissed,
-  type RemoteItemMeta,
   type SessionArtifact,
   type SessionIssue,
   type SessionPullRequest,
 } from "./sessionAssetsModel";
-import {
-  fetchGithubMeta,
-  getResolvedMeta,
-  issueIcon,
-  openGithubItem,
-  prIcon,
-  resetGithubMetaCacheForTests,
-  snapshotResolvedMeta,
-} from "./ghMeta";
+import { issueIcon, openGithubItem, prIcon } from "./ghMeta";
 import { composerDraft, updateComposer } from "./store";
 import styles from "./SessionAssets.module.css";
-
-const MAX_REMOTE_FETCHES = 10;
-const NO_BRANCH_PRS: readonly PullRequestSummary[] = [];
 
 type CategoryId = "prs" | "resources";
 
@@ -60,10 +46,6 @@ interface PopupSection {
   id: string;
   header: string;
   items: PopupItem[];
-}
-
-export function resetSessionAssetsCacheForTests() {
-  resetGithubMetaCacheForTests();
 }
 
 async function openFileArtifact(artifact: Extract<SessionArtifact, { kind: "file" }>) {
@@ -105,7 +87,6 @@ export function SessionAssets({
   task,
   entries,
   entriesRevision = 0,
-  head,
   onFocusComposer,
   placement = "bottom-end",
 }: SessionAssetsProps) {
@@ -113,12 +94,8 @@ export function SessionAssets({
   const workspace = useProject((s) => !!s.project?.workspace);
   const projectRoot = useProject((s) => s.project?.root ?? null);
   const repoRoot = workspace ? (task.projectRoot ?? projectRoot) : null;
-  const activeBranch = task.isolation === "worktree" ? branchLabel(task.branch) || task.branch : head;
-  const busy = isBusy(task.status);
 
   const [remoteUrl, setRemoteUrl] = useState<string | null>(null);
-  const [branchPrs, setBranchPrs] = useState<readonly PullRequestSummary[]>([]);
-  const [remoteMeta, setRemoteMeta] = useState<ReadonlyMap<string, RemoteItemMeta>>(snapshotResolvedMeta);
   const [dismissedState, setDismissedState] = useState<{ taskId: string; keys: Set<string> }>(() => ({
     taskId: task.id,
     keys: loadTaskDismissed(task.id),
@@ -145,40 +122,7 @@ export function SessionAssets({
     };
   }, [repoRoot, task.id]);
 
-  // Discover PRs opened from the session's current feature branch (`head:<branch>`).
-  useEffect(() => {
-    if (!isTauri() || !isFeatureBranch(activeBranch)) return;
-    let alive = true;
-    const loadBranchPrs = () => {
-      void call(
-        commands.ghPrList(repoRoot, {
-          state: "all",
-          authorMe: false,
-          reviewRequested: false,
-          assigneeMe: false,
-          search: `head:${activeBranch}`,
-          limit: 5,
-        }),
-      )
-        .then((list) => {
-          if (alive) setBranchPrs(list);
-        })
-        .catch(() => {
-          if (alive) setBranchPrs([]);
-        });
-    };
-    loadBranchPrs();
-    const off = onIdeEvent("vcsChanged", () => {
-      loadBranchPrs();
-    });
-    return () => {
-      alive = false;
-      off();
-    };
-  }, [repoRoot, activeBranch, busy]);
-
   const home = useAgentsHomeDir();
-  const effectiveBranchPrs = isFeatureBranch(activeBranch) ? branchPrs : NO_BRANCH_PRS;
 
   const assets = useMemo(
     () =>
@@ -187,45 +131,11 @@ export function SessionAssets({
         entries,
         home,
         remoteUrl,
-        branchPullRequests: effectiveBranchPrs,
-        remoteMeta,
         dismissed,
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `entriesRevision` marks in-place streamed appends
-    [task, entries, entriesRevision, home, remoteUrl, effectiveBranchPrs, remoteMeta, dismissed],
+    [task, entries, entriesRevision, home, remoteUrl, dismissed],
   );
-
-  // Enrich GitHub PRs and Issues whose title or state wasn't present in the conversation text.
-  useEffect(() => {
-    if (!isTauri()) return;
-    let alive = true;
-    const targets: Array<{ key: string; repo: string; kind: "pr" | "issue"; number: number }> = [];
-    for (const pr of assets.pullRequests) {
-      if (pr.githubRepo && (!pr.hasExplicitTitle || !pr.hasExplicitState) && getResolvedMeta(pr.key) === undefined) {
-        targets.push({ key: pr.key, repo: pr.githubRepo, kind: "pr", number: pr.number });
-      }
-    }
-    for (const issue of assets.createdIssues) {
-      if (
-        issue.githubRepo &&
-        issue.number !== null &&
-        (!issue.hasExplicitTitle || !issue.hasExplicitState) &&
-        getResolvedMeta(issue.key) === undefined
-      ) {
-        targets.push({ key: issue.key, repo: issue.githubRepo, kind: "issue", number: issue.number });
-      }
-    }
-    const batch = targets.slice(0, MAX_REMOTE_FETCHES);
-    if (!batch.length) return;
-    void Promise.all(batch.map((t) => fetchGithubMeta(repoRoot, t.key, t.repo, t.kind, t.number))).then((results) => {
-      if (alive && results.some((r) => r !== null)) {
-        setRemoteMeta(snapshotResolvedMeta());
-      }
-    });
-    return () => {
-      alive = false;
-    };
-  }, [assets.pullRequests, assets.createdIssues, repoRoot]);
 
   const dismissItem = useCallback(
     (key: string) => {

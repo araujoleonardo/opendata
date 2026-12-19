@@ -1563,26 +1563,10 @@ pub async fn vcs_checkout(
     let options = options.unwrap_or_default();
     blocking(move || {
         with_shelf_batch(&project, shelf_batch, || {
-            // A non-Git working copy switches to another line of development (`svn switch`).
             if project.backend_at(repo.as_deref()).is_some() {
                 return project.with_backend_recorded(repo.as_deref(), Some("Switch"), |b| {
                     if create {
-                        // New Branch in a Subversion working copy: Create Branch or Tag (`svn copy` on
-                        // the server) to `branches/<name>`, or `tags/<name>` as typed, then switch to it.
-                        let wc = crate::ops::svn::as_svn(b).ok_or_else(|| {
-                            ide_core::IdeError::unavailable("creating a branch is not supported here")
-                        })?;
-                        let line = if branch.starts_with("branches/") || branch.starts_with("tags/") {
-                            branch.clone()
-                        } else {
-                            format!("branches/{branch}")
-                        };
-                        wc.create_line(&line, &format!("Create {line}"), &ide_core::CancellationToken::new())?;
-                        // A tag is a snapshot to keep, not a line to work on: the working copy stays.
-                        if line.starts_with("tags/") {
-                            return Ok(CheckoutOutcome::Done);
-                        }
-                        return b.switch_to(&line).map(|()| CheckoutOutcome::Done);
+                        return Err(ide_core::IdeError::unavailable("creating a branch is not supported here"));
                     }
                     b.switch_to(&branch).map(|()| CheckoutOutcome::Done)
                 });
@@ -3462,38 +3446,21 @@ pub async fn vcs_shelve(host: &Host, window: &str, name: String, paths: Vec<Path
     .await
 }
 
-/// Shelve Changes in a Subversion working copy: the patch goes on the shelf, then the files
-/// are rolled back. Files of other working copies or Git repositories are shelved on their own.
 fn shelve_working_copy(
-    project: &Project,
-    backend: &dyn Backend,
-    shelf: &Path,
-    name: &str,
-    paths: &[PathBuf],
+    _project: &Project,
+    _backend: &dyn Backend,
+    _shelf: &Path,
+    _name: &str,
+    _paths: &[PathBuf],
 ) -> IdeResult<ShelvedChangeList> {
-    let wc = crate::ops::svn::as_svn(backend)
-        .ok_or_else(|| ide_core::IdeError::invalid("Shelve Changes is available for Git and Subversion only"))?;
-    if paths.iter().any(|path| project.backend_of(path).is_none_or(|other| other.root() != wc.root())) {
-        return Err(ide_core::IdeError::invalid(
-            "select files of one Subversion working copy to shelve; shelve the others separately",
-        ));
-    }
-    let patch = wc.shelf_patch(paths)?;
-    keep_private(&project.root);
-    let entry = ide_vcs::shelf::save(shelf, name, wc.root(), backend.head_label(), &patch)?;
-    project.backend_recorded(backend, Some("Shelve"), |_| wc.shelf_revert(paths, &patch))?;
-    project.vcs_changed();
-    Ok(entry)
+    Err(ide_core::IdeError::invalid("Shelve Changes is available for Git repositories only"))
 }
 
-/// The Subversion working copy a shelved selection was made in, if it was.
 fn shelved_working_copy(
-    project: &Project,
-    selection: &ide_vcs::shelf::ShelfSelection,
+    _project: &Project,
+    _selection: &ide_vcs::shelf::ShelfSelection,
 ) -> Option<std::sync::Arc<dyn Backend>> {
-    project
-        .backend_at(Some(selection.repo.as_deref()?))
-        .filter(|backend| crate::ops::svn::as_svn(backend.as_ref()).is_some())
+    None
 }
 
 #[command(trust = always)]
@@ -3537,11 +3504,7 @@ pub async fn vcs_unshelve(
         let mut result = ApplyOutcome { applied: Vec::new(), conflicts: Vec::new() };
         for (selection, wc) in selections.iter().zip(&working_copies) {
             let outcome = match wc {
-                Some(backend) => project.backend_recorded(backend.as_ref(), Some("Unshelve"), |b| {
-                    let wc = crate::ops::svn::as_svn(b)
-                        .ok_or_else(|| ide_core::IdeError::invalid("not a Subversion working copy"))?;
-                    wc.unshelve(selection.patch())
-                })?,
+                Some(_) => return Err(ide_core::IdeError::invalid("Unshelve is available for Git repositories only")),
                 None => {
                     project.with_repo_recorded(selection.repo.as_deref(), Some("Unshelve"), |r| selection.apply(r))?
                 }
