@@ -36,17 +36,6 @@ import { highlightingLevelOf, setHighlightingLevel } from "@/editor/core/cm/loca
 // Language folders register their semantics by importing this module; lookups
 // elsewhere go through the re-exported `languageSemantics`.
 export { languageSemantics } from "./languages";
-// Registers each language's semantics (highlighting hooks, construct docs).
-import "./kotlin";
-import "./python";
-import "./php";
-import "./go";
-import "./java";
-import "./javascript";
-import "./cpp";
-import "./razor";
-import "./csharp";
-import "./rust";
 
 const semanticBackoff = featureBackoff();
 

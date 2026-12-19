@@ -27,24 +27,6 @@ describe("semanticRanges", () => {
     ]);
   });
 
-  it("applies the Python-specific static style without changing other languages", () => {
-    const input = { tokenTypes: ["property"], tokenModifiers: ["static"], data: [0, 0, 5, 0, 1] };
-    expect(semanticRanges(doc, input, false, "python")[0]?.className).toBe(
-      "cm-sem-property cm-sem-static cm-sem-python-static",
-    );
-    expect(semanticRanges(doc, input, false, "java")[0]?.className).toBe(
-      "cm-sem-property cm-sem-static cm-sem-java-static-field",
-    );
-  });
-
-  it("routes Python library symbols through its built-in name colour", () => {
-    const input = { tokenTypes: ["function"], tokenModifiers: ["defaultLibrary"], data: [0, 0, 3, 0, 1] };
-    expect(semanticRanges(doc, input, false, "python")[0]?.className).toBe(
-      "cm-sem-function cm-sem-builtin cm-sem-python-builtin",
-    );
-    expect(semanticRanges(doc, input, false, "typescript")[0]?.className).toBe("cm-sem-function cm-sem-builtin");
-  });
-
   it("ignores type and modifier names that only exist on Object.prototype", () => {
     const input = {
       tokenTypes: ["method", "toString"],
@@ -73,8 +55,8 @@ describe("semanticRanges", () => {
       data: [0, 0, 3, 0, 1, 0, 4, 3, 1, 1, 0, 8, 3, 0, 2],
     };
     expect(semanticRanges(doc, input, false, "typescript")).toEqual([
-      { from: 0, to: 3, className: "cm-sem-function cm-sem-declaration cm-sem-js-instance-method" },
-      { from: 4, to: 7, className: "cm-sem-function cm-sem-declaration cm-sem-js-instance-method" },
+      { from: 0, to: 3, className: "cm-sem-function cm-sem-declaration" },
+      { from: 4, to: 7, className: "cm-sem-function cm-sem-declaration" },
       // A library's method keeps the Predefined style.
       { from: 8, to: 11, className: "cm-sem-function cm-sem-builtin" },
     ]);

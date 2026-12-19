@@ -417,7 +417,6 @@ nav_document_file                            always             project_host bin
 nav_index_definitions                        always             project_host bindings async
 nav_inheritance                              always             project_host bindings async
 nav_inheritance_of                           always             project_host bindings async
-nav_python_library_imports                   always             project_host bindings async
 nav_resolve_module                           always             project_host bindings async
 open_project                                 always             project_host bindings async
 path_completions                             always             project_host bindings async

@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent } from "@testing-library/react";
-import "./semantic/kotlin";
 import { loadMarkdown, renderMarkup } from "./markdown";
 
 const signatureNameTarget = vi.fn(async (_decl: unknown, name: string, _lines: number) =>
@@ -31,22 +30,6 @@ describe("signature names", () => {
     expect(vec!.hasAttribute("data-doc-ref")).toBe(false);
     expect(signatureNameTarget.mock.calls.map((c) => c[1])).toEqual(["Vec", "Item"]);
     expect(signatureNameTarget).toHaveBeenCalledWith(decl, "Item", 1);
-  });
-
-  it("keeps Kotlin signature links scoped to the server's declaration lines after wrapping", async () => {
-    const fields = ['val label: String = join("a, b", "c")', "val contents: List<Item> = emptyList()"];
-    const signature = `internal data class Box<T>(${fields.join(", ")},) : Container<T>`;
-    const decl = { path: "/w/Box.kt", range: { start: { line: 2, col: 20 }, end: { line: 2, col: 23 } } };
-    const markup = { kind: "markdown" as const, value: ["```", signature, "```"].join("\n") };
-    const dom = renderMarkup(markup, "Kotlin", undefined, prepareDocSignature);
-    linkSignatureTypes(dom, "window", { markup, language: "Kotlin", source: async () => decl });
-    const item = () => [...dom.querySelectorAll("span")].find((el) => el.textContent === "Item");
-    await vi.waitFor(() => expect(item()).toBeDefined());
-    expect(dom.querySelector("code")?.textContent).toBe(
-      `internal data class Box<T>(\n    ${fields.join(",\n    ")},\n) : Container<T>`,
-    );
-    fireEvent.mouseOver(item()!);
-    await vi.waitFor(() => expect(signatureNameTarget).toHaveBeenCalledWith(decl, "Item", 1));
   });
 
   it("include the block closing the documentation after a rule (clangd)", async () => {

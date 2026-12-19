@@ -2,8 +2,7 @@ use super::blocking;
 use crate::Host;
 use crate::Project;
 use ide_command::command;
-use ide_core::{DocId, IdeResult, IpcPath, LanguageId, Location, Pos, RequestId};
-use ide_index::python_library::PythonImportCandidate;
+use ide_core::{DocId, IdeResult, IpcPath, LanguageId, Location, Pos};
 use ide_index::{ExtensionCount, FileMatch, IndexStatus, SymbolFilter, SymbolMatch};
 use ide_language::{CSS_VARIABLE, FileReference, WebReference};
 use ide_workspace::file_refs::{self, PathCompletion};
@@ -547,44 +546,6 @@ pub async fn web_unresolved_references(host: &Host, window: &str, doc: DocId) ->
     .await
 }
 
-/// Imports that bind `name` from the packages installed in the interpreter of the Python document
-/// `doc` (its workspace member's, else the project's): PyCharm's "Import this name" for library
-/// symbols, which basedpyright offers for the project and the standard library only. The first
-/// request indexes the interpreter's `site-packages` in the background, and a change there
-/// re-indexes it; a request waits for the index until cancelled.
-#[command(trust = always)]
-pub async fn nav_python_library_imports(
-    host: &Host,
-    window: &str,
-    doc: DocId,
-    name: String,
-    request: RequestId,
-) -> IdeResult<Vec<PythonImportCandidate>> {
-    let project = host.project(window)?;
-    let syntax = host.syntax();
-    let config_dir = host.config_dir.clone();
-    let token = host.begin_request(request);
-    let result = blocking(move || {
-        // A notebook cell is a document of the language servers only: `documents` holds what the
-        // editor opened, so ⌥↵ on a cell's unresolved name used to answer nothing.
-        let (language, path) = match project.documents.snapshot(doc) {
-            Ok(snap) => (snap.language, snap.path.0),
-            Err(e) => match project.lsp.cell_text(doc) {
-                Some(cell) => (cell.language, cell.path),
-                None => return Err(e),
-            },
-        };
-        if language.as_str() != "python" {
-            return Ok(Vec::new());
-        }
-        let _ = (config_dir, path, token, syntax, name);
-        Ok(Vec::new())
-    })
-    .await;
-    host.end_request(request);
-    result
-}
-
 ide_command::domain!(
     nav:
     find_dirs,
@@ -602,7 +563,6 @@ ide_command::domain!(
     nav_index_definitions,
     nav_inheritance,
     nav_inheritance_of,
-    nav_python_library_imports,
     nav_resolve_module,
     path_completions,
     recent_files,

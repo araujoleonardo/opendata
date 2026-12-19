@@ -127,13 +127,6 @@ export function anyServerBusy(): boolean {
   return spells.size > 0;
 }
 
-/** Whether one of the servers named `names` is mid-spell (starting or busy), like {@link anyServerBusy} for them only. */
-export function serverBusy(names: readonly string[]): boolean {
-  trackSpells();
-  for (const server of spells.keys()) if (names.includes(serverNames.get(server) ?? "")) return true;
-  return false;
-}
-
 /**
  * Calls `fn` when a server becomes ready after starting or after a long busy
  * spell (indexing), when earlier answers may have been incomplete. Short busy

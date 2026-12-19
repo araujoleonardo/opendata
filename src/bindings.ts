@@ -1197,14 +1197,6 @@ export const commands = {
 	 */
 	navInheritanceOf: (paths: string[]) => typedError<ClassInheritance[], IdeError>(__TAURI_INVOKE("nav_inheritance_of", { paths })),
 	/**
-	 *  Imports that bind `name` from the packages installed in the interpreter of the Python document
-	 *  `doc` (its workspace member's, else the project's): PyCharm's "Import this name" for library
-	 *  symbols, which basedpyright offers for the project and the standard library only. The first
-	 *  request indexes the interpreter's `site-packages` in the background, and a change there
-	 *  re-indexes it; a request waits for the index until cancelled.
-	 */
-	navPythonLibraryImports: (doc: DocId, name: string, request: RequestId) => typedError<PythonImportCandidate[], IdeError>(__TAURI_INVOKE("nav_python_library_imports", { doc, name, request })),
-	/**
 	 *  The file a Python import path (`a.b.c`, or `.x` relative to `from`) names; `None` when
 	 *  no project or content root has it.
 	 */
@@ -13819,12 +13811,6 @@ export type PythonFacts = {
 	classes: PythonClassFacts[],
 	/**  `# noinspection` comments, in source order. */
 	suppressions: PythonSuppression[],
-};
-
-/**  An import that binds a name: `from module import name`, or `import module` without `name`. */
-export type PythonImportCandidate = {
-	module: string,
-	name: string | null,
 };
 
 /**  A comment or string match added to a rename, with its line for the preview. */
