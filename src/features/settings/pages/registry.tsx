@@ -60,9 +60,7 @@ function toContribution(spec: PageSpec): SettingsPageContribution {
 }
 
 export function registerBuiltinPages(opts: { updates?: boolean; development?: boolean } = {}): () => void {
-  const pages = BUILTIN_PAGES.filter(
-    (page) => page.id !== "tools.mobilePairing" && page.id !== "tools.downloadSources",
-  );
+  const pages = BUILTIN_PAGES.filter((page) => page.id !== "tools.downloadSources");
   const disposeBuiltins = registerSettingsPages(pages.filter((spec) => spec !== UPDATES_PAGE).map(toContribution));
   // Code Style › <Language> pages come from the backend's language list, which plugins change.
   let live = true;

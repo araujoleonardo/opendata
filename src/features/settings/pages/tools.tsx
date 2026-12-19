@@ -18,7 +18,7 @@ import {
 } from "@/platform/workflowSettings";
 import { Button, Checkbox, IconButton, Input, Menu, type SelectOption, T } from "@/ui";
 import { FormGroup, NumberInput, Row, SearchLabel, Section, Select, SettingSelect, Toggle } from "../components/Form";
-import { useLabelMatch, usePageContext, useSetting, useSettingsFormFor } from "../components/context";
+import { useLabelMatch, useSetting } from "../components/context";
 import { selectPage, setQuery } from "../model/staging";
 import { MirrorPrefixRow } from "./DownloadSources";
 import { ReadAloudVoice } from "./ReadAloudVoice";
@@ -29,7 +29,6 @@ import terminalStyles from "./TerminalSettings.module.css";
 import { tx } from "@/platform/i18n";
 import { DEFAULT_WORKFLOW, TERMINAL_MAX_FPS_OPTIONS } from "@/platform/workflowSettings";
 import { DEFAULT_SETTINGS } from "../model/schema";
-import { updateWebSettings, useWebSettings } from "@/features/web/settings";
 
 export const TOOLS_GROUP = "Tools";
 
@@ -837,17 +836,6 @@ const dictationOptions: OptionSpec[] = [
   },
 ];
 
-function BrowserPopupOption() {
-  const page = usePageContext();
-  const form = useSettingsFormFor(page.pageId, page.scope);
-  const saved = useWebSettings((s) => s.showBrowserPopup);
-  const popup = form.useExternal("showBrowserPopup", saved, async (value) => {
-    updateWebSettings({ showBrowserPopup: value });
-    return value;
-  });
-  return <Toggle label="Show browser popup in the editor" checked={popup.value} onChange={popup.set} />;
-}
-
 export const TOOLS_PAGES: PageSpec[] = [
   {
     id: "tools.terminal",
@@ -1197,57 +1185,6 @@ export const TOOLS_PAGES: PageSpec[] = [
             key: "toolDownloads.configuredRegistriesOnly",
             label: "Use only the configured package registries",
             hint: "For a company registry such as Nexus or Artifactory: installing tools and agents never retries against the public npm registry when the configured one refuses or misses a package, and the IDE fetches nothing from Maven Central, npm, PyPI or crates.io itself (the JUnit launcher, dependency version completion).",
-          },
-        ],
-      },
-    ],
-  },
-  {
-    id: "tools.mobilePairing",
-    title: "Mobile Pairing",
-    group: TOOLS_GROUP,
-    order: 591,
-    keywords: ["phone", "mobile", "pair", "pairing", "relay", "iroh", "qr", "ios", "android", "self-hosted"],
-    sections: [
-      {
-        title: "Pairing Relay",
-        options: [
-          {
-            kind: "text",
-            key: "mobile.relayUrls",
-            label: "Relay URLs",
-            placeholder: "https://relay.example:3340",
-            hint: "Relay servers that phones and this computer pair through, separated by commas. Defaults to the built-in relay (https://122.51.164.233); run your own relay to cut latency or when the built-in one is unreachable. The server and the phone read their own configuration. Takes effect after a restart.",
-          },
-        ],
-      },
-    ],
-  },
-  {
-    id: "tools.webBrowsers",
-    title: "Web Browsers and Preview",
-    group: TOOLS_GROUP,
-    order: 607,
-    keywords: [
-      "browser",
-      "browsers",
-      "popup",
-      "floating",
-      "preview",
-      "html",
-      "editor",
-      "toolbar",
-      "bar",
-      "open in browser",
-    ],
-    sections: [
-      {
-        options: [
-          {
-            kind: "custom",
-            label: "Show browser popup in the editor",
-            keywords: ["floating browser bar", "browser popup", "HTML editor", "preview button"],
-            component: BrowserPopupOption,
           },
         ],
       },

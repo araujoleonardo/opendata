@@ -52,7 +52,6 @@ import { prefetchMarkdown } from "./markdown";
 import { outsideProjectBanner } from "./outsideProject";
 import {
   implementationGutter,
-  pythonStubGutter,
   registerNavigationActions,
   springAopGutter,
   springEventGutter,
@@ -184,7 +183,6 @@ export function activate(): () => void {
     }),
     // After the run icons (order 55), as their own gutter column.
     registerEditorContribution({ id: "lsp.lineMarkers", order: 56, extensions: implementationGutter }),
-    registerEditorContribution({ id: "lsp.pythonStubs", order: 57, extensions: pythonStubGutter }),
     registerEditorContribution({ id: "lsp.springBeans", order: 58, extensions: springBeanGutter }),
     registerEditorContribution({ id: "lsp.springAop", order: 59, extensions: springAopGutter }),
     registerEditorContribution({ id: "lsp.springEvents", order: 60, extensions: springEventGutter }),

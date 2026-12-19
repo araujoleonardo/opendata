@@ -25,7 +25,6 @@ import { activate as plugins } from "./plugins";
 import { activate as tools } from "./tools";
 import { activate as scratch } from "./scratch";
 import { activate as viewers } from "./viewers";
-import { activate as web } from "./web";
 import { activate as database } from "./database";
 import { activate as agents } from "./agents";
 import { activate as vim } from "./vim";
@@ -59,7 +58,6 @@ const features: Array<[string, Activate?]> = [
   ["tools", tools],
   ["scratch", scratch],
   ["viewers", viewers],
-  ["web", web],
   ["database", database],
   ["agents", agents],
   ["vim", vim],

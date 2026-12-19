@@ -20,7 +20,7 @@ export function activateSettingsPages(): () => void {
       order: 404.5,
       projectScope: true,
       defaultScope: "project",
-      keywords: ["sql", "data source", "database", "schema", "mybatis", "mapper", "resolve"],
+      keywords: ["sql", "data source", "database", "schema", "resolve"],
       component: lazyComponent(() => import("./SqlScopesPage").then((m) => m.SqlScopesPage)),
     },
   ]);

@@ -195,9 +195,6 @@ pub fn run() {
         if let Some(state) = webview.try_state::<AppState>() {
             let command = request.message.command();
             let authorized = match commands::trust_of(command) {
-                Some(_) if commands::retired(command) => {
-                    Err(ide_core::IdeError::not_found(format!("{command} is not available in OpenData")))
-                }
                 Some(trust) => state.host.authorize(webview.label(), trust),
                 // Tauri's own commands (events, channels, windows, the plugins `lib.rs` adds).
                 None if command.starts_with("plugin:") => Ok(()),

@@ -4380,7 +4380,6 @@ dependencies = [
  "ide-tools",
  "ide-vcs",
  "ide-vfs",
- "ide-web",
  "ide-workspace",
  "ignore",
  "image",
@@ -4788,22 +4787,6 @@ dependencies = [
  "trash",
  "windows-sys 0.61.2",
  "zip",
-]
-
-[[package]]
-name = "ide-web"
-version = "0.1.60"
-dependencies = [
- "dirs 6.0.0",
- "ide-core",
- "open",
- "percent-encoding",
- "serde",
- "specta",
- "tempfile",
- "tokio",
- "tracing",
- "uuid",
 ]
 
 [[package]]
@@ -6437,7 +6420,6 @@ dependencies = [
  "ide-tools",
  "ide-vcs",
  "ide-vfs",
- "ide-web",
  "ide-workspace",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",

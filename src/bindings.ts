@@ -443,8 +443,6 @@ export const commands = {
 	appUpdateWindowReady: (ready: boolean, systemLocale: string) => typedError<null, IdeError>(__TAURI_INVOKE("app_update_window_ready", { ready, systemLocale })),
 	/**  Applies a (previewed) workspace edit, e.g. after rename confirmation. */
 	applyWorkspaceEdit: (edit: WorkspaceEdit) => typedError<null, IdeError>(__TAURI_INVOKE("apply_workspace_edit", { edit })),
-	/**  ASP.NET Core route sources (controllers, Minimal APIs, Razor Pages) for the request-path index. */
-	aspnetRouteSources: () => typedError<RouteSource[], IdeError>(__TAURI_INVOKE("aspnet_route_sources")),
 	/**  Read-only, and the welcome window shows it too: no project needed. */
 	cachesLocalDataInfo: () => typedError<LocalDataInfo, IdeError>(__TAURI_INVOKE("caches_local_data_info")),
 	/**  Schedules the invalidation for the next start (`None` cancels a pending one). */
@@ -504,8 +502,6 @@ export const commands = {
 	/**  Writes text locally, without WebView user-activation requirements. */
 	clipboardWriteText: (text: string) => typedError<null, IdeError>(__TAURI_INVOKE("clipboard_write_text", { text })),
 	closeProject: () => __TAURI_INVOKE<void>("close_project"),
-	/**  Cucumber feature files and step definition files, for step navigation. */
-	cucumberSources: () => typedError<StepSource[], IdeError>(__TAURI_INVOKE("cucumber_sources")),
 	dbApplyEdits: (id: string, schema: string, table: string, edits: DbRowEdit[]) => typedError<number | null, IdeError>(__TAURI_INVOKE("db_apply_edits", { id, schema, table, edits })),
 	dbApproveDucklakeSource: (source: DataSource_Deserialize) => typedError<null, IdeError>(__TAURI_INVOKE("db_approve_ducklake_source", { source })),
 	/**  Records the exact helper and destination reviewed in the local data-source dialog. */
@@ -1201,46 +1197,6 @@ export const commands = {
 	 */
 	navInheritanceOf: (paths: string[]) => typedError<ClassInheritance[], IdeError>(__TAURI_INVOKE("nav_inheritance_of", { paths })),
 	/**
-	 *  Rename of the pytest fixture at `pos`: its definition, every place that gets it and the
-	 *  reads of those parameters in their functions; or the parameter or fixture the new name
-	 *  would clash with. Cancellable.
-	 */
-	navPytestFixtureRename: (doc: DocId, pos: Pos, newName: string, request: RequestId) => typedError<PytestFixtureRename, IdeError>(__TAURI_INVOKE("nav_pytest_fixture_rename", { doc, pos, newName, request })),
-	/**
-	 *  The pytest fixture at `pos` (its definition, a place asking for it, or a read of such a
-	 *  parameter in a function body), without searching the project: what Rename renames.
-	 */
-	navPytestFixtureTarget: (doc: DocId, pos: Pos) => typedError<{
-	name: string,
-	/**
-	 *  The name at the position: a definition, a place asking for the fixture, or a read of
-	 *  such a parameter in a function body.
-	 */
-	range: Range,
-	definition: Location,
-	/**  Defined in the project (not by a plugin or pytest): it may be renamed. */
-	inProject: boolean,
-	/**  Named by its function (no `name=`): Python code may refer to the function too. */
-	functionName: boolean,
-} | null, IdeError>(__TAURI_INVOKE("nav_pytest_fixture_target", { doc, pos })),
-	/**
-	 *  Find Usages of the pytest fixture at `pos` (its definition, or a place asking for it): every
-	 *  test and fixture parameter, `usefixtures` and `getfixturevalue` string that gets it.
-	 *  None when `pos` names no fixture. Cancellable.
-	 */
-	navPytestFixtureUsages: (doc: DocId, pos: Pos, request: RequestId) => typedError<{
-	name: string,
-	definition: Location,
-	/**  Every place that gets this fixture: parameters, `usefixtures` and `getfixturevalue` strings. */
-	usages: Location[],
-} | null, IdeError>(__TAURI_INVOKE("nav_pytest_fixture_usages", { doc, pos, request })),
-	/**
-	 *  pytest fixtures at `pos` of a Python document: the definition pytest uses for the fixture
-	 *  named there (a test's parameter, a `usefixtures` / `getfixturevalue` string), and the
-	 *  fixtures visible where a fixture name goes, for completion.
-	 */
-	navPytestFixtures: (doc: DocId, pos: Pos) => typedError<PytestFixtureAt, IdeError>(__TAURI_INVOKE("nav_pytest_fixtures", { doc, pos })),
-	/**
 	 *  Imports that bind `name` from the packages installed in the interpreter of the Python document
 	 *  `doc` (its workspace member's, else the project's): PyCharm's "Import this name" for library
 	 *  symbols, which basedpyright offers for the project and the standard library only. The first
@@ -1249,11 +1205,6 @@ export const commands = {
 	 */
 	navPythonLibraryImports: (doc: DocId, name: string, request: RequestId) => typedError<PythonImportCandidate[], IdeError>(__TAURI_INVOKE("nav_python_library_imports", { doc, name, request })),
 	/**
-	 *  The stub (`.pyi`) of a Python document, or the implementation of a stub, and the
-	 *  functions and classes declared in both: PyCharm's stub gutter markers.
-	 */
-	navPythonStubs: (doc: DocId) => typedError<PythonStubLinks, IdeError>(__TAURI_INVOKE("nav_python_stubs", { doc })),
-	/**
 	 *  The file a Python import path (`a.b.c`, or `.x` relative to `from`) names; `None` when
 	 *  no project or content root has it.
 	 */
@@ -1261,8 +1212,6 @@ export const commands = {
 	openProject: (path: string) => typedError<ProjectInfo_Serialize, IdeError>(__TAURI_INVOKE("open_project", { path })),
 	/**  Files and folders that continue `prefix`, a path being typed in `from`. */
 	pathCompletions: (from: IpcPath, prefix: string) => typedError<PathCompletion[], IdeError>(__TAURI_INVOKE("path_completions", { from, prefix })),
-	/**  Laravel and Symfony route sources for the request-path index of Search Everywhere. */
-	phpRouteSources: () => typedError<RouteSource[], IdeError>(__TAURI_INVOKE("php_route_sources")),
 	/**  An activation event from the UI: `kind` is `language`, `file` (project-relative path) or `view`. */
 	pluginActivationEvent: (kind: string, value: string) => typedError<null, IdeError>(__TAURI_INVOKE("plugin_activation_event", { kind, value })),
 	/**
@@ -1608,8 +1557,6 @@ export const commands = {
 	 *  edited (not yet applied); the response status, or why there was none.
 	 */
 	proxyCheckConnection: (proxy: ProxySettings, url: string) => typedError<string, IdeError>(__TAURI_INVOKE("proxy_check_connection", { proxy, url })),
-	/**  Flask and FastAPI sources for the request-path index of Search Everywhere. */
-	pythonRouteSources: () => typedError<RouteSource[], IdeError>(__TAURI_INVOKE("python_route_sources")),
 	/**  Recently opened files, most recent first (⌘E). */
 	recentFiles: () => typedError<IpcPath[], IdeError>(__TAURI_INVOKE("recent_files")),
 	/**
@@ -1766,8 +1713,6 @@ export const commands = {
 	spellSaveToDictionary: (dictionary: string, word: string) => typedError<string, IdeError>(__TAURI_INVOKE("spell_save_to_dictionary", { dictionary, word })),
 	/**  Replacements for a misspelt `word`, best first (Typo › Change to…). */
 	spellSuggest: (word: string) => typedError<string[], IdeError>(__TAURI_INVOKE("spell_suggest", { word })),
-	/**  Spring Web mapping sources for the request-path index of Search Everywhere. */
-	springRouteSources: () => typedError<RouteSource[], IdeError>(__TAURI_INVOKE("spring_route_sources")),
 	/**  Answers an `IdeEvent::Askpass` prompt (`None`: cancelled); every window drops it. */
 	sshAskpassAnswer: (id: number, answer: string | null, remember: boolean) => __TAURI_INVOKE<void>("ssh_askpass_answer", { id, answer, remember }),
 	/**  `Some` means legacy credentials remain in plaintext on this host. */
@@ -2233,8 +2178,6 @@ export const commands = {
 	vcsWorktrees: (repo: string | null) => typedError<Worktree[], IdeError>(__TAURI_INVOKE("vcs_worktrees", { repo })),
 	/**  Create Patch › Save to file. */
 	vcsWritePatch: (path: string, patch: string, encoding: string | null) => typedError<null, IdeError>(__TAURI_INVOKE("vcs_write_patch", { path, patch, encoding })),
-	/**  The browsers installed on this machine. */
-	webBrowsers: () => typedError<Browser[], IdeError>(__TAURI_INVOKE("web_browsers")),
 	/**
 	 *  Custom properties declared in `doc` (from its current text, first) and in the project's
 	 *  other stylesheets (from the index, so kept up to date as files change).
@@ -2245,17 +2188,8 @@ export const commands = {
 	reference: WebReference,
 	targets: Location[],
 } | null, IdeError>(__TAURI_INVOKE("web_goto", { doc, pos })),
-	/**  Opens `url` in `browser` (an id from `web_browsers`), or the default browser. */
-	webOpen: (url: string, browser: string | null) => typedError<null, IdeError>(__TAURI_INVOKE("web_open", { url, browser })),
-	/**  Whether `url` (a server on this machine) answers with an HTML document, i.e. has a page to open. */
-	webServesPage: (url: string) => typedError<boolean, IdeError>(__TAURI_INVOKE("web_serves_page", { url })),
 	/**  Paths in an HTML document or stylesheet that name no existing file. */
 	webUnresolvedReferences: (doc: DocId) => typedError<FileReference[], IdeError>(__TAURI_INVOKE("web_unresolved_references", { doc })),
-	/**
-	 *  The built-in server's URL for `path` (started on first use). A file whose language is
-	 *  HTML (Settings › File Types can make it so) is served as a page, whatever its extension.
-	 */
-	webUrl: (path: IpcPath) => typedError<string, IdeError>(__TAURI_INVOKE("web_url", { path })),
 	/**
 	 *  Acquires the interactive prompt turn for a batch close and brings this window forward.
 	 *  Returns `false` if the batch was cancelled while waiting.
@@ -5716,13 +5650,6 @@ export type BreadcrumbsSettings = {
 	placement?: string,
 	/**  Language ids breadcrumbs are turned off for. */
 	disabledLanguages?: string[],
-};
-
-/**  An installed browser. */
-export type Browser = {
-	/**  `chrome`, `firefox`, `safari`, `edge`, `brave`, `chromium`. */
-	id: string,
-	name: string,
 };
 
 export type BuildInfo = {
@@ -13869,63 +13796,6 @@ export type PushTargetChoices = {
 
 export type PushTargetState = "ready" | "diverged" | "fetchRequired";
 
-export type PytestFixtureAt = {
-	/**  The fixture name at the position, and the definition pytest uses for it. */
-	reference: PytestFixtureReference | null,
-	/**
-	 *  At a place a fixture name goes (a test's parameters, a `usefixtures` string): the
-	 *  fixtures visible there, nearest first.
-	 */
-	completions: PytestFixtureItem[] | null,
-};
-
-export type PytestFixtureItem = {
-	name: string,
-	/**  The file defining it. */
-	path: IpcPath,
-};
-
-export type PytestFixtureReference = {
-	name: string,
-	range: Range,
-	/**  None when no visible module defines it (`request`, a fixture from a hook). */
-	definition: Location | null,
-};
-
-export type PytestFixtureRename = {
-	edit: WorkspaceEdit,
-	/**
-	 *  A parameter or fixture that already has the new name, which the rename would clash with
-	 *  (the edit is empty then).
-	 */
-	clash: Location | null,
-};
-
-/**
- *  The pytest fixture at a position, found without searching the project (for Rename to
- *  decide what it renames before asking for the new name).
- */
-export type PytestFixtureTarget = {
-	name: string,
-	/**
-	 *  The name at the position: a definition, a place asking for the fixture, or a read of
-	 *  such a parameter in a function body.
-	 */
-	range: Range,
-	definition: Location,
-	/**  Defined in the project (not by a plugin or pytest): it may be renamed. */
-	inProject: boolean,
-	/**  Named by its function (no `name=`): Python code may refer to the function too. */
-	functionName: boolean,
-};
-
-export type PytestFixtureUsages = {
-	name: string,
-	definition: Location,
-	/**  Every place that gets this fixture: parameters, `usefixtures` and `getfixturevalue` strings. */
-	usages: Location[],
-};
-
 /**  A class definition and the methods it declares. */
 export type PythonClassFacts = {
 	name: string,
@@ -14040,14 +13910,6 @@ export type PythonSettings = {
 	 *  unless the run sets it); off: matplotlib's own window.
 	 */
 	showPlotsInToolWindow?: boolean,
-};
-
-export type PythonStubLinks = {
-	/**  The stub of a `.py` document, the implementation of a `.pyi` one. */
-	counterpart: IpcPath | null,
-	links: StubLink[],
-	/**  Every place the counterpart was looked for: a change to one of them may change the answer. */
-	candidates: IpcPath[],
 };
 
 /**
@@ -14561,11 +14423,6 @@ export type Risk =
 "high";
 
 export type RootKind = "source" | "test" | "resources" | "testResources" | "excluded";
-
-export type RouteSource = {
-	path: IpcPath,
-	text: string,
-};
 
 export type RubySettings = {
 	/**  Project interpreter executable; empty = auto-detect (`.ruby-version`, mise / asdf, else `ruby` on PATH). */
@@ -15820,13 +15677,6 @@ export type StatusMenuEntry =
 /**  Runs one of the plugin's commands with `argument`. */
 { kind: "action"; label: string; description: string | null; command: string; argument: string | null } | { kind: "separator" } | { kind: "header"; label: string };
 
-export type StepSource = {
-	path: IpcPath,
-	text: string,
-	/**  A Gherkin `.feature` file; otherwise a script defining steps. */
-	feature: boolean,
-};
-
 /**  Structural ranges around a position (selection, move / complete statement). */
 export type StructuralRanges = {
 	/**  Extend Selection chain, innermost first (shrink = walk it backwards). */
@@ -15849,18 +15699,6 @@ export type StructureSupport = {
 	tree: boolean,
 	/**  A `locals.scm` query is bundled. */
 	locals: boolean,
-};
-
-/**  A declaration of the document and its counterpart in the other file. */
-export type StubLink = {
-	/**  Qualified name, `Class.method`. */
-	name: string,
-	/**  The declaration's identifier in the document. */
-	range: Range,
-	/**  The declaration's whole extent in the document. */
-	extent: Range,
-	/**  The counterpart's identifier in `PythonStubLinks::counterpart`. */
-	target: Range,
 };
 
 /**  Subagent summary in the scope selector. */

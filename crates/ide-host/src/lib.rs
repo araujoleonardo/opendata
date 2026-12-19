@@ -130,9 +130,6 @@ pub struct Host {
     pub ssh: Arc<ide_ssh::SshManager>,
     /// What child processes get beyond this process's environment (Reload Environment, `remoteEnv`).
     pub environment: environment::Environment,
-    /// The built-in web server (Open In › Browser, the editor's browser bar). On a remote host the
-    /// client forwards its ports.
-    pub web: ide_web::WebServer,
     /// The HTTP proxy's saved password (see `proxy.rs`).
     proxy_password: ide_ssh::secrets::SecretFile,
     /// Settings Sync's WebDAV password (see `ops::settings_sync`).
@@ -314,7 +311,6 @@ impl Host {
             agent_secrets: Arc::new(agent_secrets::AgentSecrets::new(&data_dir)),
             ssh,
             environment: environment::Environment::new(project_environment, local_data_dir.clone()),
-            web: ide_web::WebServer::new(),
             global_settings,
             warned_settings_files: Mutex::default(),
             dependency_versions: Arc::new(ide_workspace::dependencies::VersionCache::new(

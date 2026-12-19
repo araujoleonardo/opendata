@@ -18,14 +18,12 @@ pub mod fs;
 pub mod hotkeys;
 pub mod input_method;
 pub mod lsp;
-pub mod nav;
 pub mod net;
 pub mod notification;
 pub mod perf;
 pub mod plugin;
 pub mod ssh;
 pub mod vcs;
-pub mod web;
 pub mod window;
 pub mod window_drag;
 pub mod window_group;
@@ -196,14 +194,12 @@ fn catalogue() -> (tauri_specta::Commands<tauri::Wry>, Vec<Command>) {
         desktop hotkeys;
         desktop input_method;
         desktop lsp;
-        desktop nav;
         desktop net;
         desktop notification;
         desktop perf;
         desktop plugin;
         desktop ssh;
         desktop vcs;
-        desktop web;
         desktop window;
         desktop window_drag;
         desktop window_group;
@@ -225,23 +221,6 @@ pub fn declarations() -> &'static [Command] {
     &DECLARATIONS
 }
 
-/// `command_names!({} [a b])`: `&["a", "b"]`, from a domain's `@names`.
-macro_rules! command_names {
-    ({} [$($n:ident)*]) => { &[$(stringify!($n)),*] };
-}
-pub(crate) use command_names;
-
-/// Domains of the application development tools the desktop no longer offers.
-const RETIRED_DOMAINS: &[&[&str]] = &[nav::__desktop_domain!(@names [crate::commands::command_names] {})];
-
-/// Shared commands exempted from `RETIRED_DOMAINS`.
-const RETAINED: &[&str] = &[];
-
-/// Whether the desktop refuses `command` because its tool was retired.
-pub fn retired(command: &str) -> bool {
-    !RETAINED.contains(&command) && RETIRED_DOMAINS.iter().any(|domain| domain.contains(&command))
-}
-
 /// The trust class `command` declares; `None` for a name no command has.
 pub fn trust_of(command: &str) -> Option<TrustClass> {
     let declarations = declarations();
@@ -250,9 +229,9 @@ pub fn trust_of(command: &str) -> Option<TrustClass> {
 
 #[cfg(test)]
 mod tests {
-    /// The database client refuses the retired tools and keeps what its views call.
+    /// The database client keeps the commands its views call.
     #[test]
-    fn retires_application_development_commands_only() {
+    fn keeps_database_workbench_commands() {
         for name in [
             "fs_free_name",
             "term_system_env",
@@ -265,7 +244,7 @@ mod tests {
             "settings_get",
             "open_project",
         ] {
-            assert!(super::trust_of(name).is_some() && !super::retired(name), "{name}");
+            assert!(super::trust_of(name).is_some(), "{name}");
         }
     }
 

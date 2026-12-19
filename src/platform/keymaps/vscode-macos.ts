@@ -405,7 +405,6 @@ export const vscodeMacos: Record<string, string[]> = {
   "run.updateApplication": [],
   "run.rerun": [],
   "coverage.manageReports": [],
-  "web.openInBrowser": [],
   "debug.toggleBreakpoint": ["F9"],
   "debug.toggleBreakpointEnabled": [],
   "debug.viewBreakpoints": [],

@@ -23,12 +23,6 @@ const OFF_MAIN_THREAD: &[&str] = &[
     "vcs_shelf_rename",
     "vcs_shelf_patch",
     "vcs_changelists_load",
-    "run_save_configs",
-    "run_templates",
-    "run_save_templates",
-    "run_import_sources",
-    "run_import_configs",
-    "run_env_files",
     "agent_custom_import",
     "agent_custom_remove",
     "agent_custom_save",
@@ -61,10 +55,6 @@ const OFF_MAIN_THREAD: &[&str] = &[
     "plugin_secrets",
     "plugin_set_active_file",
     "plugin_set_secret",
-    "spring_route_sources",
-    "python_route_sources",
-    "php_route_sources",
-    "aspnet_route_sources",
 ];
 
 #[test]

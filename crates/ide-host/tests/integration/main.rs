@@ -57,7 +57,6 @@ mod plugin_web_tabs;
 mod plugin_workbench;
 mod pom_encoding;
 mod properties;
-mod pytest_fixtures;
 mod python_move;
 mod python_rename_comments;
 mod python_signature;

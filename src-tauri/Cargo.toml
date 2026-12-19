@@ -53,7 +53,6 @@ ide-sdk.workspace = true
 ide-net.workspace = true
 ide-agent.workspace = true
 ide-db.workspace = true
-ide-web.workspace = true
 ide-ssh.workspace = true
 ide-host.workspace = true
 ide-command.workspace = true

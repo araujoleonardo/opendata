@@ -3,7 +3,6 @@
 //! and the command's arguments, and streams through [`Emit`] callbacks.
 
 pub mod agent;
-pub mod bdd;
 pub mod bytes;
 pub mod db;
 pub mod doc;
@@ -14,11 +13,7 @@ pub mod host_metrics;
 pub mod lsp;
 pub mod nav;
 pub mod project;
-pub mod pytest_fixtures;
-mod python;
-pub mod python_stubs;
 pub mod refactor;
-pub mod routes;
 pub mod rst;
 pub mod search;
 pub mod settings_sync;
@@ -28,7 +23,6 @@ pub mod syntax;
 pub mod term;
 pub mod tools;
 pub mod vcs;
-pub mod web;
 
 use crate::Host;
 use ide_core::{IdeError, IdeResult};
@@ -91,7 +85,6 @@ ide_command::domains!(
     tools: crate::ops::tools,
     vcs: crate::ops::vcs,
     vcs_commands: crate::ops::vcs::commands,
-    web: crate::ops::web,
 );
 
 /// A blocking task that panicked or was cancelled, as the error a command returns.
