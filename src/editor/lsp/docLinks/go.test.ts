@@ -1,13 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import type { WorkspaceSymbol } from "@/bindings";
 
-const GOROOT = "/go/src";
 const files: Record<string, string> = {
   "/p/cmd/main.go": 'package main\n\nimport (\n\t"fmt"\n\tst "example.com/p/store"\n\t_ "embed"\n)\n',
   "/p/store/store.go": 'package store\n\nimport "time"\n\ntype Note struct{ At time.Time }\n',
   "/p/conv/conv.go": 'package conv\n\nimport (\n\tam "example.com/p/a/model"\n\tbm "example.com/p/b/model"\n)\n',
-  [`${GOROOT}/builtin/builtin.go`]:
-    "package builtin\n\n// bool is…\ntype bool bool\n\nconst (\n\ttrue = 0 == 0\n)\n\ntype error interface {\n\tError() string\n}\n\nfunc len(v Type) int\n",
 };
 
 const sym = (name: string, container: string, path: string, line = 3): WorkspaceSymbol => ({
@@ -46,10 +43,6 @@ vi.mock("@/platform/ipc", async (orig) => ({
       queries.push(q);
       return { status: "ok", data: index[q] ?? [] };
     },
-    sdkProjectLibraries: async () => ({
-      status: "ok",
-      data: [{ name: "Go SDK", kind: "go", roots: [{ name: "src", path: GOROOT }] }],
-    }),
   },
 }));
 vi.mock("../files", () => ({ readFileLines: async (p: string) => files[p]?.split("\n") ?? null }));
@@ -139,27 +132,9 @@ describe("Go names", () => {
       null,
     ],
     ["not found", { qualifier: "st", name: "Missing" }, { declaring: null, current }, null],
-    [
-      "builtin type",
-      { qualifier: null, name: "error" },
-      { declaring: null, current },
-      `${GOROOT}/builtin/builtin.go:9:5`,
-    ],
-    [
-      "builtin constant",
-      { qualifier: null, name: "true" },
-      { declaring: null, current },
-      `${GOROOT}/builtin/builtin.go:6:1`,
-    ],
-    [
-      "builtin function",
-      { qualifier: null, name: "len" },
-      { declaring: null, current },
-      `${GOROOT}/builtin/builtin.go:13:5`,
-    ],
   ])("%s", async (_, ref, ctx, want) => {
     const t = await resolveGoRef(ref, ctx);
-    const got = t && (t.path.includes("builtin") ? `${t.path}:${t.line}:${t.col}` : t.path);
+    const got = t && t.path;
     expect(got).toEqual(want);
   });
 

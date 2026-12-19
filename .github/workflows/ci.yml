@@ -60,13 +60,12 @@ jobs:
           ci='^\.github/(workflows/ci\.yml|actions/)'
           docs='^(docs/|\.agents/|\.claude/|\.idea/|\.github/ISSUE_TEMPLATE/|\.github/pull_request_template\.md$|[^/]+\.md$|LICENSE$|NOTICE$)'
           # Frontend-only paths. The Rust code embeds a few files under src/; those stay out.
-          web='^(src/|e2e/|perf/|public/|scripts/|smoke/|evals/|index\.html$|vite\.config\.ts$|tsconfig[^/]*\.json$|knip\.ts$|playwright\.config\.ts$|\.oxlintrc\.json$|\.oxfmtrc\.json$)'
+          web='^(src/|e2e/|perf/|public/|scripts/|index\.html$|vite\.config\.ts$|tsconfig[^/]*\.json$|knip\.ts$|playwright\.config\.ts$|\.oxlintrc\.json$|\.oxfmtrc\.json$)'
           embedded='^src/(bindings\.ts|styles/tokens\.css|features/plugins/views/frame-bridge\.js|platform/keymaps/)'
           # Paths the frontend checks never read...
           backend='^(crates/|src-tauri/|sdk/|wit/|java/|fixtures/|Cargo\.(toml|lock)$|deny\.toml$|rustfmt\.toml$|rust-toolchain(\.toml)?$|\.cargo/)'
-          # ...except these, which frontend tests and e2e fixtures load (the crate manifests:
-          # scripts/smoke-paths.test.ts, through cargo metadata).
-          read_by_web='^(fixtures/(folding|django-app)/|crates/ide-host/src/bin/openidea-plugin/theme-template/|(crates/[^/]+/)?Cargo\.toml$|crates/ide-plugin/tests/fixtures/|crates/ide-db/(src|tests/fixtures)/snowflake/|src-tauri/(icons|capabilities)/|src-tauri/tauri\.conf\.json$)'
+          # ...except these, which frontend tests and e2e fixtures load.
+          read_by_web='^(fixtures/(folding|django-app)/|crates/ide-host/src/bin/openidea-plugin/theme-template/|crates/ide-plugin/tests/fixtures/|crates/ide-db/(src|tests/fixtures)/snowflake/|src-tauri/(icons|capabilities)/|src-tauri/tauri\.conf\.json$)'
           # What the browser app and its e2e tests are built from.
           app='^(src/|e2e/|public/|index\.html$|vite\.config\.ts$|tsconfig\.json$|playwright\.config\.ts$|package\.json$|pnpm-(lock|workspace)\.yaml$|crates/ide-plugin/tests/fixtures/|src-tauri/(icons|capabilities)/|src-tauri/tauri\.conf\.json$)'
           # The plugin workspaces: the SDK, the plugins, their interface and the host's fixture plugins.
@@ -136,44 +135,11 @@ jobs:
           fi
       - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with: { tool: nextest }
-      # ide-sdk's .NET status test and crates/ide-coverage/tests/dotnet_cli.rs run the real `dotnet`
-      # CLI; with CI set they fail, not skip, when it is missing.
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          dotnet-version: 10.0.x
-      # crates/ide-profiler/tests/dotnet_trace.rs and dotnet_diag.rs run the real .NET diagnostics
-      # tools; with CI set they fail, not skip, when DOTNET_TRACE / DOTNET_COUNTERS / DOTNET_GCDUMP is missing.
-      - name: .NET diagnostics tools
-        shell: bash
-        run: |
-          ext=; [ "$RUNNER_OS" = Windows ] && ext=.exe
-          for tool in dotnet-trace dotnet-counters dotnet-gcdump; do
-            dotnet tool install --tool-path "$RUNNER_TEMP/$tool" --version 10.0.750501 "$tool"
-            var=$(echo "$tool" | tr 'a-z-' 'A-Z_')
-            echo "$var=$RUNNER_TEMP/$tool/$tool$ext" >> "$GITHUB_ENV"
-          done
-      # The T4 test runs the real `t4` (dotnet-t4); with CI set it fails, not skips, when it is missing.
-      - name: dotnet-t4
-        shell: bash
-        run: |
-          ext=; [ "$RUNNER_OS" = Windows ] && ext=.exe
-          dotnet tool install --tool-path "$RUNNER_TEMP/dotnet-t4" --version 3.0.0 dotnet-t4
-          echo "T4=$RUNNER_TEMP/dotnet-t4/t4$ext" >> "$GITHUB_ENV"
       - name: Linux deps
         if: runner.os == 'Linux'
         run: |
-          pkgs=(libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf subversion sqlite3)
+          pkgs=(libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf)
           dpkg -s "${pkgs[@]}" >/dev/null 2>&1 || { sudo apt-get update && sudo apt-get install -y "${pkgs[@]}"; }
-      # The Subversion tests run the real svn, svnadmin and svnserve (and sqlite3, to write a
-      # working copy's database); with CI set they fail instead of skipping when these are
-      # missing. Linux gets them with the deps above; macOS has sqlite3. Windows runners skip them.
-      - name: Subversion (macOS)
-        if: runner.os == 'macOS'
-        run: command -v svnadmin >/dev/null || brew install subversion
-      - name: Subversion version
-        if: runner.os != 'Windows'
-        shell: bash
-        run: svn --version --quiet && svnadmin --version --quiet && svnserve --version --quiet && sqlite3 --version
       # tauri-build checks that frontendDist exists.
       - run: mkdir -p dist
         shell: bash
@@ -185,79 +151,6 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       # Test fixtures write LF files; keep Git from converting them on checkout.
       - run: git config --global core.autocrlf false
-      - name: Restore Maven artifacts for Java build tests
-        id: jbuild-maven-cache
-        if: runner.environment == 'github-hosted'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/jbuild-maven-repository
-          key: jbuild-maven-v2-${{ runner.os }}-${{ hashFiles('crates/ide-build/tests/fixtures/jbuild-maven/**/pom.xml') }}
-      - name: Prepare Maven artifacts for Java build tests
-        id: jbuild-maven
-        if: runner.environment == 'github-hosted'
-        timeout-minutes: 5
-        shell: bash
-        env:
-          CACHE_HIT: ${{ steps.jbuild-maven-cache.outputs.cache-hit }}
-        run: |
-          if [[ -z "${JAVA_HOME:-}" || ! -d "$JAVA_HOME/bin" ]] || ! command -v mvn >/dev/null; then
-            exit 0
-          fi
-          export MAVEN_OPTS="${MAVEN_OPTS:+$MAVEN_OPTS }-Dmaven.repo.local=$RUNNER_TEMP/jbuild-maven-repository"
-          echo "MAVEN_OPTS=$MAVEN_OPTS" >> "$GITHUB_ENV"
-          if [[ "$CACHE_HIT" == true ]]; then
-            exit 0
-          fi
-          # The Java tests read the compiler descriptor and run Maven launch and rebuild.
-          for delay in 0 10 30; do
-            sleep "$delay"
-            if mvn -B -ntp -U -N -f crates/ide-build/tests/fixtures/jbuild-maven/pom.xml \
-              clean resources:resources compiler:compile \
-              org.apache.maven.plugins:maven-dependency-plugin:3.8.1:get \
-              -Dartifact=org.slf4j:slf4j-api:1.7.36; then
-              echo "prepared=true" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-          done
-          exit 1
-      - name: Save Maven artifacts for Java build tests
-        if: steps.jbuild-maven.outputs.prepared == 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/jbuild-maven-repository
-          key: ${{ steps.jbuild-maven-cache.outputs.cache-primary-key }}
-      # python_yappi.rs profiles real runs. Self-hosted runners have no setup-python; without
-      # YAPPI_PYTHON those tests return early.
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        if: runner.environment == 'github-hosted'
-        id: yappi-python
-        with: { python-version: "3.12", update-environment: false }
-      - name: Install yappi for the Python profiler tests
-        if: steps.yappi-python.outputs.python-path != ''
-        shell: bash
-        env:
-          PYTHON: ${{ steps.yappi-python.outputs.python-path }}
-        run: |
-          "$PYTHON" -m venv "$RUNNER_TEMP/yappi-venv"
-          venv_py="$RUNNER_TEMP/yappi-venv/bin/python"
-          [ -x "$venv_py" ] || venv_py="$RUNNER_TEMP/yappi-venv/Scripts/python.exe"
-          "$venv_py" -m pip install yappi==1.7.6
-          echo "YAPPI_PYTHON=$venv_py" >> "$GITHUB_ENV"
-      # python_memray.rs profiles real runs. memray has no Windows build.
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        if: runner.os != 'Windows' && runner.environment == 'github-hosted'
-        id: memray-python
-        with: { python-version: "3.12", update-environment: false }
-      - name: Install memray for the Python profiler tests
-        # Self-hosted runners have no setup-python; without MEMRAY_PYTHON those tests return early.
-        if: steps.memray-python.outputs.python-path != ''
-        shell: bash
-        env:
-          PYTHON: ${{ steps.memray-python.outputs.python-path }}
-        run: |
-          "$PYTHON" -m venv "$RUNNER_TEMP/memray-venv"
-          "$RUNNER_TEMP/memray-venv/bin/python" -m pip install memray==1.21.0
-          echo "MEMRAY_PYTHON=$RUNNER_TEMP/memray-venv/bin/python" >> "$GITHUB_ENV"
       - run: cargo nextest run --workspace --no-fail-fast
       # nextest skips doctests; ide-command's are its compile-fail tests.
       - if: runner.os == 'Linux'
@@ -353,9 +246,6 @@ jobs:
     runs-on: ${{ vars.SELFHOSTED_RUNNERS == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted", "openidea-selfhosted"]') || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # scripts/smoke-paths.test.ts runs `cargo metadata`, which is not preinstalled in the runner container.
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        if: runner.environment == 'self-hosted'
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with: { version: 11 }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -363,12 +253,6 @@ jobs:
           node-version: 22
           cache: ${{ runner.environment != 'self-hosted' && 'pnpm' || '' }}
           package-manager-cache: ${{ runner.environment != 'self-hosted' }}
-      # src/features/dotnet/edit.test.ts and *.cli.test.ts run the real `dotnet` CLI; with CI set they fail, not skip, when it is missing.
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          dotnet-version: |
-            10.0.x
-            11.0.x
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm lint

@@ -20,8 +20,7 @@ vi.mock("../controller", async () => {
 const { KINDS } = vi.hoisted(() => ({
   KINDS: {} as Record<string, { kind: "class" | "interface"; springBoot?: boolean }>,
 }));
-// The JVM presentation batch is covered in filePresentation.cache.test.tsx; here the
-// resolved presentation is staged per path and the real icon mapping still runs.
+// Here the resolved presentation is staged per path and the real icon mapping still runs.
 vi.mock("@/ui/filePresentation", async (original) => {
   const mod = await original<typeof import("@/ui/filePresentation")>();
   return {

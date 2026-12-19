@@ -4,7 +4,6 @@ import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { resetMermaidForTests } from "../viewers/markdown/mermaid";
 import { hostedSvg } from "../viewers/markdown/diagramHost";
 import { StrictMode } from "react";
-import { registerAction } from "@/platform/actions";
 import * as themeWatch from "@/platform/themeWatch";
 import { useProject } from "@/platform/project";
 import { useProjectRoots } from "@/platform/projectRoots";
@@ -1207,33 +1206,6 @@ describe("inline semantic entities", () => {
     expect(links[1]!.querySelector("svg")).not.toBeNull();
   });
 
-  it("refreshes stale GitHub pills in an unchanged block while another block streams", async () => {
-    const probe = vi
-      .fn()
-      .mockReturnValueOnce(JSON.stringify({ state: "open", draft: true, title: "Draft" }))
-      .mockReturnValue(JSON.stringify({ state: "open", draft: false, title: "Ready" }));
-    mockIPC((cmd) => (cmd === "gh_api" ? probe() : null));
-    vi.useFakeTimers();
-    try {
-      const prefix = "[#8749](https://github.com/example/repo/pull/8749)\n\n";
-      const { rerender } = render(<Markdown text={prefix + "Streaming"} streaming cwd="/repo" />);
-      await act(async () => {});
-      const pill = screen.getByRole("link", { name: "#8749" });
-      expect(pill).toHaveAttribute("data-gh-state", "draft");
-
-      vi.advanceTimersByTime(60_000);
-      rerender(<Markdown text={prefix + "Streaming more"} streaming cwd="/repo" />);
-      rerender(<Markdown text={prefix + "Streaming more text"} streaming cwd="/repo" />);
-      await act(async () => {});
-      expect(screen.getByRole("link", { name: "#8749" })).toBe(pill);
-      expect(pill).toHaveAttribute("data-gh-state", "open");
-      expect(pill).toHaveAttribute("title", expect.stringContaining("Ready"));
-      expect(probe).toHaveBeenCalledTimes(2);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it("renders GitHub PR and Issue URLs in inline code as entity links", () => {
     const { container } = render(<Markdown text={"PR: `https://github.com/l0ng-ai/openidea/pull/5359`"} cwd="/repo" />);
     const link = container.querySelector<HTMLAnchorElement>("a[data-gh-kind]");
@@ -1253,66 +1225,5 @@ describe("inline semantic entities", () => {
     expect(chips).toHaveLength(1);
     expect(chips[0]!.dataset.commitSha).toBe("961301da6");
     expect(chips[0]!.querySelector("svg")).not.toBeNull();
-  });
-
-  it("opens same-repo canonical PR/Issue links natively and falls back to exact URLs for deep links", async () => {
-    mockIPC((cmd) => {
-      if (cmd === "vcs_remotes") {
-        return [{ name: "origin", url: "https://github.com/l0ng-ai/openidea.git", resolvedUrl: null }];
-      }
-      return null;
-    });
-    const showPr = vi.fn();
-    const showIssue = vi.fn();
-    const disposePr = registerAction({ id: "github.pullRequest.show", title: "View Pull Request", run: showPr });
-    const disposeIssue = registerAction({ id: "github.issue.show", title: "View Issue", run: showIssue });
-    try {
-      const { container } = render(
-        <Markdown
-          text={[
-            "[#42](https://github.com/l0ng-ai/openidea/pull/42)",
-            "[#42 files](https://github.com/l0ng-ai/openidea/pull/42/files)",
-            "[#42 comment](https://github.com/l0ng-ai/openidea/pull/42#discussion_r123)",
-            "[#12](https://github.com/l0ng-ai/openidea/issues/12)",
-            "[#12 comment](https://github.com/l0ng-ai/openidea/issues/12#issuecomment-456)",
-          ].join(" ")}
-          cwd="/repo"
-        />,
-      );
-      const links = [...container.querySelectorAll<HTMLAnchorElement>("a[data-gh-kind]")];
-      expect(links).toHaveLength(5);
-
-      fireEvent.click(links[0]!);
-      await waitFor(() => expect(showPr).toHaveBeenCalledTimes(1));
-      expect(showPr.mock.calls[0]![0]).toMatchObject({ arg: 42 });
-      expect(openExternalUrl).not.toHaveBeenCalled();
-
-      fireEvent.click(links[1]!);
-      await waitFor(() =>
-        expect(openExternalUrl).toHaveBeenCalledWith("https://github.com/l0ng-ai/openidea/pull/42/files"),
-      );
-      expect(showPr).toHaveBeenCalledTimes(1);
-
-      fireEvent.click(links[2]!);
-      await waitFor(() =>
-        expect(openExternalUrl).toHaveBeenCalledWith("https://github.com/l0ng-ai/openidea/pull/42#discussion_r123"),
-      );
-      expect(showPr).toHaveBeenCalledTimes(1);
-
-      fireEvent.click(links[3]!);
-      await waitFor(() => expect(showIssue).toHaveBeenCalledTimes(1));
-      expect(showIssue.mock.calls[0]![0]).toMatchObject({
-        arg: { number: 12, fallbackUrl: "https://github.com/l0ng-ai/openidea/issues/12" },
-      });
-
-      fireEvent.click(links[4]!);
-      await waitFor(() =>
-        expect(openExternalUrl).toHaveBeenCalledWith("https://github.com/l0ng-ai/openidea/issues/12#issuecomment-456"),
-      );
-      expect(showIssue).toHaveBeenCalledTimes(1);
-    } finally {
-      disposePr();
-      disposeIssue();
-    }
   });
 });

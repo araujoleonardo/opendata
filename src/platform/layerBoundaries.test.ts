@@ -14,11 +14,8 @@ const FORBIDDEN: Record<Exclude<Layer, "features">, readonly Layer[]> = {
   editor: ["features"],
 };
 
-// Known exceptions:
-// - workbench/perfProbe.ts -> features: dev/perf-harness-only dynamic import of run/store
-const ALLOWLIST: Record<string, true> = {
-  "workbench/perfProbe.ts -> features": true,
-};
+// Known exceptions (none at the moment).
+const ALLOWLIST: Record<string, true> = {};
 
 const IMPORT_RE =
   /(?:^|[\n;])\s*(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?["']([^"']+)["']|\bimport\(\s*["']([^"']+)["']\s*\)/g;

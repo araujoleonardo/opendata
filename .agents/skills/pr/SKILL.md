@@ -29,18 +29,17 @@ one at a time. Paste the command and its result line (`test result: ok. 412 pass
 
 Easy to miss:
 
-| You touched                                                     | Also run                                                                             |
-| --------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| Any `.ts`/`.tsx`, including tests                               | `pnpm typecheck`                                                                     |
-| A feature's UI                                                  | every spec under `e2e/` whose name contains the feature                              |
-| New regex in frontend code                                      | `pnpm vitest run src/platform/webkitCompatibility.test.ts`                           |
-| Text catalog keys                                               | `pnpm vitest run src/platform/locales/textCatalog.test.ts src/platform/i18n.test.ts` |
-| `tokens.css`                                                    | `pnpm gen:theme-docs`, then the full `pnpm test`                                     |
-| Moved or removed exports                                        | `pnpm knip`                                                                          |
-| A `pub fn` signature                                            | `cargo test -p <crate>` (all targets), or workspace clippy                           |
-| A new crate dependency, or imports in files the smoke runs load | `pnpm vitest run scripts/smoke-paths.test.ts`                                        |
-| IPC types                                                       | `pnpm gen:bindings`, commit `src/bindings.ts`                                        |
-| `wit/` or the plugin SDK                                        | `plugins/build.sh`, commit the rebuilt `dist/`                                       |
+| You touched                       | Also run                                                                             |
+| --------------------------------- | ------------------------------------------------------------------------------------ |
+| Any `.ts`/`.tsx`, including tests | `pnpm typecheck`                                                                     |
+| A feature's UI                    | every spec under `e2e/` whose name contains the feature                              |
+| New regex in frontend code        | `pnpm vitest run src/platform/webkitCompatibility.test.ts`                           |
+| Text catalog keys                 | `pnpm vitest run src/platform/locales/textCatalog.test.ts src/platform/i18n.test.ts` |
+| `tokens.css`                      | `pnpm gen:theme-docs`, then the full `pnpm test`                                     |
+| Moved or removed exports          | `pnpm knip`                                                                          |
+| A `pub fn` signature              | `cargo test -p <crate>` (all targets), or workspace clippy                           |
+| IPC types                         | `pnpm gen:bindings`, commit `src/bindings.ts`                                        |
+| `wit/` or the plugin SDK          | `plugins/build.sh`, commit the rebuilt `dist/`                                       |
 
 ## 3. Evidence
 
