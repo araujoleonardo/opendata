@@ -420,15 +420,6 @@ impl PathScope {
         self.is_all() || self.matches(&shown(&self.root, path))
     }
 
-    /// Whether `dir` or a file in it is in: a directory something runs in.
-    pub(crate) fn matches_dir(&self, dir: &Path) -> bool {
-        if self.is_all() {
-            return true;
-        }
-        let dir = shown(&self.root, dir);
-        self.matches(&dir) || self.matches(&if dir.is_empty() { "x".into() } else { format!("{dir}/x") })
-    }
-
     /// The folders to walk instead of the whole project, `None` when a glob may match anywhere.
     pub(crate) fn roots(&self) -> Option<&[PathBuf]> {
         self.roots.as_deref()

@@ -517,29 +517,9 @@ pub fn set_settings(
         host.apply_proxy();
         return Ok(SettingsApplied { settings: settings_get(host, window), project_scope, roots_changed: None });
     };
-    let Some(mut value) = host.take_settings_sync_password(key, value)? else {
+    let Some(value) = host.take_settings_sync_password(key, value)? else {
         return Ok(SettingsApplied { settings: settings_get(host, window), project_scope, roots_changed: None });
     };
-    // One canonical spelling per linked POM, including a project outside the opened root.
-    if project_scope
-        && key == "languages.java.maven.linkedProjects"
-        && let Some(project) = current.as_ref()
-        && let Some(list) = value.as_array()
-    {
-        let poms: Vec<String> = list.iter().filter_map(|item| item.as_str().map(str::to_owned)).collect();
-        if poms.len() == list.len() {
-            value = serde_json::json!(ide_build::maven::normalize_linked_poms(&project.root, &poms));
-        }
-    }
-    // Each project's selected Android build variants before the write: a global value changes only
-    // the projects that don't override it.
-    let variants_before: Vec<(std::path::PathBuf, std::collections::BTreeMap<String, String>)> =
-        if crate::android_env::affects_setting(key, "languages.android.buildVariants") {
-            let projects = if project_scope { current.iter().cloned().collect() } else { host.projects() };
-            projects.iter().map(|p| (p.root.clone(), p.settings.effective().languages.android.build_variants)).collect()
-        } else {
-            Vec::new()
-        };
     let settings = match &current {
         Some(p) if project_scope => p.settings.set(scope, key, value)?,
         Some(p) => {
@@ -615,36 +595,6 @@ pub fn set_settings(
             }
         });
     }
-    if ["languages", "languages.swift", "languages.swift.xcode"].contains(&key) {
-        // An untrusted project keeps no Xcode of its own (see `xcode_env`).
-        for project in affected().into_iter().filter(|p| p.is_trusted()) {
-            host.runtime.spawn(async move { crate::xcode_env::apply_and_restart(&project).await });
-        }
-    }
-    // A trusted project's Android SDK reaches its children through the project environment; a new
-    // build variant changes the source sets kotlin-lsp / jdtls import.
-    if crate::android_env::is_sdk_key(key) || !variants_before.is_empty() {
-        for project in affected() {
-            let before = variants_before.iter().find(|(root, _)| *root == project.root).map(|(_, v)| v.clone());
-            let key = key.to_owned();
-            host.runtime.spawn(async move {
-                let changed = before.is_some_and(|before| {
-                    let after = project.settings.reload().languages.android.build_variants;
-                    crate::android_env::variants_changed(&key, Some(&before), &after)
-                });
-                if crate::android_env::apply(&project) || changed {
-                    crate::android_env::restart_servers(&project).await;
-                }
-            });
-        }
-    }
-    // `flutter daemon` and DevTools run on the Flutter SDK; the next request starts DevTools again.
-    if ["languages", "languages.flutter", "languages.flutter.sdk"].contains(&key) {
-        for project in affected() {
-            project.flutter.sdk_changed();
-            project.devtools.stop();
-        }
-    }
     if is_proxy {
         host.apply_proxy();
     }
@@ -689,34 +639,14 @@ pub fn set_settings(
         .any(|k| key == *k || key.starts_with(&format!("{k}.")));
     // Changing the UI language restarts running language servers so they re-initialize with the new locale.
     let appearance_locale = key == "appearance" || key == "appearance.locale";
-    // A run target chosen as the Python interpreter (or changed) needs a snapshot of its libraries.
-    if ["languages", "languages.python", "languages.python.interpreter", "runTargets"].contains(&key) {
-        for project in affected() {
-            crate::ops::sdk::container_python::ensure(host, &project);
-        }
-    }
-    // Code style only reaches servers as settings (e.g. jdtls' formatter profile); builds don't depend on it.
+    // Code style only reaches servers as settings; builds don't depend on it.
     if code_style || toolchain || appearance_locale {
         for project in affected() {
-            if (toolchain || appearance_locale)
-                && let Some(bridge) = &project.kotlin_bridge
-            {
-                bridge.schedule();
-            }
             let lsp = project.lsp.clone();
             host.runtime.spawn(async move { lsp.reconfigure().await });
         }
     }
-    let roots_changed = key == "projectStructure"
-        || key.starts_with("projectStructure.")
-        || "languages.java.maven.autoDiscover".starts_with(key)
-        || "languages.java.maven.unlinkedProjects".starts_with(key)
-        || "languages.java.maven.linkedProjects".starts_with(key)
-        || "languages.java.gradle.linkedProjects".starts_with(key)
-        // The selected Android build variants decide which source sets are roots.
-        || crate::android_env::affects_setting(key, "languages.android.buildVariants")
-        // The linked sbt builds decide the index scope and the watchers.
-        || "languages.sbt.linkedProjects".starts_with(key);
+    let roots_changed = key == "projectStructure" || key.starts_with("projectStructure.");
     // Content roots and excludes (files.exclude, ignored names, excluded folders) reach the
     // index and the watchers without reopening the project (the rescan runs in the background).
     if roots_changed || key == "files" || key.starts_with("files.") {
@@ -758,9 +688,6 @@ pub fn set_settings(
 /// `settings_set` applies `projectStructure`: language servers, index scope, the windows' roots.
 pub(crate) fn apply_contributed_structure(host: &Host, project: &Arc<Project>) {
     project.invalidate_scans();
-    if let Some(bridge) = &project.kotlin_bridge {
-        bridge.schedule();
-    }
     let lsp = project.lsp.clone();
     host.runtime.spawn(async move { lsp.reconfigure().await });
     let project = project.clone();

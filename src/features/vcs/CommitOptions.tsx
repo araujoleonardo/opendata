@@ -4,7 +4,6 @@
  * checks and their options are edited in place.
  */
 import { useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
-import type { RunConfig } from "@/bindings";
 import { executeAction, useRunningActions } from "@/platform/actions";
 import { call, commands, isTauri } from "@/platform/ipc";
 import { tx } from "@/platform/i18n";
@@ -100,7 +99,7 @@ function ConfigureTodoFilter({ disabled }: { disabled: boolean }) {
   );
 }
 
-const noConfigurations: readonly RunConfig[] = [];
+const noConfigurations: readonly { id: string; name: string }[] = [];
 const emptyConfigurations = () => noConfigurations;
 const noSubscription = () => () => {};
 

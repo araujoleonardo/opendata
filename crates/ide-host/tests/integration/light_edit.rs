@@ -206,32 +206,6 @@ async fn light_windows_stay_restricted_when_folder_trust_changes() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn light_windows_do_not_probe_interpreters() {
-    let tmp = tempfile::tempdir().unwrap();
-    let root = tmp.path().join("loose");
-    let bin = root.join(".venv").join(if cfg!(windows) { "Scripts" } else { "bin" });
-    std::fs::create_dir_all(&bin).unwrap();
-    std::fs::write(root.join(".venv/pyvenv.cfg"), "home = python\n").unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let python = bin.join("python");
-        std::fs::write(&python, "#!/bin/sh\nprintf probed > \"$0.probed\"\nprintf 'Python 3.12.0\\n'\n").unwrap();
-        std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
-    let file = root.join("script.py");
-    std::fs::write(&file, "print(1)\n").unwrap();
-    let host = host(&tmp.path().join("app"));
-    host.open_light("main", &file).unwrap();
-    let error = ops::sdk::sdk_detect(&host, "main", ide_sdk::SdkKind::Python).await.unwrap_err();
-    assert!(error.message.contains("Restricted Mode"));
-    assert!(ops::sdk::sdk_python_effective(&host, "main", None).await.is_err());
-    assert!(ops::sdk::sdk_locate_tools(&host, "main", vec!["prettier".into()], Some(root)).await.is_err());
-    assert!(!bin.join("python.probed").exists());
-    host.shutdown().await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn untitled_buffers_reach_the_disk_through_save_as() {
     let tmp = tempfile::tempdir().unwrap();
     let tmp_root = dunce::canonicalize(tmp.path()).unwrap();

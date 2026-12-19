@@ -36,12 +36,6 @@ async fn a_commands_trust_class_decides_where_it_runs() {
         assert_eq!(allowed("main", class), in_restricted, "{class:?} in Restricted Mode");
         assert_eq!(allowed("welcome", class), without_project, "{class:?} without a project");
     }
-    // Toolchain detection runs from Settings opened on the Welcome screen, but not in Restricted Mode.
-    assert!(ide_host::ops::sdk::sdk_detect(&host, "welcome", ide_sdk::SdkKind::Zig).await.is_ok());
-    assert!(ide_host::ops::sdk::sdk_detect(&host, "main", ide_sdk::SdkKind::Zig).await.is_err());
-    assert!(ide_host::ops::sdk::sdk_dotnet_status(&host, "main").await.is_err());
-    assert!(ide_host::ops::sdk::sdk_dotnet_pin(&host, "main", "10.0.100".into()).await.is_err());
-    assert!(ide_host::ops::sdk::sdk_dotnet_user_secrets(&host, "main", "id".into()).await.is_err());
     // These requests validate the vendor before any network access, independently of project trust.
     let error = ide_host::ops::tools::jdk_download_releases(&host, "unknown-vendor".into(), ide_core::RequestId(901))
         .await
@@ -90,20 +84,12 @@ async fn welcome_window_browses_selected_ssh_host_without_executing_commands() {
     let mut host = host(&tmp.path().join("app"), false);
     let state = Arc::get_mut(&mut host).unwrap();
     state.ssh = ssh;
-    state.remote = Arc::new(ide_remote::RemoteService::new(state.ssh.clone(), tmp.path().join("cache")));
     assert!(host.project("welcome").is_err());
     let connection = FsConnection::Sftp { ssh: "selected-host".into() };
-    let entries = host.remote.list(&connection, "/projects").await.unwrap();
+    let entries = ide_host::ops::ssh::remote_list(&host, connection.clone(), "/projects".into()).await.unwrap();
     assert!(entries.iter().any(|e| e.path == "/projects/demo" && e.is_dir));
     assert!(entries.iter().any(|e| e.name == "README.md" && !e.is_dir));
-    assert!(host.remote.list(&connection, "/projects/demo").await.unwrap().is_empty());
-    host.remote.test_connection(&connection, "/projects").await.unwrap();
-    let local = tmp.path().join("local-deployment");
-    std::fs::create_dir(&local).unwrap();
-    ide_host::ops::deploy::deploy_test_connection(&host, FsConnection::Local, local.to_str().unwrap().into(), None)
-        .await
-        .unwrap();
-    assert_eq!(std::fs::read_dir(local).unwrap().count(), 0, "write probe is cleaned up");
+    assert!(ide_host::ops::ssh::remote_list(&host, connection, "/projects/demo".into()).await.unwrap().is_empty());
     assert!(host.project("welcome").is_err());
     host.shutdown().await;
 }
@@ -175,8 +161,6 @@ async fn malicious_project_stays_editable_then_starts_in_place_after_trust() {
     std::fs::create_dir_all(root.join(".openidea")).unwrap();
     script(&root, "hook", "hook.marker");
     script(&root, "server", "lsp.marker");
-    script(&root, "gradlew", "build.marker");
-    std::fs::write(root.join("build.gradle"), "plugins { id 'java' }").unwrap();
     std::fs::write(root.join("main.py"), "print('safe')\n").unwrap();
     std::fs::write(root.join(".devcontainer.json"), r#"{"postStartCommand":["./hook"]}"#).unwrap();
     std::fs::write(root.join(".openidea/settings.toml"), format!(
@@ -189,40 +173,21 @@ async fn malicious_project_stays_editable_then_starts_in_place_after_trust() {
     ops::doc::doc_save(&host, "main", doc.id).await.unwrap();
     assert!(project.index.wait_idle(Duration::from_secs(10)));
     assert!(project.index.status().files > 0);
-    let sync = || {
-        ops::build::build_sync(
-            &host,
-            "main",
-            ide_build::BuildTool::Gradle,
-            ide_core::RequestId(472),
-            false,
-            vec![],
-            None,
-            ops::Channel::new(|_| {}),
-            false,
-        )
-    };
-    assert!(sync().await.is_err(), "restricted build marker: {}", root.join("build.marker").exists());
-    // SDK lookups run from the Welcome screen too (#7389), but a restricted project still refuses them.
-    assert!(ops::sdk::sdk_locate_tools(&host, "main", vec!["server".into()], Some(root.clone())).await.is_err());
     assert!(host.authorize("main", TrustClass::Trusted).is_err());
     tokio::time::sleep(Duration::from_millis(200)).await;
-    for marker in ["hook.marker", "lsp.marker", "build.marker"] {
+    for marker in ["hook.marker", "lsp.marker"] {
         assert!(!root.join(marker).exists(), "{marker}");
     }
     host.set_project_trust(&root, true, false).await.unwrap();
     assert!(Arc::ptr_eq(&project, &host.project("main").unwrap()));
     assert_eq!(project.documents.snapshot(doc.id).unwrap().text, doc.text);
-    sync().await.unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
     while !root.join("hook.marker").exists() || !root.join("lsp.marker").exists() {
         assert!(Instant::now() < deadline, "trusted services must start");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    assert!(root.join("build.marker").exists());
     host.set_project_trust(&root, false, false).await.unwrap();
     assert!(!project.is_trusted());
-    assert!(sync().await.is_err());
     ops::doc::doc_save(&host, "main", doc.id).await.unwrap();
     host.shutdown().await;
 }
@@ -391,34 +356,6 @@ fn attached_member_trust_is_required_after_restart_and_revocation() {
     assert!(!trust.window_trusted(&root).unwrap());
     trust.decide(&other, true, false).unwrap();
     assert!(trust.window_trusted(&root).unwrap());
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_project_created_with_new_project_is_trusted() {
-    let tmp = tempfile::tempdir().unwrap();
-    let host = host(&tmp.path().join("app"), false);
-    let req: ide_scaffold::CreateRequest = serde_json::from_value(serde_json::json!({
-        "generator": "empty",
-        "location": tmp.path().join("projects").to_string_lossy(),
-        "name": "fresh",
-        "git": false,
-        "values": {},
-    }))
-    .unwrap();
-    let dir = ide_host::ops::scaffold::scaffold_create(
-        &host,
-        req,
-        ide_core::RequestId(902),
-        ide_host::ops::Channel::new(|_| {}),
-    )
-    .await
-    .unwrap();
-    let dir = std::path::PathBuf::from(dir);
-    assert!(host.trust.status(&dir).unwrap().trusted);
-    // Its siblings are not.
-    let sibling = tmp.path().join("projects/other");
-    std::fs::create_dir(&sibling).unwrap();
-    assert!(!host.trust.status(&sibling).unwrap().trusted);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

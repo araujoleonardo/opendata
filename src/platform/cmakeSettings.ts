@@ -14,19 +14,6 @@ export interface CMakeValid {
 
 export type ToolchainValid = Required<Toolchain>;
 
-export const DEFAULT_TOOLCHAIN: ToolchainValid = {
-  name: "Default",
-  kind: "system",
-  path: "",
-  arch: "",
-  cmake: "",
-  buildTool: "",
-  cCompiler: "",
-  cxxCompiler: "",
-  debugger: "",
-  environmentFile: "",
-};
-
 const TOOLCHAIN_KINDS: ToolchainKind[] = ["system", "mingw", "visualStudio"];
 
 export function validateToolchains(raw: unknown): ToolchainValid[] {

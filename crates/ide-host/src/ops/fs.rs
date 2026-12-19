@@ -600,7 +600,19 @@ pub(crate) fn inside_any_root(path: &Path, roots: &[PathBuf]) -> bool {
 /// The first of `base`, `base1`, `base2`, … that names nothing in `location` yet.
 #[command(trust = always)]
 pub async fn fs_free_name(location: PathBuf, base: String) -> IdeResult<String> {
-    super::blocking_value(move || ide_scaffold::free_name(&location, &base)).await
+    super::blocking_value(move || {
+        if !location.join(&base).exists() {
+            return base;
+        }
+        for i in 1u32.. {
+            let candidate = format!("{base}{i}");
+            if !location.join(&candidate).exists() {
+                return candidate;
+            }
+        }
+        base
+    })
+    .await
 }
 
 #[cfg(test)]

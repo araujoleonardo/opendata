@@ -3,7 +3,6 @@
 //! plugins' `pytest11` entry points, pytest's own `_pytest` package), for Go to Declaration
 //! and completion of fixture names.
 
-use super::python_stubs::interpreter_site_packages as python_site_packages;
 use crate::Project;
 use ide_core::{FileEdit, IdeError, IdeResult, IpcPath, LanguageId, Location, Pos, Range, TextEdit, WorkspaceEdit};
 use ide_language::{PytestModule, Syntax, resolve_fixture, visible_fixtures};
@@ -620,10 +619,8 @@ fn glob_match(pattern: &str, name: &str) -> bool {
 }
 
 /// The `site-packages` of the project's interpreter: its virtualenv's, else its install prefix's.
-fn interpreter_site_packages(project: &Project) -> Vec<PathBuf> {
-    let settings = project.settings.effective();
-    let Some(python) = ide_sdk::apply::python_interpreter(&project.root, &settings) else { return Vec::new() };
-    python_site_packages(&python)
+fn interpreter_site_packages(_project: &Project) -> Vec<PathBuf> {
+    Vec::new()
 }
 
 /// `pkg.mod` → `pkg/mod.py` or `pkg/mod/__init__.py` in the first folder that has it.

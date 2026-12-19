@@ -53,9 +53,25 @@ pub fn configure(cfg: &mut LanguageServerConfig, server_root: &Path, settings: &
     }
     let mut merged = Value::Object(layer);
     if let Some(own) = cfg.settings.take() {
-        ide_sdk::apply::merge(&mut merged, own);
+        merge_json(&mut merged, own);
     }
     cfg.settings = Some(merged);
+}
+
+fn merge_json(base: &mut Value, overlay: Value) {
+    match (base, overlay) {
+        (Value::Object(b), Value::Object(o)) => {
+            for (k, v) in o {
+                match b.get_mut(&k) {
+                    Some(existing) => merge_json(existing, v),
+                    None => {
+                        b.insert(k, v);
+                    }
+                }
+            }
+        }
+        (base, overlay) => *base = overlay,
+    }
 }
 
 /// The servers' inferred variable and field type hints, on while Editor › Inlay Hints shows types
@@ -74,7 +90,7 @@ pub fn configure_inlay_hints(cfg: &mut LanguageServerConfig, settings: &Settings
     };
     let mut merged = json!({ "typescript": { "inlayHints": hints }, "javascript": { "inlayHints": hints } });
     if let Some(own) = cfg.settings.take() {
-        ide_sdk::apply::merge(&mut merged, own);
+        merge_json(&mut merged, own);
     }
     cfg.settings = Some(merged);
 }

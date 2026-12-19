@@ -22,42 +22,32 @@ fn tools(host: &Host, window: &str) -> IdeResult<Tools> {
         Ok(project) => (project.settings.effective(), project.root.clone()),
         Err(_) => (host.global_settings.effective(), Default::default()),
     };
-    let mut custom: std::collections::BTreeMap<_, _> = settings
+    let custom: std::collections::BTreeMap<_, _> = settings
         .tools
         .iter()
-        .filter_map(|(command, t)| Some((command.clone(), ide_sdk::apply::setting_path(&root, &t.path)?)))
+        .filter_map(|(command, t)| {
+            let trimmed = t.path.trim();
+            if trimmed.is_empty() {
+                return None;
+            }
+            Some((command.clone(), ide_core::project_roots::resolve(&root, std::path::Path::new(trimmed))))
+        })
         .collect();
-    let langs = host.languages.all();
-    custom.extend(ide_sdk::apply::server_command_paths(
-        langs.iter().flat_map(|l| &l.language_servers),
-        &root,
-        &settings,
-    ));
-    // Godot and GitHub CLI can live in app bundles / MSI / Snap folders outside the search path.
-    let mut found: std::collections::BTreeMap<_, _> =
-        ide_sdk::godot::find(None).map(|p| (ide_sdk::godot::COMMAND.to_owned(), p)).into_iter().collect();
+    let mut found: std::collections::BTreeMap<_, _> = std::collections::BTreeMap::new();
     if let Some(gh) = ide_core::tool_path::find_gh_outside_search_path() {
         found.insert("gh".to_owned(), gh);
     }
-    let runtime = ide_sdk::apply::tool_install_environment(&root, &settings);
     let work_dir = (!root.as_os_str().is_empty()).then_some(root);
     Ok(Tools::new(&data)
         .with_downloads(settings.tool_downloads.clone())
-        .with_runtime(runtime.commands, runtime.env)
         .with_custom_paths(custom)
         .with_found_paths(found)
         .with_work_dir(work_dir))
 }
 
-/// The language definitions plus the servers defined in the window's settings.
-fn languages(host: &Host, window: &str) -> Vec<ide_language::LanguageConfig> {
-    let settings = match host.project(window) {
-        Ok(project) => project.settings.effective(),
-        Err(_) => host.global_settings.effective(),
-    };
-    let mut langs = host.languages.all();
-    ide_sdk::apply::with_custom_servers(&mut langs, &settings);
-    langs
+/// The language definitions in the host.
+fn languages(host: &Host, _window: &str) -> Vec<ide_language::LanguageConfig> {
+    host.languages.all()
 }
 
 fn reconfigure_servers(host: &Host) {
@@ -273,7 +263,21 @@ pub async fn jdk_download(
         ide_sdk::java::rescan_jdks();
         let jdk = ide_sdk::java::jdk_at(&home)
             .ok_or_else(|| IdeError::internal(format!("{} is not a JDK home", home.display())))?;
-        IdeResult::Ok(ide_sdk::jdk_sdk(&jdk))
+        let source = if ide_sdk::java::is_downloaded(&jdk.home) {
+            "downloaded"
+        } else if ide_sdk::java::is_added(&jdk.home) {
+            "added"
+        } else {
+            "system"
+        };
+        IdeResult::Ok(Sdk {
+            path: jdk.home.clone().into(),
+            name: format!("Java {}", jdk.major),
+            version: Some(jdk.major.to_string()),
+            source: source.into(),
+            home: Some(jdk.home.into()),
+            extra: None,
+        })
     })
     .await;
     host.end_request(request);
@@ -289,14 +293,8 @@ pub async fn jdtls_required_java(host: &Host, window: &str) -> IdeResult<Option<
         Ok(project) => project.settings.effective(),
         Err(_) => host.global_settings.effective(),
     };
-    let Some(mut cfg) =
-        languages(host, window).into_iter().flat_map(|l| l.language_servers).find(|s| s.name == "jdtls")
-    else {
-        return Ok(None);
-    };
-    ide_sdk::apply::server_launch_overrides(&mut cfg, &settings);
-    ide_sdk::apply::server_protocol_overrides(&mut cfg, &settings);
-    blocking_value(move || ide_sdk::java::jdtls_required_java(&cfg)).await
+    let _ = settings;
+    Ok(None)
 }
 
 ide_command::domain!(

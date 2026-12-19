@@ -8,6 +8,7 @@ use ide_core::event::NotifyLevel;
 use ide_core::remote_settings::SshConfiguration;
 use ide_core::{IdeError, IdeEvent, IdeResult};
 use ide_ssh::secrets::LegacyPasswordAction;
+use ide_ssh::{FsConnection, RemoteEntry, RemoteFs};
 
 /// Test Connection: connects with `config` as edited (not necessarily saved).
 #[command(trust = always)]
@@ -54,8 +55,25 @@ pub async fn ssh_trust_host(host: &Host, id: String) -> IdeResult<()> {
     host.ssh.trust_host(&id).await
 }
 
+/// Entries of a folder on an SFTP or local filesystem (`~`: its home directory).
+#[command(trust = always)]
+pub async fn remote_list(host: &Host, connection: FsConnection, path: String) -> IdeResult<Vec<RemoteEntry>> {
+    let fs = match connection {
+        FsConnection::Sftp { ssh } => {
+            let session = host.ssh.session(&ssh).await?;
+            RemoteFs::new(session.sftp().await?)
+        }
+        FsConnection::Local => RemoteFs::Local,
+        #[allow(unreachable_patterns)]
+        _ => return Err(IdeError::invalid("Unsupported remote filesystem")),
+    };
+    let resolved = fs.resolve(&path).await?;
+    fs.list(&resolved).await
+}
+
 ide_command::domain!(
     ssh:
+    remote_list,
     ssh_legacy_passwords,
     ssh_needs_secret,
     ssh_password_saved,

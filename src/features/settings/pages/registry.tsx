@@ -4,9 +4,6 @@ import { onLanguageListChanged } from "@/platform/languageList";
 import { registerSettingsPage, registerSettingsPages, type SettingsPageContribution } from "@/workbench/contributions";
 import { BEHAVIOR_PAGES } from "./behavior";
 import { BUILTIN_PAGES as CORE_PAGES } from "./builtins";
-import { EXECUTION_PAGES } from "./execution";
-import { LANGUAGE_PAGES } from "./languages";
-import { RUN_TARGET_PAGES } from "./runTargets";
 import { EDITOR_PAGES, codeStyleLanguagePages } from "./editor";
 import { MCP_SERVER_PAGE } from "./mcpServer";
 import { preloadBuiltinPage } from "./lazyPage";
@@ -34,10 +31,7 @@ const BUILTIN_PAGES = [
 ];
 // Pages whose component another feature registers; listed here so their option labels stay searchable.
 const INDEXED_PAGES = [MCP_SERVER_PAGE];
-const DEVELOPMENT_PAGES = [...EXECUTION_PAGES, ...RUN_TARGET_PAGES, ...LANGUAGE_PAGES];
-const specs = new Map<string, PageSpec>(
-  [...BUILTIN_PAGES, ...INDEXED_PAGES, ...DEVELOPMENT_PAGES].map((p) => [p.id, p]),
-);
+const specs = new Map<string, PageSpec>([...BUILTIN_PAGES, ...INDEXED_PAGES].map((p) => [p.id, p]));
 
 export function builtinSpec(id: string): PageSpec | undefined {
   return specs.get(id);
@@ -66,9 +60,9 @@ function toContribution(spec: PageSpec): SettingsPageContribution {
 }
 
 export function registerBuiltinPages(opts: { updates?: boolean; development?: boolean } = {}): () => void {
-  const pages = opts.development
-    ? [...BUILTIN_PAGES, ...DEVELOPMENT_PAGES]
-    : BUILTIN_PAGES.filter((page) => page.id !== "tools.mobilePairing" && page.id !== "tools.downloadSources");
+  const pages = BUILTIN_PAGES.filter(
+    (page) => page.id !== "tools.mobilePairing" && page.id !== "tools.downloadSources",
+  );
   const disposeBuiltins = registerSettingsPages(pages.filter((spec) => spec !== UPDATES_PAGE).map(toContribution));
   // Code Style › <Language> pages come from the backend's language list, which plugins change.
   let live = true;

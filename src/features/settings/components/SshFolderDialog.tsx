@@ -3,8 +3,16 @@ import clsx from "clsx";
 import { call, commands, type RemoteEntry } from "@/platform/ipc";
 import { useTx } from "@/platform/i18n";
 import { Button, Dialog, Icon, IconButton, Input, T } from "@/ui";
-import { parentPath } from "../pages/runTargetsPaths";
 import styles from "./SshFolderDialog.module.css";
+
+/** Parent of a remote path (`~/a` → `~`, `/a` → `/`); null at the top. */
+function parentPath(path: string): string | null {
+  const p = path.length > 1 ? path.replace(/\/+$/, "") : path;
+  if (p === "/" || p === "~" || p === "") return null;
+  const i = p.lastIndexOf("/");
+  if (i < 0) return null;
+  return i === 0 ? "/" : p.slice(0, i);
+}
 
 const UNKNOWN_HOST = /^Unknown SSH host key/;
 const NEEDS_SECRET = /^SSH (password|key passphrase) required|passphrase required|^cannot decrypt SSH key/;

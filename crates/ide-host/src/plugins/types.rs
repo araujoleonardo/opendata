@@ -754,8 +754,6 @@ pub enum WindowRequest {
     /// Open the native comparison of two commits in this window's Compare tool window.
     RevisionComparison { comparison: ide_plugin::RevisionComparison, project: String },
     #[serde(rename_all = "camelCase")]
-    Run { operation: String, config: Box<ide_run::RunConfig>, debug: bool },
-    #[serde(rename_all = "camelCase")]
     Terminal {
         operation: String,
         key: String,

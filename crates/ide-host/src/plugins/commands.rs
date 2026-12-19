@@ -524,17 +524,6 @@ pub fn plugin_terminal_session_close(plugins: &Arc<PluginHost>, window: &str, op
     plugins.close_terminal_session(window, &operation)
 }
 
-/// Revalidates a plugin run's executable before debugging, including reruns.
-#[command(trust = trusted)]
-pub async fn plugin_prepare_debug_run(
-    plugins: &Arc<PluginHost>,
-    window: &str,
-    config: ide_run::RunConfig,
-) -> IdeResult<ide_run::RunConfig> {
-    let (plugins, client) = (plugins.clone(), window.to_owned());
-    blocking(move || plugins.prepare_debug_run(&client, config)).await
-}
-
 /// Bounded slice of a log file tailed for a plugin run console tab.
 #[derive(Clone, Debug, Default, serde::Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -610,7 +599,6 @@ ide_command::domain!(
     plugin_finish_operation,
     plugin_parse_test_results,
     plugin_post_events,
-    plugin_prepare_debug_run,
     plugin_project_view_modify,
     plugin_program,
     plugin_run_anything_run,

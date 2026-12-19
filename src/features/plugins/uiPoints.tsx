@@ -80,7 +80,6 @@ import { editorPanelUpdates, projectEditorPanel, type EditorPanelDecl } from "./
 import { projectOverlay, type OverlayDecl } from "./views/overlay";
 import { defineProgressBarUiPoint } from "./views/progressBar";
 import { projectDialog, type DialogDecl } from "./views/dialog";
-import { projectRunConfigType, type RunConfigTypeDecl } from "./views/runConfigForm";
 import { projectRunAnything, type RunAnythingDecl } from "./runAnything";
 import { registerContentActions } from "./views/contentActions";
 import {
@@ -900,10 +899,6 @@ export function defineViewUiPoints(): () => void {
     defineUiPoint<WebTabDecl>("webTabs", {
       title: "Web Tabs",
       project: ({ pluginId, decl }) => projectWebTab(pluginId, decl),
-    }),
-    defineUiPoint<RunConfigTypeDecl>("runConfigTypes", {
-      title: "Run Configuration Types",
-      project: ({ pluginId, decl }) => projectRunConfigType(pluginId, decl),
     }),
     defineUiPoint<RunAnythingDecl>("runAnything", {
       title: "Run Anything",

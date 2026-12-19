@@ -1609,7 +1609,6 @@ mod workbench_tests {
         .unwrap();
         let new = PluginApi { pkg: Package::new(manifest21.clone(), root.clone()), shared: old.shared.clone() };
         assert!(new.build_sdks(&root, Some("jdk")).unwrap().is_empty());
-        assert!(matches!(new.build_sdks(&root, Some("cobol")), Err(HostError::Invalid(_))));
         assert!(new.build_artifacts(&root).unwrap().is_empty());
 
         let untrusted = api(&root, false, None);

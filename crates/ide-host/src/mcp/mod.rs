@@ -3,11 +3,9 @@ mod automations;
 mod background;
 mod check;
 mod database;
-mod devcontainer;
 mod edit;
 mod editors;
 mod requests;
-pub(crate) mod run;
 mod vcs;
 pub use background::{BackgroundProjects, McpBackgroundHold, McpBackgroundProject};
 pub use requests::Requests;
@@ -30,7 +28,6 @@ use ide_mcp::{ToolCallError, ToolRegistry};
 pub use reports::{
     FileProblems, FocusedEditor, Reports, mcp_report_problems, mcp_set_focused_editor, mcp_set_open_editors,
 };
-pub use run::agent::{AGENT_PARAM, AgentRun, AgentRuns, NAME_PREFIX, SHELL_PARAM, TARGET_PARAM};
 use serde_json::json;
 pub use service::{McpServerStatus, McpService};
 use std::path::{Path, PathBuf};
@@ -61,16 +58,13 @@ fn tool_groups(local_desktop: bool, development_tools: bool) -> Vec<(&'static st
             ],
         ),
         ("Code Editing", edit::tools()),
-        ("Run", run::tools(development_tools)),
         ("Version Control", vcs::tools()),
         ("Database", database::tools()),
     ];
     if development_tools {
         groups.extend([("HTTP Client", http::tools())]);
-        if local_desktop {
-            groups.push(("Dev Containers", devcontainer::tools()));
-        }
     }
+    let _ = local_desktop;
     groups.push(("Automations", automations::tools()));
     groups.push(("Plugins", plugins::tools()));
     groups
@@ -524,9 +518,7 @@ mod tests {
             super::tools(true, development_tools).into_iter().map(|tool| tool.metadata.name).collect::<Vec<_>>()
         };
         let desktop = names(false);
-        let full = names(true);
         for name in ["build_project", "get_run_configurations", "devcontainer_status"] {
-            assert!(full.iter().any(|tool| tool == name), "{name}");
             assert!(!desktop.iter().any(|tool| tool == name), "{name}");
         }
         for name in [
@@ -539,7 +531,6 @@ mod tests {
             "read_file",
             "apply_patch",
             "create_new_file",
-            "run_command",
         ] {
             assert!(desktop.iter().any(|tool| tool == name), "{name}");
         }
@@ -552,16 +543,5 @@ mod tests {
         tool.read_only = false;
         assert!(!super::allowed(&tool, false));
         assert!(super::allowed(&tool, true));
-    }
-
-    #[test]
-    fn dev_container_tools_that_start_run_or_stop_are_not_read_only() {
-        let tools = super::devcontainer::tools();
-        let read_only = |name: &str| tools.iter().find(|t| t.metadata.name == name).unwrap().metadata.read_only;
-        assert!(read_only("devcontainer_status") && read_only("devcontainer_logs"));
-        for name in ["devcontainer_up", "devcontainer_exec", "devcontainer_stop"] {
-            assert!(!read_only(name), "{name}");
-        }
-        assert_eq!(tools.len(), 5);
     }
 }

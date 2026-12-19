@@ -55,50 +55,6 @@ impl PluginWorkspace for HostWorkspace {
     fn database_host(&self) -> Option<Arc<crate::Host>> {
         self.0.upgrade()
     }
-    fn run_configuration(&self, client: &str, plugin: &str, config: &str) -> Result<ide_run::RunConfig, HostError> {
-        let host = self.0.upgrade().ok_or(HostError::Cancelled)?;
-        let prefix = format!("{}{}:", ide_run::EXTERNAL_PREFIX, plugin);
-        let id = if config.starts_with(&prefix) { config.to_owned() } else { format!("{prefix}{config}") };
-        let project = host.project(client).map_err(failed)?;
-        project.require_trust().map_err(failed)?;
-        let plugins = host.plugin_host().ok_or(HostError::Cancelled)?;
-        let detected = plugins
-            .run_detection()
-            .detect(&project.root)
-            .into_iter()
-            .find(|c| c.id == id)
-            .ok_or_else(|| HostError::NotFound("no owned run configuration with this id".into()))?;
-        let mut config = ide_run::load_user_configs(&project.root)
-            .map_err(failed)?
-            .into_iter()
-            .find(|c| c.id == id)
-            .unwrap_or(detected);
-        ide_sdk::apply::apply_to_run_configs(
-            std::slice::from_mut(&mut config),
-            &project.root,
-            &project.settings.effective(),
-        );
-        if config.debug_adapter.is_none()
-            && let Some(language) = config.extras.params.get(crate::plugins::run_detectors::DEBUG_LANGUAGE)
-        {
-            config.debug_adapter = project
-                .languages
-                .get(&ide_core::LanguageId::new(language.as_str()))
-                .and_then(|l| l.debugger)
-                .map(|d| d.adapter);
-        }
-        if config.debug_adapter.is_none()
-            && !config.extras.params.contains_key(crate::plugins::run_detectors::DEBUG_ATTACH)
-        {
-            let cwd = config.cwd.as_ref().map(|p| p.as_ref()).unwrap_or(&project.root);
-            config.debug_adapter =
-                config.args.iter().map(|arg| cwd.join(arg)).filter(|path| path.is_file()).find_map(|path| {
-                    let language = project.languages.detect(&path, None);
-                    project.languages.get(&language)?.debugger.map(|d| d.adapter)
-                });
-        }
-        Ok(config)
-    }
 
     fn fork_agent_session(&self, client: &str, agent: &str, session_id: &str, cwd: &Path) -> Result<String, HostError> {
         let host = self.0.upgrade().ok_or(HostError::Cancelled)?;
@@ -443,28 +399,6 @@ impl PluginWorkspace for HostWorkspace {
         })
     }
 
-    fn build_graph(&self, root: &Path) -> Result<crate::plugins::BuildGraph, HostError> {
-        let host = self.0.upgrade().ok_or(HostError::Cancelled)?;
-        let project = HostWorkspace::project_covering(self, root)
-            .ok_or_else(|| HostError::NotFound("the project is no longer open".into()))?;
-        crate::ops::build::analyzed_dependencies(&project, &host.config_dir, root).map_err(failed)
-    }
-
-    fn maven_models(&self, root: &Path) -> Result<Vec<(PathBuf, ide_build::MavenModel, Option<PathBuf>)>, HostError> {
-        let host = self.0.upgrade().ok_or(HostError::Cancelled)?;
-        let project = HostWorkspace::project_covering(self, root)
-            .ok_or_else(|| HostError::NotFound("the project is no longer open".into()))?;
-        crate::ops::build::maven_models(&project, &host.config_dir, root).map_err(failed)
-    }
-
-    fn sdks(&self, root: &Path, kind: Option<&str>) -> Result<Vec<ide_plugin::SdkInfo>, HostError> {
-        let host = self.0.upgrade().ok_or(HostError::Cancelled)?;
-        let project = HostWorkspace::project_covering(self, root)
-            .ok_or_else(|| HostError::NotFound("the project is no longer open".into()))?;
-        let settings = project.settings.effective();
-        crate::plugins::build_graph::discover_sdks(&host, &project.root, &settings, kind)
-    }
-
     fn set_project_structure(
         &self,
         plugin: &str,
@@ -492,14 +426,6 @@ impl PluginWorkspace for HostWorkspace {
         }
     }
 
-    fn artifacts(&self, root: &Path) -> Result<Vec<ide_plugin::ArtifactInfo>, HostError> {
-        let project = HostWorkspace::project_covering(self, root)
-            .ok_or_else(|| HostError::NotFound("the project is no longer open".into()))?;
-        let settings = project.settings.effective();
-        let model = crate::ops::build::load(&project.root, &project.build_cache_dir(), &settings);
-        Ok(crate::plugins::build_graph::discover_artifacts(&project.root, &model, &settings))
-    }
-
     fn trusted(&self, root: &Path) -> bool {
         // A workspace member is as trusted as the group's project it was opened with.
         // A root can also be open in a LightEdit window. A root-only callback
@@ -521,11 +447,7 @@ impl PluginWorkspace for HostWorkspace {
         roots.into_iter().filter(|r| self.trusted(r)).collect()
     }
 
-    fn invalidate_run_configs(&self, root: &Path) {
-        for project in self.projects_covering(root) {
-            project.run_configs_flight.invalidate();
-        }
-    }
+    fn invalidate_run_configs(&self, _root: &Path) {}
 
     fn repositories(&self, root: &Path) -> Result<ide_vcs::Repos, HostError> {
         Ok(self

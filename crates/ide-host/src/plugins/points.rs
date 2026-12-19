@@ -71,8 +71,6 @@ pub fn register_builtin_points(
     registry: &ExtensionRegistry,
     ui: &Arc<UiStore>,
     languages: &Arc<PluginLanguages>,
-    run_detectors: &Arc<super::run_detectors::RunDetectors>,
-    java_agents: &Arc<super::java_agents::JavaAgents>,
     providers: &Arc<super::providers::Providers>,
     skills: &Arc<super::skills::PluginSkills>,
     devices: &Arc<super::devices::Devices>,
@@ -81,11 +79,8 @@ pub fn register_builtin_points(
     registry.register(Arc::new(super::theme::ThemesPoint::new(ui.clone())))?;
     registry.register(Arc::new(LanguagesPoint::new(languages.clone())))?;
     registry.register(Arc::new(UiPoint::new(super::icons::POINT_ID, ui.clone(), super::icons::icon_theme)))?;
-    registry.register(Arc::new(super::run_detectors::RunDetectorsPoint::new(run_detectors.clone())))?;
-    registry.register(Arc::new(super::java_agents::JavaAgentsPoint::new(java_agents.clone())))?;
     registry.register(Arc::new(super::skills::SkillsPoint::new(skills.clone())))?;
     registry.register(Arc::new(super::devices::DevicesPoint::new(devices.clone())))?;
-    registry.register(Arc::new(super::project_generators::ProjectGeneratorsPoint))?;
     registry.register(Arc::new(super::navigation::IndexersPoint))?;
     registry.register(Arc::new(super::providers::ProvidersPoint::new(providers.clone())))?;
     registry.register(Arc::new(UiPoint::new(super::providers::SECRETS_POINT, ui.clone(), super::providers::secret)))?;
@@ -131,17 +126,8 @@ mod tests {
     fn registers_project_view_panes_as_native_ui_contributions() {
         let registry = ExtensionRegistry::new();
         let ui = Arc::new(UiStore::default());
-        register_builtin_points(
-            &registry,
-            &ui,
-            &Arc::default(),
-            &Arc::default(),
-            &Arc::default(),
-            &Arc::default(),
-            &Arc::default(),
-            &Arc::default(),
-        )
-        .unwrap();
+        register_builtin_points(&registry, &ui, &Arc::default(), &Arc::default(), &Arc::default(), &Arc::default())
+            .unwrap();
         let source = r#"
             id = "go-folders"
             name = "Go Folder Groups"
@@ -186,17 +172,8 @@ mod tests {
     fn hidden_commands_need_api_1_22_and_keep_their_flag() {
         let registry = ExtensionRegistry::new();
         let ui = Arc::new(UiStore::default());
-        register_builtin_points(
-            &registry,
-            &ui,
-            &Arc::default(),
-            &Arc::default(),
-            &Arc::default(),
-            &Arc::default(),
-            &Arc::default(),
-            &Arc::default(),
-        )
-        .unwrap();
+        register_builtin_points(&registry, &ui, &Arc::default(), &Arc::default(), &Arc::default(), &Arc::default())
+            .unwrap();
         let source = r#"
             id = "bazel"
             name = "Bazel"

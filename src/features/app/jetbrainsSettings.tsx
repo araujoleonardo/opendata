@@ -86,11 +86,7 @@ interface CurrentSettings {
 /** The JDK home at `path` as Add JDK from Disk would add it; null when it is not one. */
 export type JdkAt = (path: string) => Promise<string | null>;
 
-const jdkHome: JdkAt = (path) =>
-  call(commands.sdkJdkAt(path)).then(
-    (sdk) => sdk?.path ?? null,
-    () => null,
-  );
+const jdkHome: JdkAt = async () => null;
 
 /** The Java SDKs of `options/jdk.table.xml`: name and home. */
 function jdkTable(xml: string | undefined): { name: string; home: string }[] {

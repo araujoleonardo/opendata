@@ -13,7 +13,6 @@ use ide_vcs::{Backend, BackendProvider, FileStatus, Repo, Repos};
 use ide_vfs::Watcher;
 use ide_workspace::documents::DocumentObserver;
 use ide_workspace::unity::editor::UnityEditor;
-use ide_workspace::unity::pipeline::UnityPipeline;
 use ide_workspace::{DocumentInfo, Documents, FileMoves, LocalHistory, ProjectRoots, SettingsStore, SourceFolder};
 use parking_lot::{Mutex, RwLock};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -22,28 +21,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-type RunConfigsFlight = crate::singleflight::Singleflight<u64, IdeResult<Vec<ide_run::RunConfig>>>;
 type VcsStatusFlight = crate::singleflight::Singleflight<crate::ops::vcs::VcsStatusKey, IdeResult<Vec<FileStatus>>>;
-type LibrariesFlight = crate::singleflight::StreamSingleflight<
-    (u64, String, u64),
-    Vec<ide_sdk::libraries::LibraryGroup>,
-    Vec<ide_sdk::libraries::LibraryGroup>,
->;
-
-/// [`Project::excluded_dirs`] and what it was computed from.
-struct ExcludedDirs {
-    epoch: u64,
-    exclude: Vec<String>,
-    ignored: Vec<String>,
-    structure: ide_core::settings::ProjectStructureSettings,
-    maven: ide_core::settings::MavenSettings,
-    detected: Vec<SourceFolder>,
-    external: Vec<SourceFolder>,
-    members: BTreeMap<PathBuf, Vec<String>>,
-    globs: Vec<String>,
-    generation: u64,
-    matcher: Arc<globset::GlobSet>,
-}
 
 /// Short-lived cache of the project's agent observability catalog (MCP servers, skills, memories,
 /// agent plugins, IDE WASM plugins) so high-frequency `agent_session_observability` refreshes
@@ -75,8 +53,6 @@ pub struct Project {
     pub documents: Arc<Documents>,
     pub(crate) plugin_diagnostics: Arc<crate::plugins::diagnostics::Diagnostics>,
     pub history: Arc<LocalHistory>,
-    /// Android resource files parsed by earlier queries; empty without Android modules.
-    pub(crate) android_resources: Mutex<ide_build::android_resources::ResourceIndex>,
     /// Undo stack of file move / rename refactorings.
     pub moves: FileMoves,
     /// Per refactoring in [`Self::moves`], where it put Git index entries: its undo moves only these back.
@@ -110,9 +86,6 @@ pub struct Project {
     pub structure: Arc<StructureService>,
     /// Roots auto-detected from build files; see [`Project::roots`].
     pub detected_roots: Arc<RwLock<Vec<SourceFolder>>>,
-    /// Roots detected in the Maven modules outside the project (linked POMs, `../` reactor
-    /// modules); see [`external_maven_roots`].
-    external_roots: Arc<RwLock<Vec<SourceFolder>>>,
     /// The excluded folders of the workspace's other projects; see [`member_excludes`].
     pub(crate) member_excludes: MemberExcludes,
     /// The roots language servers serve besides the project folder (content roots, workspace
@@ -121,15 +94,10 @@ pub struct Project {
     /// Last reported trust state of attached workspace members, so trust changes on an
     /// attached-only root still emit `ProjectTrustChanged` for the workspace window.
     pub(crate) member_trust: RwLock<BTreeMap<PathBuf, bool>>,
-    /// Per-project cache directory (build tool sync results…).
+    /// Per-project cache directory.
     pub cache_dir: PathBuf,
-    /// Pending launches and retained snapshots, scoped to each workspace project.
-    pub(crate) java_launches: crate::ops::java::cache::Sessions,
-    /// What the last builds reported, for the next ones to replace.
-    pub(crate) build_problems: Arc<crate::build_problems::BuildProblems>,
     /// The completion only some plugins asked to complete again ([`crate::ops::lsp::lsp_completion`]).
     pub(crate) completion_session: Mutex<Option<crate::ops::lsp::CompletionSession>>,
-    pub(crate) starter_session: Mutex<Option<crate::ops::build::StarterSession>>,
     /// Database tool window: data sources and their connections.
     pub db: Arc<ide_db::DbManager>,
     /// HTTP Client responses (IDEA's `.idea/httpRequests`), in the app data dir.
@@ -138,18 +106,6 @@ pub struct Project {
     pub http_globals: Arc<Mutex<std::collections::HashMap<String, String>>>,
     /// Coding agent tasks (Agents tool window).
     pub agents: Arc<ide_agent::AgentManager>,
-    /// The connection to the Unity Editor; polled once the UI first asks for its state.
-    pub(crate) unity_editor: Arc<UnityEditor>,
-    /// The Unity Editor's com.unity.pipeline service; polled once the UI first asks for its state.
-    pub(crate) unity_pipeline: Arc<UnityPipeline>,
-    /// Flutter's devices; its daemon starts when the UI first asks for them.
-    pub(crate) flutter: ide_flutter::FlutterDaemon,
-    /// Flutter DevTools; its server starts when the UI first asks for it.
-    pub(crate) devtools: ide_flutter::ToolServer,
-    /// Flutter Widget Preview; its server starts when its tool window first opens.
-    pub(crate) widget_preview: ide_flutter::ToolServer,
-    pub(crate) kotlin_bridge: Option<Arc<crate::kotlin_bridge::KotlinBridge>>,
-    pub(crate) phpstan: Option<Arc<crate::phpstan::Phpstan>>,
     pub(crate) swiftlint: Option<Arc<crate::swiftlint::SwiftLint>>,
     pub(crate) tsc_watch: Option<Arc<crate::tsc_watch::TscWatch>>,
     pub(crate) watcher: Arc<Watcher>,
@@ -166,57 +122,20 @@ pub struct Project {
     pub(crate) git_metadata: Option<Arc<ide_vcs::MetadataWatch>>,
     /// Picks up data sources edited on disk outside the Database tool window.
     _db_sources_watch: Option<ide_db::SourcesWatch>,
-    /// Coalesces overlapping `run_configs` detections for this project.
-    pub(crate) run_configs_flight: Arc<RunConfigsFlight>,
     /// Coalesces overlapping full `vcs_status` walks for this project.
     pub(crate) vcs_status_flight: Arc<VcsStatusFlight>,
     /// Keeps open revision documents of a moving revision on what it names now.
     pub(crate) revision_documents: Arc<crate::ops::vcs::RevisionDocuments>,
-    /// Coalesces overlapping `sdk_project_libraries` streams for this project.
-    pub(crate) libraries_flight: Arc<LibrariesFlight>,
-    /// [`Self::exclude_globs`] last compiled for library scans, with the inputs it came from.
-    excluded_dirs: Mutex<Option<ExcludedDirs>>,
-    /// Bumped when an input of [`Self::exclude_globs`] on disk may have changed (a build or workspace file).
-    exclusions_epoch: Arc<std::sync::atomic::AtomicU64>,
-    /// [`groovy_exclusions_key`] the language servers were last configured with.
-    groovy_exclusions: Arc<Mutex<Vec<String>>>,
     /// Cached agent observability catalog, invalidated on settings/asset changes or TTL expiry.
     pub(crate) observability_catalog: Mutex<Option<CachedObservabilityCatalog>>,
     /// Serializes workspace observability index read -> snapshot -> write -> ack transactions.
     pub(crate) observability_index_lock: Arc<Mutex<()>>,
-    /// Keeps `ide_sdk::libraries` watcher-backed caches active while `watcher` is healthy.
-    pub(crate) _library_watch: Arc<Mutex<Option<ide_sdk::libraries::WatchedLibraryRoot>>>,
     /// A LightEdit window's loose files ([`Host::open_light`]): global settings only,
     /// nothing indexed, no language servers, repositories or project services.
     pub light: bool,
-    /// From [`Host::without_development_tools`]: off, the Android, Xcode and container
-    /// interpreter environments are never prepared.
+    /// From [`Host::without_development_tools`]: off, development tool observers are not started.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) development_tools: bool,
-}
-
-/// clangd reads the active CMake profile's `compile_commands.json`, as CLion's code insight follows
-/// its profile switcher, instead of one it would find by itself in a parent folder or its `build/`
-/// (another profile's, or a stale one). Left alone: an explicit `--compile-commands-dir`, a
-/// `compile_commands.json` at the project root or a `.clangd` naming a `CompilationDatabase` (the
-/// user chose), and a build directory not configured yet (clangd searches as usual meanwhile; the
-/// window restarts it once the profile is configured).
-fn configure_clangd_database(
-    cfg: &mut ide_language::LanguageServerConfig,
-    root: &Path,
-    settings: &ide_core::settings::Settings,
-) {
-    if cfg.name != "clangd" || cfg.args.iter().any(|a| a.starts_with("--compile-commands-dir")) {
-        return;
-    }
-    let chosen = root.join("compile_commands.json").is_file()
-        || std::fs::read_to_string(root.join(".clangd")).is_ok_and(|t| t.contains("CompilationDatabase"));
-    if chosen {
-        return;
-    }
-    let Some(dir) = ide_run::cmake_active_build_dir(root, &settings.cmake, &settings.toolchains) else { return };
-    if dir.join("compile_commands.json").is_file() {
-        cfg.args.push(format!("--compile-commands-dir={}", dir.display()));
-    }
 }
 
 /// Selects the same managed Vue executable for Volar and the vtsls companion plugin.
@@ -308,7 +227,7 @@ impl Host {
         let _opening = opening.lock();
         let mut carried = Vec::new();
         // Reject a damaged manifest before replacing the currently open project.
-        let is_workspace = ide_workspace::workspace::Workspace::load(&root)?.is_some();
+        let _ = ide_workspace::workspace::Workspace::load(&root)?;
         // The window reloaded (or asked again) for the project it already has: keep
         // it, with its warm index, language servers and unsaved documents.
         if let Ok(current) = self.project(window)
@@ -341,8 +260,6 @@ impl Host {
         let (views, sink, revision_documents) = self.project_sink(window);
         let trusted = Arc::new(AtomicBool::new(self.trust.window_trusted(&root)?));
         let settings = SettingsStore::load(&self.config_dir, Some(&root));
-        // Builds may have changed while no watcher was looking.
-        ide_build::gradle::forget_build_dirs(&root);
         let detected_roots = Arc::new(RwLock::new(ide_workspace::roots::detect(&root)));
         let member_excludes: MemberExcludes = Arc::new(RwLock::new(member_excludes(&settings, &root)));
         let initial_member_trust: BTreeMap<PathBuf, bool> = ide_workspace::workspace::Workspace::load(&root)
@@ -359,20 +276,8 @@ impl Host {
                     .collect()
             })
             .unwrap_or_default();
-        let build_cache = self.local_data_dir.join("cache").join(project_key(&root)).join("build");
-        let external_roots = Arc::new(RwLock::new(external_maven_roots(
-            &root,
-            &settings.effective(),
-            &build_cache,
-            trusted.load(Ordering::Acquire),
-        )));
-        let excludes = exclude_globs(
-            &root,
-            &settings.effective(),
-            &with_external(&detected_roots.read(), &external_roots.read()),
-            &member_excludes.read(),
-        );
-        let extra_roots = content_roots(&settings.effective(), &root, &build_cache, trusted.load(Ordering::Acquire));
+        let excludes = exclude_globs(&root, &settings.effective(), &detected_roots.read(), &member_excludes.read());
+        let extra_roots = content_roots(&settings.effective(), &root);
         mark("roots");
 
         // The project's own registry: File Types associations may be project-scoped.
@@ -406,28 +311,12 @@ impl Host {
         )?;
         mark("index");
         let lsp = LspManager::new(root.clone(), languages.clone(), sink.clone());
-        lsp.set_java_build_coordinator(self.java_build_coordinator.clone());
         crate::plugins::injections::configure_lsp(&lsp);
         lsp.set_execution_allowed(trusted.load(Ordering::Acquire));
         lsp.set_content_roots(language_server_roots(&root, extra_roots.clone()));
         lsp.set_java_build_exclusions(&excludes);
-        lsp.set_jdtls_import_roots(ide_build::maven_external_roots(
-            &root,
-            &build_cache,
-            &settings.effective().languages.java.maven,
-            trusted.load(Ordering::Acquire),
-        ));
-        lsp.set_linked_build_roots(linked_java_builds(&root, &settings.effective().languages.java, &excludes));
         lsp.set_java_workspace_projects(workspace_projects(&root));
-        lsp.set_java_source_attachments(crate::ops::lsp::load_java_source_attachments(&build_cache));
         let settings = Arc::new(settings);
-        {
-            let settings = settings.clone();
-            // Workspace members have independent settings.
-            lsp.set_jdtls_shared_hook(Box::new(move || {
-                !is_workspace && settings.effective().languages.java.jdtls_shared
-            }));
-        }
         {
             let settings = settings.clone();
             lsp.set_locale_hook(Box::new(move || settings.effective().appearance.locale));
@@ -435,13 +324,8 @@ impl Host {
         {
             let settings = settings.clone();
             let root = root.clone();
-            let detected_roots = detected_roots.clone();
-            let (external_roots, member_excludes) = (external_roots.clone(), member_excludes.clone());
             let data_dir = self.local_data_dir.clone();
             let config_dir = self.config_dir.clone();
-            let build_cache = self.local_data_dir.join("cache").join(&project_key).join("build");
-            let sink = sink.clone();
-            let formatter_problem = std::sync::Mutex::new(None);
             lsp.set_config_hook(Box::new(move |cfg, server_root| {
                 let member = ide_workspace::workspace::Workspace::load(&root).ok().flatten().and_then(|w| {
                     w.projects.into_iter().filter(|p| server_root.starts_with(p)).max_by_key(|p| p.components().count())
@@ -450,253 +334,21 @@ impl Host {
                     .as_ref()
                     .map(|p| SettingsStore::load(&config_dir, Some(p)).effective())
                     .unwrap_or_else(|| settings.effective());
-                let window_root = &root;
-                let root = member.as_ref().unwrap_or(window_root);
+                let root = member.as_ref().unwrap_or(&root);
                 if matches!(cfg.name.as_str(), "vue-language-server" | "vtsls" | "typescript-language-server") {
                     configure_vue_release(&mut effective, root, &data_dir);
                 }
-                ide_sdk::apply::server_launch_overrides(cfg, &effective);
-                ide_sdk::apply::configure_server(cfg, root, server_root, &effective);
-                configure_clangd_database(cfg, root, &effective);
-                ide_sdk::json_schemas::configure(cfg, root, &effective.json_schemas);
                 crate::ts_code_style::configure(cfg, server_root, &effective);
                 crate::ts_code_style::configure_inlay_hints(cfg, &effective);
-                crate::metals::configure_inlay_hints(cfg, &effective);
-                ide_sdk::apply::configure_vue_module_resolution(cfg, &data_dir);
-                ide_sdk::apply::configure_path_aliases(cfg, server_root, &data_dir);
-                let css_modules = ide_tools::managed_npm_plugin(&data_dir, "css-modules-kit");
-                ide_sdk::apply::configure_css_modules(cfg, server_root, css_modules.as_deref());
-                let styled = ide_tools::managed_npm_plugin(&data_dir, "typescript-styled-plugin");
-                ide_sdk::apply::configure_styled(cfg, server_root, styled.as_deref());
-                // After the global plugins: they keep the IDE's copies.
-                ide_sdk::apply::configure_tsconfig_plugins(cfg, server_root, &data_dir);
-                let container_python = effective.languages.python.run_target().is_some();
-                crate::ops::sdk::container_python::configure_server(cfg, &data_dir, root, &effective);
-                // Attached dependency projects are source, so basedpyright/Pyright should
-                // resolve imports into them. A container target already supplies its own
-                // `extraPaths` (the site-packages snapshot); don't mix local sources into it.
-                if !container_python {
-                    let mut paths = python_dependency_roots(&effective, root);
-                    // The folders added to the paths of the interpreter this server analyses with.
-                    if let Some(python) = ide_sdk::apply::python_server_interpreter(root, server_root, &effective) {
-                        paths.extend(ide_sdk::apply::interpreter_user_paths(&python, &effective));
-                    }
-                    ide_sdk::apply::configure_python_extra_paths(cfg, &paths);
-                }
-                if cfg.name == "jdtls" {
-                    // Before anything reads the install the command resolves to.
-                    let managed = ide_tools::tools_dir(&data_dir).join("jdtls").join("bin").join("jdtls");
-                    ide_sdk::jdtls::skip_plain_launcher_wrappers(cfg, &managed);
-                    // A workspace member keeps its build model under its own key (Build Project).
-                    let cache = match &member {
-                        Some(member) if member != window_root => build_cache.join(crate::project::project_key(member)),
-                        _ => build_cache.clone(),
-                    };
-                    let profiles = ide_build::maven_profiles(&cache);
-                    ide_sdk::maven_profiles::configure_jdtls(cfg, root, &effective, &profiles, &cache);
-                    ide_sdk::maven_profiles::configure_offline(cfg, ide_build::maven_offline(&cache));
-                }
-                ide_sdk::java::cap_java_home(cfg, &ide_sdk::java::installed_jdks());
-                ide_sdk::apply::configure_java_analyzer_libraries(cfg, root, &effective.project_structure.libraries);
-                if cfg.name == "jdtls" {
-                    let problem = ide_lsp::jdtls::configure_formatter(
-                        cfg,
-                        effective.editor.code_style.languages.get("java"),
-                        root,
-                        &data_dir,
-                        effective.language_servers.get("jdtls"),
-                    )
-                    .err()
-                    .map(|e| e.to_string());
-                    let mut previous = formatter_problem.lock().unwrap();
-                    if problem != *previous {
-                        if let Some(body) = &problem {
-                            sink.emit(IdeEvent::Notify {
-                                level: ide_core::event::NotifyLevel::Warning,
-                                title: "Java formatter configuration unavailable".into(),
-                                body: Some(body.clone()),
-                            });
-                        }
-                        *previous = problem;
-                    }
-                    drop(previous);
-                    ide_lsp::jdtls::configure_source_paths(
-                        cfg,
-                        ide_workspace::roots::unmanaged_java_source_paths(
-                            root,
-                            server_root,
-                            &effective.project_structure,
-                        ),
-                    );
-                    ide_lsp::jdtls::configure_project_structure(cfg, root, server_root, &effective.project_structure);
-                    let bundles: Vec<PathBuf> = ide_tools::managed_bundle(&data_dir, "java-debug")
-                        .into_iter()
-                        .chain(ide_sdk::java::usages_bundle(&data_dir))
-                        .chain(ide_sdk::java::jvm_inspect_bundle(&data_dir))
-                        .chain(ide_sdk::java::kotlin_bridge_bundle(&data_dir))
-                        .collect();
-                    let min_java = ide_sdk::java::jdtls_min_java(cfg);
-                    let jdks = ide_sdk::java::jdtls_jdks(min_java, &data_dir);
-                    let lombok = ide_sdk::lombok::lombok_agent(
-                        server_root,
-                        ide_sdk::lombok::agent_in_args(cfg.args.iter().map(String::as_str)),
-                        ide_tools::managed_bundle(&data_dir, "lombok"),
-                        ide_sdk::apply::maven_local_repository(root, &effective),
-                    );
-                    if let Some(problem) = lombok.problem() {
-                        tracing::warn!("{problem}");
-                    }
-                    let server_jdk = ide_sdk::apply::jdtls_jdk(root, &effective).unwrap_or_else(|e| {
-                        cfg.launch_error = Some(e);
-                        None
-                    });
-                    let lang_level = ide_sdk::apply::effective_java_language_level(root, server_root, &effective);
-                    ide_sdk::apply::configure_java_compiler_with_level(
-                        cfg,
-                        &data_dir,
-                        &effective.inspections,
-                        lang_level,
-                    );
-                    let generated_workspace = !cfg.args.iter().any(|arg| arg == "-data");
-                    ide_sdk::apply::configure_gradle_runtime(cfg, root, server_root, &effective);
-                    ide_sdk::java::configure_jdtls(
-                        cfg,
-                        server_root,
-                        &data_dir,
-                        &jdks,
-                        ide_sdk::apply::module_jdk(root, server_root, &effective).as_ref(),
-                        server_jdk.as_ref(),
-                        min_java,
-                        &bundles,
-                        lombok.jar(),
-                    );
-                    if generated_workspace && server_root != window_root {
-                        // The same build can be selected from a containing window and from a
-                        // window opened directly on it. They must not lock the same Eclipse
-                        // metadata directory while keeping independent editor buffers.
-                        scope_java_workspace(cfg, window_root);
-                    }
-                    let gradle_dirs: Vec<_> = std::iter::once(data_dir.join("gradle"))
-                        .chain(dirs::cache_dir().map(|dir| dir.join("openidea").join("gradle")))
-                        .collect();
-                    ide_sdk::apply::configure_gradle_classpath(cfg, &gradle_dirs);
-                    ide_sdk::apply::configure_maven_sources(cfg, &effective);
-                    ide_sdk::jdtls::launch_directly(cfg);
-                }
-                if cfg.name == "groovy-language-server" {
-                    // Before the overrides: a classpath set in Settings › Language Servers wins.
-                    let cache = match &member {
-                        Some(member) if member != window_root => build_cache.join(crate::project::project_key(member)),
-                        _ => build_cache.clone(),
-                    };
-                    // As External Libraries leaves them out: in the window's folder, the window's
-                    // exclusions matched from there (see `Project::root_of`); in a project the
-                    // window's walk doesn't reach (attached from outside it, or in a folder it skips,
-                    // as the index has it), that project's own list, anchored at the project.
-                    let (excludes_root, excludes) = if root.starts_with(window_root)
-                        && !ide_index::walk_skips(window_root, root)
-                    {
-                        // Cloned: the computation reads build files.
-                        let (detected, external, members) = (
-                            detected_roots.read().clone(),
-                            external_roots.read().clone(),
-                            member_excludes.read().clone(),
-                        );
-                        (
-                            window_root,
-                            project_exclude_globs(window_root, &settings.effective(), &detected, &external, &members),
-                        )
-                    } else {
-                        let members = member_excludes.read().clone();
-                        let own = root_globs(&settings.effective(), &members, root).unwrap_or_else(|| {
-                            exclude_globs(root, &effective, &ide_workspace::roots::detect(root), &BTreeMap::new())
-                        });
-                        (root, own)
-                    };
-                    let excludes = dir_matcher(&excludes);
-                    let classpath = crate::ops::java::groovy_classpath(
-                        root,
-                        &cache,
-                        &effective,
-                        (excludes_root.as_path(), &excludes),
-                    );
-                    set_groovy_classpath(cfg, classpath, &effective);
-                }
-                ide_sdk::apply::server_protocol_overrides(cfg, &effective);
-                #[cfg(unix)]
-                crate::android_env::kotlin::configure(cfg, root, server_root, &build_cache, &effective);
-                // After the overrides: the PHP version they may set decides the storage.
-                ide_sdk::php::configure_intelephense_storage(cfg, &data_dir);
-                if cfg.name == "jdtls" {
-                    let (excluded_poms, build_files) = jdtls_maven_import(root, &effective);
-                    let detected = if root == window_root {
-                        detected_roots.read().clone()
-                    } else {
-                        ide_workspace::roots::detect(root)
-                    };
-                    let excluded_folders = java_import_exclusions(root, &effective, &detected, build_files.is_none());
-                    ide_sdk::apply::configure_maven_import(
-                        cfg,
-                        root,
-                        &excluded_poms,
-                        &excluded_folders,
-                        build_files.as_deref(),
-                        effective.languages.java.maven.auto_discover,
-                    );
-                    ide_sdk::apply::configure_gradle_import(
-                        cfg,
-                        effective.languages.java.gradle.linked_projects.as_deref(),
-                        build_files.as_deref(),
-                    );
-                    // After the import settings: they extend the workspace folder's name.
-                    ide_sdk::jdtls_workspaces::use_own_temp(cfg, &data_dir);
-                }
-            }));
-        }
-        {
-            let settings = settings.clone();
-            let root = root.clone();
-            let data_dir = self.local_data_dir.clone();
-            let sink = sink.clone();
-            lsp.set_prepare_hook(Box::new(move |cfg, _, cancel| {
-                let effective = settings.effective();
-                if cfg.name == "jdtls" {
-                    ide_sdk::jdtls_workspaces::mark_used(cfg);
-                    crate::java_runtime::prepare(
-                        cfg,
-                        &data_dir,
-                        !effective.languages.java.jdtls_jdk.trim().is_empty()
-                            || ide_sdk::apply::jdtls_jdk(&root, &effective).is_err(),
-                        &sink,
-                        cancel,
-                    );
-                }
-            }));
-        }
-        {
-            let settings = settings.clone();
-            let data_dir = self.local_data_dir.clone();
-            lsp.set_servers_hook(Box::new(move |language, defined| {
-                let mut servers = ide_sdk::apply::language_servers(language.as_str(), defined, &settings.effective());
-                if language.as_str() == "css" && ide_tools::managed_npm_plugin(&data_dir, "css-modules-kit").is_none() {
-                    ide_sdk::apply::drop_css_modules_route(&mut servers);
-                }
-                servers
             }));
         }
         {
             // Weak: `documents` keeps `lsp` alive through its observers, so a strong handle here would be
             // a cycle that leaks every closed project's documents, registry and language manager.
             let documents = Arc::downgrade(&documents);
-            let replayed_documents = documents.clone();
             let recovered_documents = documents.clone();
             lsp.set_apply_edit_hook(Box::new(move |edit| {
                 documents.upgrade().is_some_and(|documents| documents.apply_server_edit(edit).is_ok())
-            }));
-            lsp.set_java_sources_replayed_hook(Box::new(move || {
-                if let Some(documents) = replayed_documents.upgrade() {
-                    documents.sync_after_disk_change();
-                }
             }));
             lsp.set_jdt_recovery_hook(Box::new(move |doc, content, replace| {
                 if let Some(documents) = recovered_documents.upgrade() {
@@ -717,47 +369,12 @@ impl Host {
         documents.add_observer(Arc::new(LspObserver(lsp.clone())));
         documents.add_observer(Arc::new(HistoryObserver::new(history.clone())));
         let development_tools = self.development_tools;
-        if development_tools {
-            documents.add_observer(Arc::new(DeployObserver {
-                remote: self.remote.clone(),
-                settings: settings.clone(),
-                root: root.clone(),
-                sink: sink.clone(),
-                runtime: self.runtime.clone(),
-                trusted: trusted.clone(),
-            }));
-        }
         let closed = CancellationToken::new();
-        let unity_editor = UnityEditor::new(root.clone(), sink.clone(), trusted.clone(), closed.clone());
-        let unity_pipeline = UnityPipeline::new(root.clone(), sink.clone(), trusted.clone(), closed.clone());
         if development_tools {
-            documents
-                .add_observer(Arc::new(UnityObserver { editor: unity_editor.clone(), settings: settings.clone() }));
+            let unity_editor = UnityEditor::new(root.clone(), sink.clone(), trusted.clone(), closed.clone());
+            documents.add_observer(Arc::new(UnityObserver { editor: unity_editor, settings: settings.clone() }));
         }
 
-        let kotlin_bridge = development_tools.then(|| {
-            crate::kotlin_bridge::KotlinBridge::new(
-                root.clone(),
-                build_cache.clone(),
-                &self.local_data_dir,
-                settings.clone(),
-                lsp.clone(),
-                sink.clone(),
-                trusted.clone(),
-            )
-        });
-        if let Some(bridge) = &kotlin_bridge {
-            documents.add_observer(bridge.clone());
-        }
-        let phpstan = crate::phpstan::Phpstan::new(
-            root.clone(),
-            self.config_dir.clone(),
-            self.data_dir.clone(),
-            settings.clone(),
-            sink.clone(),
-            trusted.clone(),
-        );
-        documents.add_observer(phpstan.clone());
         let swiftlint = crate::swiftlint::SwiftLint::new(root.clone(), settings.clone(), sink.clone(), trusted.clone());
         documents.add_observer(swiftlint.clone());
         let tsc_watch = crate::tsc_watch::TscWatch::new(root.clone(), settings.clone(), sink.clone(), trusted.clone());
@@ -791,23 +408,11 @@ impl Host {
         // synchronous startup walk and a later batch can both observe it.
         let notify_watch_exhausted = Arc::new(AtomicBool::new(false));
         let files_events_active = Arc::new(AtomicBool::new(true));
-        let run_configs_flight: Arc<RunConfigsFlight> = Arc::default();
         let vcs_status_flight: Arc<VcsStatusFlight> = Arc::default();
-        let libraries_flight: Arc<LibrariesFlight> = Arc::default();
-        let exclusions_epoch: Arc<std::sync::atomic::AtomicU64> = Arc::default();
-        let groovy_exclusions = Arc::new(Mutex::new(groovy_exclusions_key(&excludes, &member_excludes.read())));
-        let library_watch: Arc<Mutex<Option<ide_sdk::libraries::WatchedLibraryRoot>>> = Arc::default();
         let watcher = {
             let files_events_active = files_events_active.clone();
-            let run_configs_flight = run_configs_flight.clone();
             let vcs_status_flight = vcs_status_flight.clone();
-            let libraries_flight = libraries_flight.clone();
-            let exclusions_epoch = exclusions_epoch.clone();
-            let groovy_exclusions = groovy_exclusions.clone();
-            let library_watch = library_watch.clone();
             let window = window.to_owned();
-            let kotlin_bridge = kotlin_bridge.clone();
-            let phpstan = phpstan.clone();
             let swiftlint = swiftlint.clone();
             let repos = repos.clone();
             let git_metadata = git_metadata.clone();
@@ -818,14 +423,10 @@ impl Host {
             let sink = sink.clone();
             let root = root.clone();
             let detected_roots = detected_roots.clone();
-            let external_roots = external_roots.clone();
             let member_excludes = member_excludes.clone();
             let history = history.clone();
-            let remote = self.remote.clone();
-            let runtime = self.runtime.clone();
             let lsp = lsp.clone();
             let trusted = trusted.clone();
-            let build_cache = build_cache.clone();
             let notify_watch_exhausted = notify_watch_exhausted.clone();
             let watcher_weak = watcher_weak.clone();
             let (backends, vcs_providers, backend_scan, unresolved_markers) =
@@ -838,30 +439,17 @@ impl Host {
                 sink.clone(),
                 Box::new(move |batch| {
                     let changed: Vec<PathBuf> = batch.created.iter().chain(&batch.modified).cloned().collect();
-                    ide_sdk::libraries::invalidate_watched_paths(
-                        &root,
-                        &batch.created,
-                        &batch.modified,
-                        &batch.removed,
-                        !batch.ignore_rules.is_empty() || !batch.excluded_dirs.is_empty(),
-                    );
                     if !changed.is_empty()
                         || !batch.removed.is_empty()
                         || !batch.vcs.is_empty()
                         || !batch.ignore_rules.is_empty()
                         || !batch.excluded_dirs.is_empty()
                     {
-                        run_configs_flight.invalidate();
                         vcs_status_flight.invalidate();
-                        libraries_flight.invalidate();
                     }
                     let (ignored, ignored_gone) = ignored_changes(batch);
                     index.ignore_rules_changed(&batch.ignore_rules);
                     index.update(&[&changed[..], &ignored].concat(), &[&batch.removed[..], &ignored_gone].concat());
-                    if let Some(bridge) = &kotlin_bridge {
-                        bridge.files_changed(changed.iter().chain(&batch.removed));
-                    }
-                    phpstan.files_removed(batch.removed.iter());
                     swiftlint.files_removed(batch.removed.iter());
                     lsp.project_files_changed(batch.created.iter().chain(&batch.removed));
                     watched_files_changed(&lsp, batch);
@@ -898,16 +486,6 @@ impl Host {
                         documents.redetect_languages();
                     }
                     record_external_changes(&history, &changed, &batch.removed);
-                    if development_tools && trusted.load(Ordering::Acquire) && !batch.removed.is_empty() {
-                        delete_deployed(
-                            &runtime,
-                            remote.clone(),
-                            settings.clone(),
-                            root.clone(),
-                            batch.removed.clone(),
-                            sink.clone(),
-                        );
-                    }
                     // A repository was cloned / initialised / removed below the project:
                     // its `.git/HEAD` appeared or went. A linked worktree's `.git` is a
                     // plain gitfile, and that file is the only marker written inside the
@@ -965,51 +543,28 @@ impl Host {
                     let touched = changed.iter().chain(&batch.removed).filter_map(|p| p.strip_prefix(&root).ok());
                     let touched: Vec<&Path> = touched.collect();
                     let build_roots_changed = touched.iter().copied().any(ide_workspace::roots::affects_roots);
-                    // The excluded folders also come from POMs (unlinked projects) and the workspace file.
-                    if build_roots_changed
-                        || touched.iter().any(|p| {
-                            *p == Path::new(ide_workspace::workspace::FILE) || p.ends_with(".mvn/maven.config")
-                        })
-                    {
-                        exclusions_epoch.fetch_add(1, Ordering::AcqRel);
-                    }
                     let removed_worktree = !batch.removed.is_empty()
                         && detected_roots.read().iter().any(|r| {
                             r.is_detected_worktree() && batch.removed.iter().any(|p| *p == root.join(&r.path))
                         });
                     if build_roots_changed || git_dirs || removed_worktree {
-                        if build_roots_changed {
-                            ide_build::gradle::forget_build_dirs(&root);
-                        }
                         let fresh = ide_workspace::roots::detect(&root);
                         if *detected_roots.read() != fresh {
                             // Detected excluded folders (`target`, `build`, linked worktrees)
                             // leave the index and watcher too.
                             let effective = settings.effective();
                             let members = member_excludes.read();
-                            let fresh_excludes = exclude_globs(
-                                &root,
-                                &effective,
-                                &with_external(&fresh, &external_roots.read()),
-                                &members,
-                            );
+                            let fresh_excludes = exclude_globs(&root, &effective, &fresh, &members);
                             index.set_scope(
-                                index_roots(
-                                    &root,
-                                    content_roots(&effective, &root, &build_cache, trusted.load(Ordering::Acquire)),
-                                    &effective,
-                                    &members,
-                                ),
+                                index_roots(&root, content_roots(&effective, &root), &effective, &members),
                                 fresh_excludes.clone(),
                             );
                             if let Some(watcher) = watcher_weak.get().and_then(std::sync::Weak::upgrade) {
                                 watcher.set_excludes(&fresh_excludes);
                             }
-                            let key = groovy_exclusions_key(&fresh_excludes, &members);
                             drop(members);
                             // After the write: the settings hook reads the detected roots.
                             *detected_roots.write() = fresh;
-                            reconfigure_on_exclusion_change(&lsp, &groovy_exclusions, key);
                             sink.emit(IdeEvent::ProjectRootsChanged { root: root.clone().into() });
                         }
                     }
@@ -1020,7 +575,6 @@ impl Host {
                             git_metadata.as_deref(),
                             &settings,
                             &sink,
-                            &build_cache,
                             trusted.load(Ordering::Acquire),
                             &repos_retried,
                         );
@@ -1056,8 +610,7 @@ impl Host {
                             let (backends, providers, lock, trust) =
                                 (backends.clone(), vcs_providers.clone(), backend_scan.clone(), trusted.clone());
                             let (unresolved, markers) = (unresolved_markers.clone(), markers.clone());
-                            let (root, settings, sink, cache) =
-                                (root.clone(), settings.clone(), sink.clone(), build_cache.clone());
+                            let (root, settings, sink) = (root.clone(), settings.clone(), sink.clone());
                             let rescan = move || {
                                 let scan = BackendScan {
                                     backends: &backends,
@@ -1065,7 +618,7 @@ impl Host {
                                     lock: &lock,
                                     trusted: &trust,
                                 };
-                                scan.run(&root, &settings, &sink, &cache);
+                                scan.run(&root, &settings, &sink);
                                 // Still no root there: not asked again until its marker changes.
                                 let known: Vec<PathBuf> =
                                     backends.read().iter().map(|b| b.root().to_path_buf()).collect();
@@ -1095,8 +648,6 @@ impl Host {
                             body: Some(msg),
                         });
                         notify_watch_exhausted.store(true, Ordering::Relaxed);
-                        *library_watch.lock() = None;
-                        libraries_flight.invalidate();
                     }
                 }),
             )?
@@ -1120,9 +671,6 @@ impl Host {
                 body: Some(reason),
             });
             notify_watch_exhausted.store(true, Ordering::Relaxed);
-        }
-        if watcher.polling().is_none() && watcher.unwatched_reason().is_none() {
-            *library_watch.lock() = Some(ide_sdk::libraries::watch_library_root(&root));
         }
 
         // Scratch files live outside the project; watch them too so the
@@ -1160,8 +708,6 @@ impl Host {
                     &documents,
                     &history,
                     &lsp,
-                    kotlin_bridge.as_ref(),
-                    Some(&phpstan),
                     &repos,
                 )?;
                 Some((r.clone(), w))
@@ -1183,24 +729,15 @@ impl Host {
         }
         {
             let (root, repos, settings, sink) = (root.clone(), repos.clone(), settings.clone(), sink.clone());
-            let (build_cache, git_metadata) = (build_cache.clone(), git_metadata.clone());
+            let git_metadata = git_metadata.clone();
             let (backends, providers, trust) = (backends.clone(), vcs_providers.clone(), trusted.clone());
             let (scan, retried) = (backend_scan.clone(), repos_retried.clone());
             let trusted = trusted.load(Ordering::Acquire);
             if let Err(error) = std::thread::Builder::new().name("openidea-vcs-roots".into()).spawn(move || {
-                scan_repositories(
-                    &root,
-                    &repos,
-                    git_metadata.as_deref(),
-                    &settings,
-                    &sink,
-                    &build_cache,
-                    trusted,
-                    &retried,
-                );
+                scan_repositories(&root, &repos, git_metadata.as_deref(), &settings, &sink, trusted, &retried);
                 let backend_scan =
                     BackendScan { backends: &backends, providers: &providers, lock: &scan, trusted: &trust };
-                backend_scan.run(&root, &settings, &sink, &build_cache);
+                backend_scan.run(&root, &settings, &sink);
             }) {
                 tracing::warn!(%error, "cannot start repository scan");
             }
@@ -1216,21 +753,9 @@ impl Host {
         documents.add_observer(plugin_diagnostics.clone());
         let project = Arc::new(Project {
             plugin_diagnostics,
-            unity_editor,
-            unity_pipeline,
             trusted,
             unwatched_sync: closed.child_token(),
             closed,
-            flutter: ide_flutter::FlutterDaemon::new(
-                root.clone(),
-                sink.clone(),
-                flutter_tool(&root, &settings, "flutter"),
-            ),
-            devtools: ide_flutter::ToolServer::devtools(root.clone(), flutter_tool(&root, &settings, "dart")),
-            widget_preview: ide_flutter::ToolServer::widget_preview(
-                root.clone(),
-                flutter_tool(&root, &settings, "flutter"),
-            ),
             root,
             sink,
             views,
@@ -1238,7 +763,6 @@ impl Host {
             settings,
             documents,
             history,
-            android_resources: Mutex::default(),
             moves: FileMoves::new(),
             index_moves: Default::default(),
             index,
@@ -1254,21 +778,15 @@ impl Host {
             structure: Arc::new(StructureService::new(syntax.clone())),
             syntax,
             detected_roots,
-            external_roots,
             member_excludes,
             framework_roots,
             member_trust: RwLock::new(initial_member_trust),
             cache_dir: self.local_data_dir.join("cache").join(&project_key),
-            java_launches: Default::default(),
-            build_problems: Arc::default(),
             completion_session: Mutex::default(),
-            starter_session: Mutex::default(),
             db,
             http_history,
             http_globals: Arc::default(),
             agents,
-            kotlin_bridge,
-            phpstan: Some(phpstan),
             swiftlint: Some(swiftlint),
             tsc_watch: Some(tsc_watch),
             watcher,
@@ -1277,15 +795,9 @@ impl Host {
             _scratch_watcher: scratch_watcher,
             git_metadata,
             _db_sources_watch: db_sources_watch,
-            run_configs_flight,
             vcs_status_flight,
-            libraries_flight,
-            excluded_dirs: Mutex::default(),
-            exclusions_epoch,
-            groovy_exclusions,
             observability_catalog: Mutex::default(),
             observability_index_lock: Arc::default(),
-            _library_watch: library_watch,
             files_events_active,
             revision_documents,
             light: false,
@@ -1339,29 +851,9 @@ impl Host {
             project.root.clone(),
             Some(Arc::downgrade(&project.index)),
         ));
-        // Before anything starts a language server or a tool in the project; a trusted project only.
-        crate::xcode_env::apply(&project);
-        crate::android_env::apply(&project);
         self.insert_project(window, project.clone());
         let carried_untitled = Some(restore_untitled(&project, carried));
-        // A module's sources use the encoding of its POM. Reading the build model can take a while in a
-        // large reactor, so it doesn't hold up the window: files it restores before then are decoded again.
-        if project.is_trusted() {
-            let (project, config) = (project.clone(), self.config_dir.clone());
-            self.runtime.spawn_blocking(move || {
-                if let Err(e) = crate::ops::build::load_source_encodings(&project, &config) {
-                    tracing::warn!("build model of {}: {e}", project.root.display());
-                }
-            });
-        }
         project.start_unwatched_document_sync(&self.runtime);
-        project.lsp.prewarm_java_configuration();
-        if let Some(bridge) = &project.kotlin_bridge {
-            bridge.start(&self.runtime);
-        }
-        if let Some(phpstan) = &project.phpstan {
-            phpstan.start(&self.runtime);
-        }
         if let Some(swiftlint) = &project.swiftlint {
             swiftlint.start(&self.runtime);
         }
@@ -1377,7 +869,6 @@ impl Host {
                 crate::github_auth::apply_to_project(&p);
             });
         }
-        crate::ops::sdk::container_python::ensure(self, &project);
         Ok(OpenedProject { project, carried_untitled })
     }
 
@@ -1717,28 +1208,15 @@ impl Host {
         let trusted = Arc::new(AtomicBool::new(false));
         let project = Arc::new(Project {
             plugin_diagnostics,
-            unity_editor: UnityEditor::new(dir.clone(), sink.clone(), trusted.clone(), closed.clone()),
-            unity_pipeline: UnityPipeline::new(dir.clone(), sink.clone(), trusted.clone(), closed.clone()),
             trusted,
             unwatched_sync: closed.child_token(),
             closed,
-            flutter: ide_flutter::FlutterDaemon::new(
-                dir.clone(),
-                sink.clone(),
-                flutter_tool(&dir, &settings, "flutter"),
-            ),
-            devtools: ide_flutter::ToolServer::devtools(dir.clone(), flutter_tool(&dir, &settings, "dart")),
-            widget_preview: ide_flutter::ToolServer::widget_preview(
-                dir.clone(),
-                flutter_tool(&dir, &settings, "flutter"),
-            ),
             sink,
             views,
             languages,
             settings,
             documents,
             history,
-            android_resources: Mutex::default(),
             moves: FileMoves::new(),
             index_moves: Default::default(),
             index,
@@ -1754,21 +1232,15 @@ impl Host {
             structure: Arc::new(StructureService::new(syntax.clone())),
             syntax,
             detected_roots: Arc::default(),
-            external_roots: Arc::default(),
             member_excludes: Arc::default(),
             framework_roots: Arc::default(),
             member_trust: RwLock::default(),
             cache_dir: self.local_data_dir.join("cache").join(&project_key),
-            java_launches: Default::default(),
-            build_problems: Arc::default(),
             completion_session: Mutex::default(),
-            starter_session: Mutex::default(),
             db,
             http_history,
             http_globals: Arc::default(),
             agents,
-            kotlin_bridge: None,
-            phpstan: None,
             swiftlint: None,
             tsc_watch: None,
             watcher: Arc::new(watcher),
@@ -1777,15 +1249,9 @@ impl Host {
             _scratch_watcher: None,
             git_metadata: None,
             _db_sources_watch: None,
-            run_configs_flight: Arc::default(),
             vcs_status_flight: Arc::default(),
-            libraries_flight: Arc::default(),
-            excluded_dirs: Mutex::default(),
-            exclusions_epoch: Arc::default(),
-            groovy_exclusions: Arc::default(),
             observability_catalog: Mutex::default(),
             observability_index_lock: Arc::default(),
-            _library_watch: Arc::default(),
             files_events_active: Arc::new(AtomicBool::new(false)),
             revision_documents,
             light: true,
@@ -1877,10 +1343,7 @@ impl Project {
     /// Bumps per-project scan singleflight epochs so subsequent calls do not join an older
     /// in-flight scan started before a settings, workspace, or repository change.
     pub(crate) fn invalidate_scans(&self) {
-        self.exclusions_epoch.fetch_add(1, Ordering::AcqRel);
-        self.run_configs_flight.invalidate();
         self.vcs_status_flight.invalidate();
-        self.libraries_flight.invalidate();
         *self.observability_catalog.lock() = None;
     }
 
@@ -1982,12 +1445,6 @@ fn light_watcher(
     )
 }
 
-/// `flutter` / `dart` as Settings › Flutter chooses them, read each time the daemon or DevTools starts.
-fn flutter_tool(root: &Path, settings: &Arc<SettingsStore>, command: &'static str) -> ide_flutter::Configured {
-    let (root, settings) = (root.to_path_buf(), settings.clone());
-    Box::new(move || ide_sdk::apply::tool_command(&root, &settings.effective(), command))
-}
-
 /// Looks for repositories nested below the project (and the one containing it);
 /// emits `VcsChanged` when the set of roots changed, or once after `retried` was set.
 #[allow(clippy::too_many_arguments)]
@@ -1997,11 +1454,10 @@ fn scan_repositories(
     git_metadata: Option<&ide_vcs::MetadataWatch>,
     settings: &SettingsStore,
     sink: &SharedSink,
-    build_cache: &Path,
     trusted: bool,
     retried: &AtomicBool,
 ) {
-    match discover_repositories(root, settings, build_cache, trusted) {
+    match discover_repositories(root, settings) {
         Ok(found) => {
             // A Retry dropped repositories without updating the metadata watches.
             let retried = retried.swap(false, Ordering::AcqRel);
@@ -2024,13 +1480,13 @@ fn scan_repositories(
 /// The repository containing `root` and those nested below it or below a content root,
 /// with the project's Directory Mappings applied.
 /// The project-open scan and the watcher's rescan share these skip rules.
-fn discover_repositories(root: &Path, settings: &SettingsStore, build_cache: &Path, trusted: bool) -> IdeResult<Repos> {
+fn discover_repositories(root: &Path, settings: &SettingsStore) -> IdeResult<Repos> {
     let settings = settings.effective();
     // Git integration off: the project has no repositories, so nothing runs git for it.
     if !settings.vcs.git.enabled {
         return Ok(Repos::default());
     }
-    let found = detect_repositories(root, &settings, build_cache, trusted)?;
+    let found = detect_repositories(root, &settings)?;
     let mappings = &settings.vcs.mappings;
     if mappings.is_empty() {
         return Ok(found);
@@ -2039,14 +1495,9 @@ fn discover_repositories(root: &Path, settings: &SettingsStore, build_cache: &Pa
     Ok(found.mapped(&resolve(&mappings.excluded), &resolve(&mappings.added), root))
 }
 
-fn detect_repositories(
-    root: &Path,
-    settings: &ide_core::settings::Settings,
-    build_cache: &Path,
-    trusted: bool,
-) -> IdeResult<Repos> {
+fn detect_repositories(root: &Path, settings: &ide_core::settings::Settings) -> IdeResult<Repos> {
     let mut roots = vec![root.to_path_buf()];
-    roots.extend(content_roots(settings, root, build_cache, trusted));
+    roots.extend(content_roots(settings, root));
     Repos::discover_roots(&roots, &repository_scan_skips(root, settings))
 }
 
@@ -2144,14 +1595,14 @@ impl BackendScan<'_> {
     /// nothing. Scans run one at a time, each reading the trust when it starts, so a scan
     /// started before a trust change can't overwrite the one after it. Providers are asked in
     /// registration order and the first to answer for a folder wins it.
-    fn run(&self, root: &Path, settings: &SettingsStore, sink: &SharedSink, build_cache: &Path) {
+    fn run(&self, root: &Path, settings: &SettingsStore, sink: &SharedSink) {
         let _scan = self.lock.lock();
         let trusted = self.trusted.load(Ordering::Acquire);
         let mut found: Vec<Arc<dyn Backend>> = Vec::new();
         if trusted && !self.providers.is_empty() {
             let settings = settings.effective();
             let mut folders = vec![root.to_path_buf()];
-            folders.extend(content_roots(&settings, root, build_cache, trusted));
+            folders.extend(content_roots(&settings, root));
             let markers: Vec<&str> = self.providers.iter().filter_map(|p| p.marker()).collect();
             let skip = repository_scan_skips(root, &settings);
             for folder in &folders {
@@ -2209,7 +1660,7 @@ impl Project {
     /// The repository roots detection finds, before Directory Mappings exclude or add any.
     pub fn detected_repository_roots(&self) -> IdeResult<Vec<PathBuf>> {
         let settings = self.settings.effective();
-        Ok(detect_repositories(&self.root, &settings, &self.build_cache_dir(), self.is_trusted())?.roots())
+        Ok(detect_repositories(&self.root, &settings)?.roots())
     }
 
     pub fn refresh_repositories(&self) {
@@ -2219,7 +1670,6 @@ impl Project {
             self.git_metadata.as_deref(),
             &self.settings,
             &self.sink,
-            &self.build_cache_dir(),
             self.is_trusted(),
             &self.repos_retried,
         );
@@ -2264,7 +1714,7 @@ impl Project {
             lock: &self.backend_scan,
             trusted: &self.trusted,
         };
-        scan.run(&self.root, &self.settings, &self.sink, &self.build_cache_dir());
+        scan.run(&self.root, &self.settings, &self.sink);
     }
 
     /// Settings › Version Control › Subversion as this project has them, for its next svn
@@ -2639,19 +2089,7 @@ impl Project {
     /// Effective source / test / resource / excluded roots (detected + Project Structure marks).
     pub fn roots(&self) -> ProjectRoots {
         let settings = self.settings.effective();
-        let sbt = with_sbt_roots(
-            &self.root,
-            &self.build_cache_dir(),
-            &settings.languages.sbt,
-            &with_external(&self.detected_roots.read(), &self.external_roots.read()),
-        );
-        let detected = with_gradle_roots(
-            &self.root,
-            &self.build_cache_dir(),
-            &settings.languages.java.gradle,
-            &settings.languages.android.build_variants,
-            &sbt,
-        );
+        let detected = self.detected_roots.read();
         let mut roots = linked_roots(&self.root, &settings, &detected);
         // The windows see what plugins contribute as detected roots: their settings leave it out,
         // and a folder is unmarked there as a detected one is.
@@ -2755,76 +2193,7 @@ impl Project {
 
     /// `files.exclude`, the ignored names and the effective excluded roots (user-marked and detected).
     pub fn exclude_globs(&self) -> Vec<String> {
-        project_exclude_globs(
-            &self.root,
-            &self.settings.effective(),
-            &self.detected_roots.read(),
-            &self.external_roots.read(),
-            &self.member_excludes.read(),
-        )
-    }
-
-    /// [`Self::excluded_dirs`] when nothing they come from has changed.
-    pub(crate) fn cached_excluded_dirs(
-        &self,
-        settings: &ide_core::settings::Settings,
-    ) -> Option<(u64, Arc<globset::GlobSet>)> {
-        let epoch = self.exclusions_epoch.load(Ordering::Acquire);
-        // Another request may be computing them, reading build files: never wait for it here.
-        self.excluded_dirs_hit(&*self.excluded_dirs.try_lock()?, epoch, settings)
-    }
-
-    fn excluded_dirs_hit(
-        &self,
-        cached: &Option<ExcludedDirs>,
-        epoch: u64,
-        settings: &ide_core::settings::Settings,
-    ) -> Option<(u64, Arc<globset::GlobSet>)> {
-        let c = cached.as_ref()?;
-        let current = c.epoch == epoch
-            && c.exclude == settings.files.exclude
-            && c.ignored == settings.files.ignored_names
-            && c.structure == settings.project_structure
-            && c.maven == settings.languages.java.maven
-            && c.detected == *self.detected_roots.read()
-            && c.external == *self.external_roots.read()
-            && c.members == *self.member_excludes.read();
-        current.then(|| (c.generation, c.matcher.clone()))
-    }
-
-    /// The matcher of [`Self::exclude_globs`] under `settings` (the effective ones), with a
-    /// generation that changes only with the globs. Computed again when an input differs, or
-    /// after a build or workspace file changes (`exclusions_epoch`).
-    /// Computing them reads build files: callers off a blocking thread try [`Self::cached_excluded_dirs`] first.
-    pub(crate) fn excluded_dirs(&self, settings: &ide_core::settings::Settings) -> (u64, Arc<globset::GlobSet>) {
-        // The epoch first: a change on disk after it bumps it again.
-        let epoch = self.exclusions_epoch.load(Ordering::Acquire);
-        let mut cached = self.excluded_dirs.lock();
-        if let Some(hit) = self.excluded_dirs_hit(&cached, epoch, settings) {
-            return hit;
-        }
-        let detected = self.detected_roots.read().clone();
-        let external = self.external_roots.read().clone();
-        let members = self.member_excludes.read().clone();
-        let globs = project_exclude_globs(&self.root, settings, &detected, &external, &members);
-        let (generation, matcher) = match cached.take() {
-            Some(c) if c.globs == globs => (c.generation, c.matcher),
-            c => (c.map_or(0, |c| c.generation + 1), Arc::new(dir_matcher(&globs))),
-        };
-        *cached = Some(ExcludedDirs {
-            epoch,
-            exclude: settings.files.exclude.clone(),
-            ignored: settings.files.ignored_names.clone(),
-            structure: settings.project_structure.clone(),
-            maven: settings.languages.java.maven.clone(),
-            detected,
-            external,
-            members,
-            globs,
-            generation,
-            matcher: matcher.clone(),
-        });
-        (generation, matcher)
+        exclude_globs(&self.root, &self.settings.effective(), &self.detected_roots.read(), &self.member_excludes.read())
     }
 
     /// The exclude globs below `dir` (the project folder or a content root), relative to it: a
@@ -2850,7 +2219,7 @@ impl Project {
 
     /// Project Structure content roots besides the project folder (existing directories).
     pub fn content_roots(&self) -> Vec<PathBuf> {
-        content_roots(&self.settings.effective(), &self.root, &self.build_cache_dir(), self.is_trusted())
+        content_roots(&self.settings.effective(), &self.root)
     }
 
     /// Applies Settings › File Types; open documents whose language changed are
@@ -2886,12 +2255,6 @@ impl Project {
             return;
         }
         *self.member_excludes.write() = member_excludes(&self.settings, &self.root);
-        let external =
-            external_maven_roots(&self.root, &self.settings.effective(), &self.build_cache_dir(), self.is_trusted());
-        if *self.external_roots.read() != external {
-            *self.external_roots.write() = external;
-            self.sink.emit(IdeEvent::ProjectRootsChanged { root: self.root.clone().into() });
-        }
         let (roots, excludes) = (self.content_roots(), self.exclude_globs());
         let server_roots = language_server_roots(&self.root, roots.clone());
         if *self.framework_roots.read() != server_roots {
@@ -2901,21 +2264,12 @@ impl Project {
         }
         self.lsp.set_content_roots(server_roots);
         self.lsp.set_java_build_exclusions(&excludes);
-        self.lsp.set_jdtls_import_roots(ide_build::maven_external_roots(
-            &self.root,
-            &self.build_cache_dir(),
-            &self.settings.effective().languages.java.maven,
-            self.is_trusted(),
-        ));
         let settings = self.settings.effective();
-        self.lsp.set_linked_build_roots(linked_java_builds(&self.root, &settings.languages.java, &excludes));
         self.lsp.set_java_workspace_projects(workspace_projects(&self.root));
         self.index.set_scope(
             index_roots(&self.root, roots.clone(), &settings, &self.member_excludes.read()),
             excludes.clone(),
         );
-        let key = groovy_exclusions_key(&excludes, &self.member_excludes.read());
-        reconfigure_on_exclusion_change(&self.lsp, &self.groovy_exclusions, key);
         self.watcher.set_excludes(&excludes);
         let mut watchers = self.content_watchers.lock();
         watchers.retain(|(p, _)| roots.contains(p));
@@ -2934,8 +2288,6 @@ impl Project {
                 &self.documents,
                 &self.history,
                 &self.lsp,
-                self.kotlin_bridge.as_ref(),
-                self.phpstan.as_ref(),
                 &self.repos,
             ) {
                 watchers.push((r, w));
@@ -3059,45 +2411,6 @@ fn member_excludes(settings: &SettingsStore, root: &Path) -> BTreeMap<PathBuf, V
         .collect()
 }
 
-/// What groovy-language-server's classpath leaves out: the window's excluded folders and those
-/// each workspace project marked (absolute: a member may lie outside the window's folder).
-fn groovy_exclusions_key(globs: &[String], members: &BTreeMap<PathBuf, Vec<String>>) -> Vec<String> {
-    let mut key = globs.to_vec();
-    for (dir, own) in members {
-        key.extend(own.iter().map(|g| format!("{}{g}", dir.display())));
-    }
-    key
-}
-
-/// Reconfigures the language servers when the excluded folders change, wherever they changed from,
-/// while a server configured with them runs: groovy-language-server's classpath leaves them out,
-/// PHPantom indexes without them. Computing groovy's classpath walks the libraries, so other
-/// windows don't pay for it.
-fn reconfigure_on_exclusion_change(lsp: &Arc<LspManager>, last: &Mutex<Vec<String>>, key: Vec<String>) {
-    if std::mem::replace(&mut *last.lock(), key.clone()) != key
-        && lsp.servers().iter().any(|s| s.name == "groovy-language-server" || s.name == "phpantom")
-    {
-        lsp.reconfigure_soon();
-    }
-}
-
-/// Sets groovy-language-server's classpath, an empty one too: a reconfigure sends these settings
-/// without restarting, so leaving them out would keep the libraries of the previous classpath.
-/// An empty one leaves a classpath set in the server's initialization options to the server.
-fn set_groovy_classpath(
-    cfg: &mut ide_language::LanguageServerConfig,
-    classpath: Vec<String>,
-    settings: &ide_core::settings::Settings,
-) {
-    let own = settings.language_servers.get(&cfg.name).and_then(|ls| ls.initialization_options.as_ref());
-    if classpath.is_empty() && own.is_some_and(|o| o.pointer("/groovy/classpath").is_some()) {
-        return;
-    }
-    let mut settings = cfg.settings.take().filter(|v| v.is_object()).unwrap_or_else(|| serde_json::json!({}));
-    ide_sdk::apply::merge(&mut settings, serde_json::json!({ "groovy": { "classpath": classpath } }));
-    cfg.settings = Some(settings);
-}
-
 /// The exclude globs below the workspace project `dir`: the ignored names and "Exclude files"
 /// patterns apply everywhere, excluded folders only in the project that marked them.
 fn root_globs(
@@ -3140,15 +2453,8 @@ pub(crate) fn workspace_member_roots(root: &Path) -> Vec<PathBuf> {
 
 /// Workspace members in manifest order, or the attached projects outside the project and
 /// those inside it that its walk skips as ignored (a git worktree under an ignored folder),
-/// extra Project Structure directories, Gradle project folders outside the project, and
-/// directories of Maven POMs linked from outside it and, when `trusted`, of the Maven reactor's
-/// modules there (`build_cache` holds the Gradle and Maven sync results).
-fn content_roots(
-    settings: &ide_core::settings::Settings,
-    root: &Path,
-    build_cache: &Path,
-    trusted: bool,
-) -> Vec<PathBuf> {
+/// and extra Project Structure directories.
+fn content_roots(settings: &ide_core::settings::Settings, root: &Path) -> Vec<PathBuf> {
     if let Ok(Some(workspace)) = ide_workspace::workspace::Workspace::load(root) {
         if workspace.is_container(root) {
             return workspace.projects;
@@ -3158,26 +2464,14 @@ fn content_roots(
             .into_iter()
             .filter(|p| !p.starts_with(root) || ide_index::walk_skips(root, p))
             .collect::<Vec<_>>();
-        for path in extra_content_roots(settings, root, build_cache, trusted) {
+        for path in extra_content_roots(settings, root) {
             if !roots.contains(&path) {
                 roots.push(path);
             }
         }
         return roots;
     }
-    extra_content_roots(settings, root, build_cache, trusted)
-}
-
-fn linked_java_builds(root: &Path, java: &ide_core::settings::JavaSettings, excludes: &[String]) -> Vec<PathBuf> {
-    let mut linked = ide_build::maven::internal_pom_dirs(root, &java.maven.linked_projects);
-    let mut gradle = ide_build::gradle::internal_build_dirs(root, &java.gradle);
-    // As in Gradle model loading, exclusions apply to discovery, not explicit links.
-    if java.gradle.linked_projects.is_none() && !gradle.is_empty() {
-        let matcher = ide_vfs::ExcludeMatcher::new(excludes);
-        gradle.retain(|dir| dir.strip_prefix(root).is_ok_and(|rel| !matcher.is_excluded(rel)));
-    }
-    linked.extend(gradle);
-    linked
+    extra_content_roots(settings, root)
 }
 
 /// The projects of the workspace window at `root`, whether it is a container or the opened
@@ -3253,7 +2547,7 @@ fn navigation_roots_uncached(project: &Project, from: &Path) -> Vec<PathBuf> {
         }
     }
     if workspace.is_none() {
-        for root in content_roots(&settings, &project.root, &project.build_cache_dir(), project.is_trusted()) {
+        for root in content_roots(&settings, &project.root) {
             if !roots.contains(&root) {
                 roots.push(root);
             }
@@ -3272,36 +2566,7 @@ fn member_dependencies_for<'a>(map: &'a BTreeMap<String, Vec<String>>, own_key: 
     map.iter().find(|(key, _)| ide_core::ipc_path::to_ipc(&PathBuf::from(key)) == own_key).map(|(_, deps)| deps)
 }
 
-/// Dependency roots of `root`, for a Python language server's `analysis.extraPaths`.
-/// In a workspace a member depends only on the roots picked for it in Project
-/// Structure › Dependencies; outside one, the project-level `dependencies` list applies.
-fn python_dependency_roots(settings: &ide_core::settings::Settings, root: &Path) -> Vec<PathBuf> {
-    let own_key = ide_core::ipc_path::to_ipc(root);
-    let configured = if ide_workspace::workspace::Workspace::load(root).ok().flatten().is_some() {
-        member_dependencies_for(&settings.project_structure.member_dependencies, &own_key).cloned().unwrap_or_default()
-    } else {
-        settings.project_structure.dependencies.clone()
-    };
-    configured
-        .into_iter()
-        .map(|p| PathBuf::from(p.trim()))
-        .filter(|p| p.is_absolute() && p.is_dir())
-        // A `src` layout keeps its packages one level down; basedpyright searches a
-        // project's own `src` by itself, but not an extra path's.
-        .flat_map(|p| {
-            let src = p.join("src");
-            let src = src.is_dir().then_some(src);
-            std::iter::once(p).chain(src)
-        })
-        .collect()
-}
-
-fn extra_content_roots(
-    settings: &ide_core::settings::Settings,
-    root: &Path,
-    build_cache: &Path,
-    trusted: bool,
-) -> Vec<PathBuf> {
+fn extra_content_roots(settings: &ide_core::settings::Settings, root: &Path) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = Vec::new();
     let user = settings
         .project_structure
@@ -3309,11 +2574,7 @@ fn extra_content_roots(
         .iter()
         .chain(settings.project_structure.dependencies.iter())
         .map(|r| PathBuf::from(r.trim()));
-    for p in user
-        .chain(ide_build::gradle_external_roots(root, build_cache, &settings.languages.java.gradle))
-        .chain(ide_build::maven_external_roots(root, build_cache, &settings.languages.java.maven, trusted))
-        .chain(ide_build::sbt_external_roots(root, &settings.languages.sbt))
-    {
+    for p in user {
         if p.is_absolute() && p.is_dir() && !p.starts_with(root) && !out.contains(&p) {
             out.push(p);
         }
@@ -3378,11 +2639,9 @@ fn content_root_watcher(
     documents: &Arc<Documents>,
     history: &Arc<LocalHistory>,
     lsp: &Arc<LspManager>,
-    kotlin_bridge: Option<&Arc<crate::kotlin_bridge::KotlinBridge>>,
-    phpstan: Option<&Arc<crate::phpstan::Phpstan>>,
     repos: &Arc<RwLock<Repos>>,
 ) -> Option<Watcher> {
-    let (kotlin_bridge, phpstan, repos) = (kotlin_bridge.cloned(), phpstan.cloned(), Arc::downgrade(repos));
+    let repos = Arc::downgrade(repos);
     let (index, documents, history, lsp) = (index.clone(), documents.clone(), history.clone(), lsp.clone());
     let (root, events) = (dir.to_path_buf(), sink.clone());
     Watcher::start(
@@ -3394,17 +2653,10 @@ fn content_root_watcher(
             let (ignored, ignored_gone) = ignored_changes(batch);
             index.ignore_rules_changed(&batch.ignore_rules);
             index.update(&[&changed[..], &ignored].concat(), &[&batch.removed[..], &ignored_gone].concat());
-            // A workspace member's PHP language level follows its own composer.json.
             if composer_changed(&root, changed.iter().chain(&batch.removed))
                 || ts_config_changed(changed.iter().chain(&batch.removed))
             {
                 lsp.reconfigure_soon();
-            }
-            if let Some(bridge) = &kotlin_bridge {
-                bridge.files_changed(changed.iter().chain(&batch.removed));
-            }
-            if let Some(phpstan) = &phpstan {
-                phpstan.files_removed(batch.removed.iter());
             }
             documents.on_disk_changed(&[&changed[..], &ignored].concat());
             if let Some(scope) = &batch.rescan {
@@ -3437,8 +2689,7 @@ fn ts_config_changed<'a>(mut paths: impl Iterator<Item = &'a PathBuf>) -> bool {
     })
 }
 
-/// Whether the `composer.json` of `root` is among `paths`: the PHP language level follows it
-/// (`ide_sdk::php`).
+/// Whether the `composer.json` of `root` is among `paths`.
 fn composer_changed<'a>(root: &Path, mut paths: impl Iterator<Item = &'a PathBuf>) -> bool {
     let composer = root.join("composer.json");
     paths.any(|p| *p == composer)
@@ -3456,274 +2707,6 @@ fn agent_worktrees_dir(root: &Path, fallback: impl FnOnce() -> PathBuf) -> PathB
         }
         _ => fallback(),
     }
-}
-
-pub(crate) fn unlinked_maven_poms(root: &Path, settings: &ide_core::settings::Settings) -> Vec<PathBuf> {
-    ide_build::maven::UnlinkedProjects::load(root, &settings.languages.java.maven).poms().map(PathBuf::from).collect()
-}
-
-/// A change to the exclusion list gives jdtls a fresh workspace, so only
-/// include agent folders that exist and avoid repeating their worktrees.
-fn java_import_exclusions(
-    root: &Path,
-    settings: &ide_core::settings::Settings,
-    detected: &[SourceFolder],
-    scan: bool,
-) -> Vec<String> {
-    let mut folders: Vec<_> = AGENT_WORKTREE_DIRS
-        .iter()
-        .filter(|dir| root.join(dir).is_dir())
-        .map(|dir| (*dir).to_owned())
-        .chain(settings.project_structure.excluded.iter().cloned())
-        .collect();
-    let mut add = |path: String| {
-        if !folders.iter().any(|existing| {
-            let existing = existing.trim_matches('/');
-            !existing.is_empty() && Path::new(&path).starts_with(existing)
-        }) {
-            folders.push(path);
-        }
-    };
-    for folder in linked_roots(root, settings, detected).roots {
-        if folder.is_detected_worktree() {
-            add(folder.path);
-        }
-    }
-    if scan {
-        // Root detection knows registered worktrees even in hidden folders.
-        // Also cover gitfiles whose gitdir isn't available to this checkout.
-        use ide_core::project_roots::{SEARCH_DEPTH, discover_matching_skipping, is_linked_worktree};
-        let checkouts = discover_matching_skipping(
-            root,
-            SEARCH_DEPTH,
-            true,
-            &ide_core::CancellationToken::new(),
-            crate::ops::build::skip_build_dir(root, settings),
-            |dir| dir != root && is_linked_worktree(dir),
-        );
-        for dir in checkouts {
-            if let Ok(rel) = dir.strip_prefix(root) {
-                let path = ide_workspace::roots::normalize(&rel.to_string_lossy());
-                if !detected.iter().any(|r| r.is_detected_worktree() && r.path == path) {
-                    add(path);
-                }
-            }
-        }
-    }
-    folders
-}
-
-/// The unlinked Maven POMs jdtls leaves out, and the build files (`file:` URIs) it is to
-/// import when that takes more than exclusions: an unlinked module of a linked reactor, a
-/// POM linked below another Maven project's folder (jdtls's folder scan never reaches it),
-/// or linked Gradle builds. Those then include the Gradle build, which jdtls would otherwise
-/// find by itself.
-pub(crate) fn jdtls_maven_import(
-    root: &Path,
-    settings: &ide_core::settings::Settings,
-) -> (Vec<PathBuf>, Option<Vec<String>>) {
-    let maven = &settings.languages.java.maven;
-    let gradle = &settings.languages.java.gradle;
-    let hidden_links = !ide_build::maven::linked_poms_below_projects(root, &maven.linked_projects).is_empty();
-    if maven.auto_discover && maven.unlinked_projects.is_empty() && gradle.linked_projects.is_none() && !hidden_links {
-        return (Vec::new(), None);
-    }
-    let skip_dir = crate::ops::build::skip_build_dir(root, settings);
-    let model = ide_build::maven::load_linked_skipping(root, maven, &skip_dir);
-    let unlinked = ide_build::maven::UnlinkedProjects::from_model(&model, maven);
-    let excluded = unlinked.poms().map(PathBuf::from).collect();
-    let explicit = !maven.auto_discover || gradle.linked_projects.is_some() || hidden_links;
-    let poms = unlinked.import_poms(&model).or_else(|| {
-        explicit.then(|| {
-            model
-                .projects
-                .iter()
-                .filter(|p| !p.aggregated && !unlinked.contains(&p.pom))
-                .map(|p| p.pom.clone())
-                .collect()
-        })
-    });
-    let build_files = poms.map(|poms| {
-        let gradle = ide_build::gradle::load_linked_skipping(root, gradle, skip_dir).into_iter().filter_map(|g| {
-            let dir = root.join(&g.dir);
-            let names = ide_build::gradle::SETTINGS_FILES.iter().chain(ide_build::gradle::BUILD_FILES);
-            names.map(|n| dir.join(n)).find(|f| f.is_file())
-        });
-        let eclipse = if explicit { independent_eclipse_projects(root) } else { Vec::new() };
-        poms.iter()
-            .map(|pom| root.join(pom))
-            .chain(gradle)
-            .chain(eclipse)
-            .map(|f| ide_lsp::path_to_uri_string(&f))
-            .collect()
-    });
-    (excluded, build_files)
-}
-
-/// Explicit Gradle imports must retain Eclipse projects without re-importing generated build metadata.
-fn independent_eclipse_projects(root: &Path) -> Vec<PathBuf> {
-    let managed = |dir: &Path| {
-        std::iter::once("pom.xml")
-            .chain(ide_build::gradle::SETTINGS_FILES.iter().copied())
-            .chain(ide_build::gradle::BUILD_FILES.iter().copied())
-            .any(|name| dir.join(name).is_file())
-    };
-    if managed(root) {
-        return Vec::new();
-    }
-    let walker = ignore::WalkBuilder::new(root)
-        .standard_filters(false)
-        .filter_entry(move |entry| {
-            if !entry.file_type().is_some_and(|kind| kind.is_dir()) {
-                return false;
-            }
-            if entry.depth() > 0
-                && (entry.file_name().to_string_lossy().starts_with('.')
-                    || matches!(
-                        entry.file_name().to_str(),
-                        Some("node_modules" | "target" | "build" | "dist" | "out" | "bin" | "vendor")
-                    )
-                    || entry.path().parent().is_some_and(|parent| parent.join(".project").is_file()))
-            {
-                return false;
-            }
-            !managed(entry.path())
-        })
-        .build();
-    let mut projects: Vec<_> =
-        walker.flatten().map(|entry| entry.path().join(".project")).filter(|path| path.is_file()).collect();
-    projects.sort();
-    projects
-}
-
-/// The detected roots with the last sbt sync's evaluated roots first, owned by
-/// `<folder>/sbt` the same way Gradle's are owned by `<folder>/Gradle`.
-fn with_sbt_roots(
-    root: &Path,
-    build_cache: &Path,
-    sbt_settings: &ide_core::settings::SbtSettings,
-    detected: &[SourceFolder],
-) -> Vec<SourceFolder> {
-    overlay_reported_roots(root, "sbt", ide_build::sbt_source_roots(root, build_cache, sbt_settings), detected)
-}
-
-/// The detected roots with the last Gradle sync's source sets first: Gradle evaluated what
-/// static detection guesses. Folders outside the project keep their absolute path, which
-/// `normalize` turns into the same form the UI compares (`Users/me/svc/src/main/java`);
-/// their `detected_from` owner keeps its leading `/` or drive (`<project>/Gradle`) so
-/// module lists still address them as absolute paths.
-fn with_gradle_roots(
-    root: &Path,
-    build_cache: &Path,
-    settings: &ide_core::settings::GradleSettings,
-    variants: &std::collections::BTreeMap<String, String>,
-    detected: &[SourceFolder],
-) -> Vec<SourceFolder> {
-    overlay_reported_roots(
-        root,
-        "Gradle",
-        ide_build::gradle_source_roots(root, build_cache, settings, variants),
-        detected,
-    )
-}
-
-fn overlay_reported_roots(
-    root: &Path,
-    tag: &str,
-    reported: Vec<(PathBuf, ide_build::gradle::ReportedRoot, PathBuf)>,
-    detected: &[SourceFolder],
-) -> Vec<SourceFolder> {
-    use ide_build::gradle::ReportedRoot;
-    use ide_workspace::roots::RootKind;
-    let mut out: Vec<SourceFolder> = Vec::new();
-    // Another Android build variant's folders: static detection must not mark them either.
-    let mut hidden: Vec<String> = Vec::new();
-    for (dir, kind, project) in reported {
-        if !dir.is_dir() {
-            continue;
-        }
-        let path = ide_workspace::roots::normalize(&dir.strip_prefix(root).unwrap_or(&dir).to_string_lossy());
-        let kind = match kind {
-            ReportedRoot::Source => RootKind::Source,
-            ReportedRoot::Test => RootKind::Test,
-            ReportedRoot::Resources => RootKind::Resources,
-            ReportedRoot::TestResources => RootKind::TestResources,
-            ReportedRoot::Excluded => RootKind::Excluded,
-            ReportedRoot::Hidden => {
-                hidden.push(path);
-                continue;
-            }
-        };
-        if !out.iter().any(|f| f.path == path) {
-            // `<module>/<tag>`, like the `<module>/build.gradle` static detection reports, so the
-            // UI still finds the module after a sync. Projects outside the root keep their
-            // absolute owner (without `normalize`, which strips a leading `/`), except an ancestor
-            // of the root (opened from a subproject) or a filesystem/drive root, which stay
-            // `<tag>` so they cannot shadow in-project modules or collapse to a bare drive `D:`.
-            let project = dunce::canonicalize(&project).unwrap_or(project);
-            let detected_from = match project.strip_prefix(root) {
-                Ok(rel) if !rel.as_os_str().is_empty() => {
-                    format!("{}/{}", ide_workspace::roots::normalize(&rel.to_string_lossy()), tag)
-                }
-                Err(_) if !root.starts_with(&project) && project.parent().is_some() => {
-                    let raw = project.to_string_lossy().replace('\\', "/");
-                    let owner = raw.trim_end_matches('/');
-                    let drive_root =
-                        owner.len() == 2 && owner.as_bytes()[0].is_ascii_alphabetic() && owner.as_bytes()[1] == b':';
-                    if owner.is_empty() || drive_root { tag.into() } else { format!("{owner}/{tag}") }
-                }
-                _ => tag.into(),
-            };
-            out.push(SourceFolder { path, kind, detected_from: Some(detected_from) });
-        }
-    }
-    // A custom `srcDir` may name a parent of the folders static detection finds; excluded
-    // folders inside it stay excluded.
-    let is_hidden = |d: &SourceFolder| {
-        hidden.iter().any(|h| {
-            d.path == *h || (!h.is_empty() && d.kind != RootKind::Excluded && Path::new(&d.path).starts_with(h))
-        })
-    };
-    out.extend(
-        detected.iter().filter(|d| !out.iter().any(|o| o.path == d.path) && !is_hidden(d)).cloned().collect::<Vec<_>>(),
-    );
-    out
-}
-
-/// Roots detected in the Maven modules outside `root` that the project links (linked POMs and,
-/// when trusted, `../` reactor modules), as IDEA gives such modules source folders of their own.
-/// Paths are absolute in `normalize` form (`Users/me/svc/src/main/java`), the form the UI
-/// compares; `detected_from` keeps the absolute POM path, like [`with_gradle_roots`] owners.
-fn external_maven_roots(
-    root: &Path,
-    settings: &ide_core::settings::Settings,
-    build_cache: &Path,
-    trusted: bool,
-) -> Vec<SourceFolder> {
-    let mut out: Vec<SourceFolder> = Vec::new();
-    for dir in ide_build::maven_external_roots(root, build_cache, &settings.languages.java.maven, trusted) {
-        let dir = dunce::canonicalize(&dir).unwrap_or(dir);
-        if dir.starts_with(root) || root.starts_with(&dir) {
-            continue;
-        }
-        let base = dir.to_string_lossy().replace('\\', "/").trim_end_matches('/').to_owned();
-        for folder in ide_workspace::roots::detect(&dir) {
-            let abs = if folder.path.is_empty() { base.clone() } else { format!("{base}/{}", folder.path) };
-            let path = ide_workspace::roots::normalize(&abs);
-            if !out.iter().any(|o| o.path == path) {
-                let detected_from = folder.detected_from.map(|from| format!("{base}/{from}"));
-                out.push(SourceFolder { path, kind: folder.kind, detected_from });
-            }
-        }
-    }
-    out
-}
-
-/// `detected` followed by the external roots it doesn't already have.
-fn with_external(detected: &[SourceFolder], external: &[SourceFolder]) -> Vec<SourceFolder> {
-    let mut out = detected.to_vec();
-    out.extend(external.iter().filter(|e| !detected.iter().any(|d| d.path == e.path)).cloned());
-    out
 }
 
 /// Project-relative paths of explicitly attached workspace projects or content roots inside `root`.
@@ -3759,11 +2742,9 @@ fn attached_in_root(root: &Path, settings: &ide_core::settings::Settings) -> Vec
 }
 
 fn linked_roots(root: &Path, settings: &ide_core::settings::Settings, detected: &[SourceFolder]) -> ProjectRoots {
-    let unlinked = ide_build::maven::UnlinkedProjects::load(root, &settings.languages.java.maven);
     let attached = attached_in_root(root, settings);
     let detected = detected
         .iter()
-        .filter(|folder| !folder.detected_from.as_ref().is_some_and(|pom| unlinked.contains(pom)))
         .filter(|folder| {
             !(folder.is_detected_worktree()
                 && attached.iter().any(|a| {
@@ -3810,17 +2791,6 @@ fn watched_files_changed(lsp: &ide_lsp::LspManager, batch: &ide_vfs::FsBatch) {
     );
 }
 
-/// [`Project::exclude_globs`] from its parts, for code that holds them without the project.
-fn project_exclude_globs(
-    root: &Path,
-    settings: &ide_core::settings::Settings,
-    detected: &[SourceFolder],
-    external: &[SourceFolder],
-    members: &BTreeMap<PathBuf, Vec<String>>,
-) -> Vec<String> {
-    exclude_globs(root, settings, &with_external(detected, external), members)
-}
-
 fn exclude_globs(
     root: &Path,
     settings: &ide_core::settings::Settings,
@@ -3832,50 +2802,6 @@ fn exclude_globs(
     globs.extend(linked_roots(root, settings, detected).excluded_globs());
     globs.extend(nested_member_globs(root, members));
     globs
-}
-
-/// Glob matcher for directories excluded below `root` (user `files.exclude`, Project Structure
-/// excludes, agent worktree directories, and auto-detected excluded roots/worktrees).
-pub(crate) fn excluded_dir_matcher(root: &Path, settings: &ide_core::settings::Settings) -> globset::GlobSet {
-    let detected = ide_workspace::roots::detect(root);
-    dir_matcher(&exclude_globs(root, settings, &detected, &BTreeMap::new()))
-}
-
-/// Compiles exclude globs, as [`exclude_globs`] writes them, into a matcher of project-relative directories.
-pub(crate) fn dir_matcher(globs: &[String]) -> globset::GlobSet {
-    let mut set = globset::GlobSetBuilder::new();
-    for raw in globs {
-        let p = raw.trim().trim_end_matches('/');
-        let anchored = p.starts_with('/');
-        let p = p.trim_start_matches("./").trim_start_matches('/');
-        if p.is_empty() {
-            continue;
-        }
-        let mut patterns = vec![p.to_owned()];
-        if !anchored && !p.contains('/') {
-            patterns.push(format!("**/{p}"));
-        }
-        for pat in patterns {
-            if let Ok(g) = globset::GlobBuilder::new(&pat).literal_separator(true).build() {
-                set.add(g);
-            }
-        }
-    }
-    set.build().unwrap_or_else(|_| globset::GlobSet::empty())
-}
-
-/// Whether `excludes` matches `dir` itself, a folder below `root` (a walk skips what is below a match).
-pub(crate) fn is_excluded_dir(root: &Path, excludes: &globset::GlobSet, dir: &Path) -> bool {
-    dir.strip_prefix(root).is_ok_and(|rel| !rel.as_os_str().is_empty() && excludes.is_match(rel))
-}
-
-fn scope_java_workspace(cfg: &mut ide_language::LanguageServerConfig, window_root: &Path) {
-    if let Some(index) = cfg.args.iter().position(|arg| arg == "-data")
-        && let Some(data) = cfg.args.get_mut(index + 1)
-    {
-        data.push_str("-window-");
-        data.push_str(&project_key(window_root));
-    }
 }
 
 pub(crate) fn project_key(root: &Path) -> String {
@@ -4029,31 +2955,6 @@ impl DocumentObserver for HistoryObserver {
     }
 }
 
-/// Uploads saved files: remote files' local copies, and automatic upload to the default server.
-struct DeployObserver {
-    trusted: Arc<AtomicBool>,
-    remote: Arc<ide_remote::RemoteService>,
-    settings: Arc<SettingsStore>,
-    root: PathBuf,
-    sink: SharedSink,
-    runtime: tokio::runtime::Handle,
-}
-
-impl DocumentObserver for DeployObserver {
-    fn saved(&self, _doc: ide_core::DocId, path: &Path, _text: &str, _bytes: &[u8]) {
-        if !self.trusted.load(Ordering::Acquire) {
-            return;
-        }
-        let (remote, settings, root, sink, path) =
-            (self.remote.clone(), self.settings.clone(), self.root.clone(), self.sink.clone(), path.to_path_buf());
-        self.runtime.spawn(async move {
-            if let Some(result) = remote.on_saved(&settings.effective(), &root, &path).await {
-                notify_transfer(&sink, "Upload", &path, result);
-            }
-        });
-    }
-}
-
 /// Has the running Unity Editor import saved files (Settings › Languages & Frameworks › Unity).
 struct UnityObserver {
     editor: Arc<UnityEditor>,
@@ -4066,37 +2967,6 @@ impl DocumentObserver for UnityObserver {
             self.editor.refresh_soon();
         }
     }
-}
-
-fn delete_deployed(
-    runtime: &tokio::runtime::Handle,
-    remote: Arc<ide_remote::RemoteService>,
-    settings: Arc<SettingsStore>,
-    root: PathBuf,
-    removed: Vec<PathBuf>,
-    sink: SharedSink,
-) {
-    runtime.spawn(async move {
-        if let Some(result) = remote.on_deleted(&settings.effective(), &root, &removed).await {
-            let first = removed.first().cloned().unwrap_or_default();
-            notify_transfer(&sink, "Delete on server", &first, result);
-        }
-    });
-}
-
-/// Reports a failed automatic transfer (successes stay quiet).
-fn notify_transfer(sink: &SharedSink, what: &str, path: &Path, result: IdeResult<ide_remote::TransferReport>) {
-    let body = match result {
-        Ok(r) if r.errors.is_empty() => return,
-        Ok(r) => r.errors.iter().map(|e| format!("{}: {}", e.path, e.message)).collect::<Vec<_>>().join("\n"),
-        Err(e) => e.message,
-    };
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    sink.emit(IdeEvent::Notify {
-        level: ide_core::event::NotifyLevel::Error,
-        title: format!("{what} failed: {name}"),
-        body: Some(body),
-    });
 }
 
 #[cfg(test)]
@@ -4113,255 +2983,21 @@ mod vue_release_tests {
         configure_vue_release(&mut settings, root, &app_data);
         let name = ide_tools::vue::SERVER;
         assert_eq!(
-            ide_sdk::apply::tool_command(root, &settings, name),
-            Some(ide_tools::vue::managed_command(&app_data, "3.0.x")),
+            settings.tool_path(name).map(PathBuf::from),
+            Some(ide_tools::vue::managed_command(&app_data, "3.0.x"))
         );
 
         let mut settings = ide_core::settings::Settings::default();
         settings.tool_downloads.vue_language_server_version = "3.1.2".into();
         configure_vue_release(&mut settings, root, &app_data);
         assert_eq!(
-            ide_sdk::apply::tool_command(root, &settings, name),
-            Some(ide_tools::vue::managed_command(&app_data, "3.1.2")),
+            settings.tool_path(name).map(PathBuf::from),
+            Some(ide_tools::vue::managed_command(&app_data, "3.1.2"))
         );
 
         settings.tools.get_mut(name).unwrap().path = "custom-vue".into();
         configure_vue_release(&mut settings, root, &app_data);
-        assert_eq!(ide_sdk::apply::tool_command(root, &settings, name), Some(root.join("custom-vue")));
-    }
-}
-
-#[cfg(test)]
-mod maven_linkage_tests {
-    #[test]
-    fn an_empty_groovy_classpath_still_reaches_the_server() {
-        // A reconfigure sends the settings without a restart: libraries excluded since must leave.
-        let mut cfg: ide_language::LanguageServerConfig =
-            serde_json::from_value(serde_json::json!({ "name": "groovy-language-server", "command": "groovy" }))
-                .unwrap();
-        let settings = ide_core::settings::Settings::default();
-        super::set_groovy_classpath(&mut cfg, vec!["/lib/a.jar".into()], &settings);
-        super::set_groovy_classpath(&mut cfg, Vec::new(), &settings);
-        assert_eq!(cfg.settings, Some(serde_json::json!({ "groovy": { "classpath": [] } })));
-    }
-
-    #[test]
-    fn an_empty_groovy_classpath_leaves_the_one_set_in_initialization_options() {
-        let mut cfg: ide_language::LanguageServerConfig =
-            serde_json::from_value(serde_json::json!({ "name": "groovy-language-server", "command": "groovy" }))
-                .unwrap();
-        let settings: ide_core::settings::Settings = serde_json::from_value(serde_json::json!({
-            "languageServers": { "groovy-language-server": {
-                "initializationOptions": { "groovy": { "classpath": ["/opt/acme/api.jar"] } }
-            } }
-        }))
-        .unwrap();
-        super::set_groovy_classpath(&mut cfg, Vec::new(), &settings);
-        ide_sdk::apply::server_protocol_overrides(&mut cfg, &settings);
-        let sent = cfg.settings.clone().unwrap_or_default();
-        let init = serde_json::to_value(&cfg.initialization_options).unwrap();
-        assert!(sent.pointer("/groovy/classpath").is_none(), "{sent}");
-        assert_eq!(init.pointer("/groovy/classpath"), Some(&serde_json::json!(["/opt/acme/api.jar"])));
-    }
-
-    #[test]
-    fn nested_java_workspaces_have_distinct_metadata_paths() {
-        let mut cfg: ide_language::LanguageServerConfig = serde_json::from_value(serde_json::json!({
-            "name": "jdtls", "command": "jdtls", "args": ["-data", "workspace"]
-        }))
-        .unwrap();
-        let original = cfg.clone();
-        super::scope_java_workspace(&mut cfg, std::path::Path::new("/parent"));
-        assert_ne!(cfg.args, original.args);
-        let mut other = original;
-        super::scope_java_workspace(&mut other, std::path::Path::new("/other"));
-        assert_ne!(cfg.args, other.args);
-    }
-
-    #[test]
-    fn jdtls_build_files_skip_nested_checkouts_and_excluded_folders() {
-        let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path();
-        for dir in ["app", "sub/wt/app", "scratch/app", ".worktrees/app", ".claude/worktrees/app"] {
-            std::fs::create_dir_all(root.join(dir)).unwrap();
-            std::fs::write(root.join(dir).join("pom.xml"), "<project/>").unwrap();
-            std::fs::write(root.join(dir).join("settings.gradle"), "").unwrap();
-        }
-        std::fs::write(root.join("sub/wt/.git"), "gitdir: ../../.git/worktrees/wt").unwrap();
-        let mut settings = ide_core::settings::Settings::default();
-        settings.project_structure.excluded.push("scratch".into());
-        let folders = super::java_import_exclusions(root, &settings, &ide_workspace::roots::detect(root), true);
-        assert_eq!(folders, [".worktrees", ".claude/worktrees", "scratch", "sub/wt"]);
-        let uri = |path: &str| ide_lsp::path_to_uri_string(&root.join(path));
-        settings.languages.java.gradle.linked_projects = Some(vec![]);
-        assert_eq!(super::jdtls_maven_import(root, &settings).1.unwrap(), [uri("app/pom.xml")]);
-        settings.languages.java.gradle.linked_projects = None;
-        settings.languages.java.maven.auto_discover = false;
-        assert_eq!(super::jdtls_maven_import(root, &settings).1.unwrap(), [uri("app/settings.gradle")]);
-    }
-
-    #[test]
-    fn explicit_gradle_links_preserve_independent_eclipse_projects() {
-        let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path();
-        for dir in
-            ["linked", "unlinked", "eclipse", "nested/eclipse", "unlinked/subproject", "maven", "build/generated"]
-        {
-            std::fs::create_dir_all(root.join(dir)).unwrap();
-            std::fs::write(root.join(dir).join(".project"), "<projectDescription/>").unwrap();
-        }
-        for dir in ["linked", "unlinked"] {
-            std::fs::write(root.join(dir).join("settings.gradle"), "").unwrap();
-        }
-        std::fs::write(root.join("maven/pom.xml"), "<project/>").unwrap();
-        let mut settings = ide_core::settings::Settings::default();
-        settings.languages.java.gradle.linked_projects = Some(vec!["linked".into()]);
-        let (_, files) = super::jdtls_maven_import(root, &settings);
-        let files = files.unwrap();
-        let uri = |path: &str| ide_lsp::path_to_uri_string(&root.join(path));
-        assert!(files.contains(&uri("linked/settings.gradle")));
-        assert!(files.contains(&uri("maven/pom.xml")));
-        assert!(files.contains(&uri("eclipse/.project")));
-        assert!(files.contains(&uri("nested/eclipse/.project")));
-        assert!(!files.iter().any(|path| path.contains("unlinked") || path.contains("build/generated")));
-        assert!(!files.contains(&uri("linked/.project")));
-        assert!(!files.contains(&uri("maven/.project")));
-        settings.languages.java.gradle.linked_projects = Some(vec![]);
-        let (_, files) = super::jdtls_maven_import(root, &settings);
-        assert_eq!(files.unwrap(), [uri("maven/pom.xml"), uri("eclipse/.project"), uri("nested/eclipse/.project")]);
-    }
-
-    #[test]
-    fn jdtls_imports_only_explicit_maven_builds_when_discovery_is_off() {
-        let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path();
-        for dir in ["example", "app"] {
-            std::fs::create_dir_all(root.join(dir)).unwrap();
-            std::fs::write(root.join(dir).join("pom.xml"), "<project/>").unwrap();
-        }
-        let mut settings = ide_core::settings::Settings::default();
-        settings.languages.java.maven.auto_discover = false;
-        assert_eq!(super::jdtls_maven_import(root, &settings).1, Some(Vec::new()));
-        settings.languages.java.maven.linked_projects.push("app/pom.xml".into());
-        assert_eq!(
-            super::jdtls_maven_import(root, &settings).1,
-            Some(vec![ide_lsp::path_to_uri_string(&root.join("app/pom.xml"))])
-        );
-    }
-
-    #[test]
-    fn jdtls_imports_the_linked_modules_and_the_gradle_build_once_a_reactor_module_is_unlinked() {
-        let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path();
-        for (dir, body) in [("", "<modules><module>x</module><module>y</module></modules>"), ("x", ""), ("y", "")] {
-            std::fs::create_dir_all(root.join(dir)).unwrap();
-            std::fs::write(root.join(dir).join("pom.xml"), format!("<project>{body}</project>")).unwrap();
-        }
-        std::fs::write(root.join("settings.gradle"), "rootProject.name = 'g'").unwrap();
-        let mut settings = ide_core::settings::Settings::default();
-        assert_eq!(super::jdtls_maven_import(root, &settings), (Vec::new(), None));
-        settings.languages.java.maven.unlinked_projects.push("y/pom.xml".into());
-        let (excluded, files) = super::jdtls_maven_import(root, &settings);
-        assert_eq!(excluded, vec![std::path::PathBuf::from("y/pom.xml")]);
-        let uri = |f: &str| ide_lsp::path_to_uri_string(&root.join(f));
-        assert_eq!(files, Some(vec![uri("x/pom.xml"), uri("settings.gradle")]));
-        // The whole reactor unlinked: the import exclusions are enough.
-        settings.languages.java.maven.unlinked_projects = vec!["pom.xml".into()];
-        assert_eq!(super::jdtls_maven_import(root, &settings).1, None);
-    }
-
-    #[test]
-    fn jdtls_imports_a_pom_linked_below_a_reactor_that_does_not_list_it() {
-        let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path();
-        for (dir, body) in [
-            ("repo", "<packaging>pom</packaging><modules><module>api</module></modules>"),
-            ("repo/api", ""),
-            ("repo/command", "<parent><artifactId>repo</artifactId></parent>"),
-            ("other", ""),
-        ] {
-            std::fs::create_dir_all(root.join(dir)).unwrap();
-            std::fs::write(root.join(dir).join("pom.xml"), format!("<project>{body}</project>")).unwrap();
-        }
-        let mut settings = ide_core::settings::Settings::default();
-        // A link the folder scan finds by itself keeps the scan.
-        settings.languages.java.maven.linked_projects = vec!["other/pom.xml".into()];
-        assert_eq!(super::jdtls_maven_import(root, &settings), (Vec::new(), None));
-        settings.languages.java.maven.linked_projects.push("repo/command/pom.xml".into());
-        let (excluded, files) = super::jdtls_maven_import(root, &settings);
-        assert!(excluded.is_empty());
-        let uri = |f: &str| ide_lsp::path_to_uri_string(&root.join(f));
-        let files = files.unwrap();
-        for pom in ["repo/pom.xml", "other/pom.xml", "repo/command/pom.xml"] {
-            assert!(files.contains(&uri(pom)), "{pom} in {files:?}");
-        }
-        assert!(!files.contains(&uri("repo/api/pom.xml")), "a module comes with its reactor");
-    }
-
-    #[test]
-    fn external_maven_link_is_a_content_root_and_not_its_sibling_module() {
-        let tmp = tempfile::tempdir().unwrap();
-        let base = dunce::canonicalize(tmp.path()).unwrap();
-        let a = base.join("A");
-        let b = base.join("B");
-        let c = base.join("C");
-        for dir in [&a, &b, &c] {
-            std::fs::create_dir_all(dir).unwrap();
-            std::fs::write(dir.join("pom.xml"), "<project/>").unwrap();
-        }
-        let mut settings = ide_core::settings::Settings::default();
-        settings.languages.java.maven.linked_projects = vec!["../B/pom.xml".into()];
-        assert_eq!(super::content_roots(&settings, &a, &base.join("cache"), false), vec![b]);
-        // External links must not replace jdtls's scan of the opened root with a build-file list.
-        assert_eq!(super::jdtls_maven_import(&a, &settings), (Vec::new(), None));
-        settings.languages.java.maven.linked_projects.clear();
-        assert!(super::content_roots(&settings, &a, &base.join("cache"), false).is_empty());
-    }
-
-    #[test]
-    fn unlinked_roots_remain_plain_files() {
-        let tmp = tempfile::tempdir().unwrap();
-        for name in ["a", "b"] {
-            std::fs::create_dir_all(tmp.path().join(name).join("src/main/java")).unwrap();
-            std::fs::write(tmp.path().join(name).join("pom.xml"), "<project/>").unwrap();
-        }
-        std::fs::create_dir_all(tmp.path().join("a/child/src/main/java")).unwrap();
-        std::fs::write(tmp.path().join("a/pom.xml"), "<project><modules><module>child</module></modules></project>")
-            .unwrap();
-        std::fs::write(tmp.path().join("a/child/pom.xml"), "<project/>").unwrap();
-        let detected = ide_workspace::roots::detect(tmp.path());
-        let mut settings = ide_core::settings::Settings::default();
-        settings.languages.java.maven.unlinked_projects.push("a/pom.xml".into());
-        let excluded_poms = super::unlinked_maven_poms(tmp.path(), &settings);
-        assert_eq!(excluded_poms, vec![std::path::PathBuf::from("a/child/pom.xml"), "a/pom.xml".into()]);
-        let configs = ide_run::detect_excluding(tmp.path(), &excluded_poms);
-        assert!(configs.iter().any(|c| c.kind == "maven"));
-        assert!(
-            configs
-                .iter()
-                .filter(|c| c.kind == "maven")
-                .all(|c| { c.cwd.as_ref().is_some_and(|dir| dir.as_ref() == std::path::Path::new("b")) })
-        );
-        let mut server = serde_json::from_value::<ide_language::LanguageServerConfig>(
-            serde_json::json!({"name": "jdtls", "command": "jdtls"}),
-        )
-        .unwrap();
-        ide_sdk::apply::configure_maven_import(&mut server, tmp.path(), &excluded_poms, &[], None, true);
-        let options = serde_json::to_value(server.initialization_options).unwrap();
-        let exclusions = options.pointer("/settings/java/import/exclusions").unwrap().as_array().unwrap();
-        assert!(exclusions.contains(&serde_json::json!(tmp.path().join("a").to_string_lossy().replace('\\', "/"))));
-        assert!(
-            exclusions.contains(&serde_json::json!(tmp.path().join("a/child").to_string_lossy().replace('\\', "/")))
-        );
-        let roots = super::linked_roots(tmp.path(), &settings, &detected);
-        assert!(roots.roots.iter().any(|r| r.path == "b/src/main/java"));
-        assert!(!roots.roots.iter().any(|r| r.path.starts_with("a/")));
-        assert!(tmp.path().join("a/pom.xml").is_file());
-        let model = crate::ops::build::load(tmp.path(), &tmp.path().join("cache"), &settings);
-        assert_eq!(model.maven.unwrap().projects.len(), 1);
-        settings.languages.java.maven.unlinked_projects.push("b/pom.xml".into());
-        let model = crate::ops::build::load(tmp.path(), &tmp.path().join("cache"), &settings);
-        assert!(model.maven.unwrap().projects.is_empty());
+        assert_eq!(settings.tool_path(name), Some("custom-vue"));
     }
 }
 
@@ -4558,28 +3194,11 @@ fn vcs_path_changed(path: &Path) -> bool {
 }
 
 #[cfg(test)]
-mod gradle_roots_tests {
+mod workspace_projects_tests {
     use super::*;
 
     #[test]
-    fn excluded_gradle_build_does_not_trigger_a_shared_workspace() {
-        let temp = tempfile::tempdir().unwrap();
-        let root = dunce::canonicalize(temp.path()).unwrap();
-        for dir in ["app", "scratch/other"] {
-            std::fs::create_dir_all(root.join(dir)).unwrap();
-            std::fs::write(root.join(dir).join("settings.gradle.kts"), "").unwrap();
-        }
-        let mut java = ide_core::settings::JavaSettings::default();
-        let excluded = ["/scratch".into()];
-        assert_eq!(linked_java_builds(&root, &java, &excluded), [root.join("app")]);
-        assert_eq!(linked_java_builds(&root, &java, &[]).len(), 2);
-        java.gradle.linked_projects = Some(vec![]);
-        assert!(linked_java_builds(&root, &java, &[]).is_empty());
-    }
-
-    #[test]
     fn workspace_projects_of_a_container_and_an_attached_workspace() {
-        // #8224: both shapes of a workspace window hand their projects to the Java language server.
         use ide_workspace::workspace::Workspace;
         let tmp = tempfile::tempdir().unwrap();
         let base = dunce::canonicalize(tmp.path()).unwrap();
@@ -4587,251 +3206,11 @@ mod gradle_roots_tests {
         for dir in [&app, &lib, &ws] {
             std::fs::create_dir_all(dir).unwrap();
         }
-        std::fs::write(app.join("pom.xml"), "<project/>").unwrap();
         assert_eq!(workspace_projects(&app), Vec::<PathBuf>::new());
         Workspace::save(&ws, "ws", vec![app.clone(), lib.clone()], true).unwrap();
         assert_eq!(workspace_projects(&ws), [app.clone(), lib.clone()]);
         Workspace::attach(&app, "app", vec![app.clone(), lib.clone()]).unwrap();
         assert_eq!(workspace_projects(&app), [app.clone(), lib.clone()]);
-    }
-    use ide_workspace::RootKind;
-
-    #[test]
-    fn sbt_sync_roots_keep_the_project_they_belong_to() {
-        let tmp = tempfile::tempdir().unwrap();
-        let root = dunce::canonicalize(tmp.path()).unwrap();
-        let cache = root.join(".cache");
-        for d in [
-            root.join("core/src/main/scala"),
-            root.join("core/src/test/scala"),
-            root.join("core/target"),
-            cache.join("sbt"),
-        ] {
-            std::fs::create_dir_all(d).unwrap();
-        }
-        std::fs::write(root.join("build.sbt"), "").unwrap();
-        let s = |p: PathBuf| p.to_string_lossy().into_owned();
-        let json = serde_json::json!({ "hash": "", "at_ms": 1.0, "error": null, "projects": [
-            { "id": "root", "base": s(root.clone()), "mainSrc": [], "testSrc": [], "mainRes": [], "testRes": [] },
-            { "id": "core", "base": s(root.join("core")),
-              "mainSrc": [s(root.join("core/src/main/scala"))],
-              "testSrc": [s(root.join("core/src/test/scala"))],
-              "mainRes": [], "testRes": [],
-              "target": s(root.join("core/target")) },
-        ]});
-        std::fs::write(cache.join("sbt/sbt.json"), json.to_string()).unwrap();
-        // What static detection reports for this layout before the first sync.
-        let detected = [SourceFolder {
-            path: "core/src/main/scala".into(),
-            kind: RootKind::Source,
-            detected_from: Some("build.sbt".into()),
-        }];
-        let out = with_sbt_roots(&root, &cache, &Default::default(), &detected);
-        let got: Vec<_> = out.iter().map(|f| (f.path.as_str(), f.detected_from.as_deref())).collect();
-        assert_eq!(
-            got,
-            [
-                ("core/src/main/scala", Some("core/sbt")),
-                ("core/src/test/scala", Some("core/sbt")),
-                ("core/target", Some("core/sbt")),
-            ]
-        );
-        assert_eq!(out[0].kind, RootKind::Source);
-        assert_eq!(out[1].kind, RootKind::Test);
-        assert_eq!(out[2].kind, RootKind::Excluded);
-    }
-
-    #[test]
-    fn gradle_sync_roots_keep_the_module_they_belong_to() {
-        let tmp = tempfile::tempdir().unwrap();
-        let root = dunce::canonicalize(tmp.path()).unwrap();
-        let cache = root.join(".cache");
-        for d in [root.join("src/main/java"), root.join("lib/src/main/java"), root.join("lib/build"), cache.clone()] {
-            std::fs::create_dir_all(d).unwrap();
-        }
-        std::fs::write(root.join("build.gradle"), "").unwrap();
-        let s = |p: PathBuf| p.to_string_lossy().into_owned();
-        let json = serde_json::json!({ "hash": "", "at_ms": 1.0, "error": null, "tasks": [], "projects": [
-            { "path": ":", "dir": s(root.clone()), "sourceSets": [
-                { "name": "main", "test": false, "src": [s(root.join("src/main/java"))], "res": [] } ] },
-            { "path": ":lib", "dir": s(root.join("lib")), "buildDir": s(root.join("lib/build")), "sourceSets": [
-                { "name": "main", "test": false, "src": [s(root.join("lib/src/main/java"))], "res": [] } ] },
-        ]});
-        std::fs::write(cache.join("gradle.json"), json.to_string()).unwrap();
-        // What static detection reports for this layout before the first sync.
-        let detected = [
-            SourceFolder {
-                path: "src/main/java".into(),
-                kind: RootKind::Source,
-                detected_from: Some("build.gradle".into()),
-            },
-            SourceFolder {
-                path: "lib/src/main/java".into(),
-                kind: RootKind::Source,
-                detected_from: Some("lib/build.gradle".into()),
-            },
-        ];
-        let out = with_gradle_roots(&root, &cache, &Default::default(), &Default::default(), &detected);
-        let got: Vec<_> = out.iter().map(|f| (f.path.as_str(), f.detected_from.as_deref())).collect();
-        assert_eq!(
-            got,
-            [
-                ("src/main/java", Some("Gradle")),
-                ("lib/src/main/java", Some("lib/Gradle")),
-                ("lib/build", Some("lib/Gradle")),
-            ]
-        );
-    }
-
-    #[test]
-    fn gradle_sync_roots_win_and_reach_outside_the_project() {
-        let tmp = tempfile::tempdir().unwrap();
-        let ws = dunce::canonicalize(tmp.path()).unwrap();
-        let (root, svc, cache) = (ws.join("p"), ws.join("svc"), ws.join("cache"));
-        for d in [root.join("src/it/java"), svc.join("src/main/java"), svc.join("build")] {
-            std::fs::create_dir_all(d).unwrap();
-        }
-        let s = |p: PathBuf| p.to_string_lossy().into_owned();
-        let json = serde_json::json!({ "hash": "", "at_ms": 1.0, "error": null, "tasks": [], "projects": [
-            { "path": ":", "dir": s(root.clone()), "sourceSets": [
-                { "name": "integrationTest", "test": true, "src": [s(root.join("src/it/java"))], "res": [] } ] },
-            { "path": ":svc", "dir": s(svc.clone()), "buildDir": s(svc.join("build")), "sourceSets": [
-                { "name": "main", "test": false,
-                  "src": [s(svc.join("src/main/java")), s(svc.join("src/main/kotlin"))], "res": [] } ] },
-        ]});
-        std::fs::create_dir_all(&cache).unwrap();
-        std::fs::write(cache.join("gradle.json"), json.to_string()).unwrap();
-        let guessed = SourceFolder { path: "src/it/java".into(), kind: RootKind::Source, detected_from: None };
-        let other = SourceFolder { path: "web".into(), kind: RootKind::Source, detected_from: None };
-        std::fs::write(root.join("build.gradle"), "").unwrap();
-        let out = with_gradle_roots(&root, &cache, &Default::default(), &Default::default(), &[guessed, other.clone()]);
-        let abs = |p: PathBuf| ide_workspace::roots::normalize(&s(p));
-        let owner = format!("{}/Gradle", svc.to_string_lossy().replace('\\', "/"));
-        let got: Vec<_> = out.iter().map(|f| (f.path.clone(), f.kind, f.detected_from.as_deref())).collect();
-        // A project outside the root keeps its absolute owner so module lists still address it.
-        assert_eq!(
-            got,
-            [
-                ("src/it/java".into(), RootKind::Test, Some("Gradle")),
-                (abs(svc.join("src/main/java")), RootKind::Source, Some(owner.as_str())),
-                (abs(svc.join("build")), RootKind::Excluded, Some(owner.as_str())),
-                ("web".into(), RootKind::Source, None),
-            ]
-        );
-    }
-
-    #[test]
-    fn gradle_sync_roots_keep_plain_gradle_for_ancestors_and_fs_roots() {
-        let tmp = tempfile::tempdir().unwrap();
-        let composite = dunce::canonicalize(tmp.path()).unwrap();
-        let app = composite.join("app");
-        let lib = app.join("lib");
-        let cache = composite.join("cache");
-        let ext_posix = composite.join("ext-posix/src/main/java");
-        let ext_win = composite.join("ext-win/src/main/java");
-        for d in [
-            composite.join("src/main/java"),
-            app.join("src/main/java"),
-            lib.join("src/main/java"),
-            ext_posix.clone(),
-            ext_win.clone(),
-            cache.clone(),
-        ] {
-            std::fs::create_dir_all(d).unwrap();
-        }
-        let s = |p: PathBuf| p.to_string_lossy().into_owned();
-        // Opened at `composite/app` while Gradle discovers parent `composite/settings.gradle`
-        // (so `composite` is an ancestor of `root`), plus external roots owned by `/` or `D:/`.
-        let json = serde_json::json!({ "hash": "", "at_ms": 1.0, "error": null, "tasks": [], "projects": [
-            { "path": ":", "dir": s(composite.clone()), "sourceSets": [
-                { "name": "main", "test": false, "src": [s(composite.join("src/main/java"))], "res": [] } ] },
-            { "path": ":app", "dir": s(app.clone()), "sourceSets": [
-                { "name": "main", "test": false, "src": [s(app.join("src/main/java"))], "res": [] } ] },
-            { "path": ":app:lib", "dir": s(lib.clone()), "sourceSets": [
-                { "name": "main", "test": false, "src": [s(lib.join("src/main/java"))], "res": [] } ] },
-            { "path": ":posix-root", "dir": "/", "sourceSets": [
-                { "name": "main", "test": false, "src": [s(ext_posix.clone())], "res": [] } ] },
-            { "path": ":win-drive", "dir": "D:/", "sourceSets": [
-                { "name": "main", "test": false, "src": [s(ext_win.clone())], "res": [] } ] },
-        ]});
-        std::fs::write(cache.join("gradle.json"), json.to_string()).unwrap();
-        std::fs::write(app.join("build.gradle"), "").unwrap();
-        let out = with_gradle_roots(&app, &cache, &Default::default(), &Default::default(), &[]);
-        let abs = |p: PathBuf| ide_workspace::roots::normalize(&s(p));
-        let got: Vec<_> = out.iter().map(|f| (f.path.clone(), f.detected_from.as_deref())).collect();
-        assert_eq!(
-            got,
-            [
-                (abs(composite.join("src/main/java")), Some("Gradle")),
-                ("src/main/java".into(), Some("Gradle")),
-                ("lib/src/main/java".into(), Some("lib/Gradle")),
-                (abs(ext_posix), Some("Gradle")),
-                (abs(ext_win), Some("Gradle")),
-            ]
-        );
-    }
-
-    #[test]
-    fn static_roots_inside_another_variants_folder_are_not_marked() {
-        use ide_build::gradle::ReportedRoot;
-        use ide_workspace::roots::RootKind;
-        let tmp = tempfile::tempdir().unwrap();
-        let root = dunce::canonicalize(tmp.path()).unwrap();
-        for d in ["src/release/java", "src/release/shared", "src/release/out", "src/releaseNotes/java"] {
-            std::fs::create_dir_all(root.join(d)).unwrap();
-        }
-        let reported = vec![
-            (root.join("src/release"), ReportedRoot::Hidden, root.clone()),
-            (root.join("src/release/shared"), ReportedRoot::Source, root.clone()),
-        ];
-        let folder = |path: &str, kind| SourceFolder { path: path.into(), kind, detected_from: None };
-        let detected = [
-            folder("src/release/java", RootKind::Source),
-            folder("src/release/out", RootKind::Excluded),
-            folder("src/releaseNotes/java", RootKind::Source),
-        ];
-        let out = overlay_reported_roots(&root, "Gradle", reported, &detected);
-        let got: Vec<_> = out.iter().map(|f| f.path.as_str()).collect();
-        assert_eq!(got, ["src/release/shared", "src/release/out", "src/releaseNotes/java"]);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn gradle_sync_roots_canonicalize_symlinked_project_dirs() {
-        let tmp = tempfile::tempdir().unwrap();
-        let ws = dunce::canonicalize(tmp.path()).unwrap();
-        let real = ws.join("real");
-        let link = ws.join("link");
-        let app = real.join("app");
-        let lib = app.join("lib");
-        let cache = ws.join("cache");
-        for d in [real.join("src/main/java"), app.join("src/main/java"), lib.join("src/main/java"), cache.clone()] {
-            std::fs::create_dir_all(d).unwrap();
-        }
-        std::os::unix::fs::symlink(&real, &link).unwrap();
-        let s = |p: PathBuf| p.to_string_lossy().into_owned();
-        // Opened at canonical `real/app`, while Gradle reports projects through the symlink `link`.
-        let json = serde_json::json!({ "hash": "", "at_ms": 1.0, "error": null, "tasks": [], "projects": [
-            { "path": ":", "dir": s(link.clone()), "sourceSets": [
-                { "name": "main", "test": false, "src": [s(real.join("src/main/java"))], "res": [] } ] },
-            { "path": ":app", "dir": s(link.join("app")), "sourceSets": [
-                { "name": "main", "test": false, "src": [s(app.join("src/main/java"))], "res": [] } ] },
-            { "path": ":app:lib", "dir": s(link.join("app/lib")), "sourceSets": [
-                { "name": "main", "test": false, "src": [s(lib.join("src/main/java"))], "res": [] } ] },
-        ]});
-        std::fs::write(cache.join("gradle.json"), json.to_string()).unwrap();
-        std::fs::write(app.join("build.gradle"), "").unwrap();
-        let out = with_gradle_roots(&app, &cache, &Default::default(), &Default::default(), &[]);
-        let abs = |p: PathBuf| ide_workspace::roots::normalize(&s(p));
-        let got: Vec<_> = out.iter().map(|f| (f.path.clone(), f.detected_from.as_deref())).collect();
-        assert_eq!(
-            got,
-            [
-                (abs(real.join("src/main/java")), Some("Gradle")),
-                ("src/main/java".into(), Some("Gradle")),
-                ("lib/src/main/java".into(), Some("lib/Gradle")),
-            ]
-        );
     }
 }
 
@@ -4942,56 +3321,6 @@ mod workspace_edit_tests {
 }
 
 #[cfg(test)]
-mod clangd_database_tests {
-    use super::configure_clangd_database;
-    use ide_core::settings::{CMakeProfile, Settings};
-
-    fn clangd(args: &[&str]) -> ide_language::LanguageServerConfig {
-        let mut cfg: ide_language::LanguageServerConfig =
-            toml::from_str("name = 'clangd'\ncommand = 'clangd'").unwrap();
-        cfg.args = args.iter().map(|a| (*a).to_owned()).collect();
-        cfg
-    }
-
-    #[test]
-    fn clangd_reads_the_active_profiles_compilation_database() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        let mut settings = Settings::default();
-        settings.cmake.profiles =
-            Some(vec![CMakeProfile { name: "Debug".into(), build_type: "Debug".into(), ..Default::default() }]);
-        let args = |settings: &Settings, cfg: ide_language::LanguageServerConfig| {
-            let mut cfg = cfg;
-            configure_clangd_database(&mut cfg, root, settings);
-            cfg.args
-        };
-        // Not configured yet: clangd searches by itself.
-        assert_eq!(args(&settings, clangd(&["--background-index"])), ["--background-index"]);
-        let build = root.join("cmake-build-debug");
-        std::fs::create_dir_all(&build).unwrap();
-        std::fs::write(build.join("compile_commands.json"), "[]").unwrap();
-        assert_eq!(
-            args(&settings, clangd(&["--background-index"])),
-            ["--background-index".to_owned(), format!("--compile-commands-dir={}", build.display())]
-        );
-        // What the user chose stays: an explicit flag, a .clangd naming a database, a root database.
-        assert_eq!(args(&settings, clangd(&["--compile-commands-dir=x"])), ["--compile-commands-dir=x"]);
-        std::fs::write(root.join(".clangd"), "CompileFlags:\n  CompilationDatabase: out\n").unwrap();
-        assert!(args(&settings, clangd(&[])).is_empty());
-        std::fs::remove_file(root.join(".clangd")).unwrap();
-        std::fs::write(root.join("compile_commands.json"), "[]").unwrap();
-        assert!(args(&settings, clangd(&[])).is_empty());
-        std::fs::remove_file(root.join("compile_commands.json")).unwrap();
-        // Other servers, and projects without profiles, are not touched.
-        let mut other = clangd(&[]);
-        other.name = "ccls".into();
-        configure_clangd_database(&mut other, root, &settings);
-        assert!(other.args.is_empty());
-        assert!(args(&Settings::default(), clangd(&[])).is_empty());
-    }
-}
-
-#[cfg(test)]
 mod agent_worktree_tests {
     use super::agent_worktrees_dir;
     use std::path::{Path, PathBuf};
@@ -5061,49 +3390,8 @@ mod content_roots_tests {
         settings.project_structure.content_roots = vec![shared.to_string_lossy().into_owned()];
         settings.project_structure.dependencies =
             vec![dep.to_string_lossy().into_owned(), root.to_string_lossy().into_owned()];
-        let roots = content_roots(&settings, &root, &tmp.path().join("build"), false);
+        let roots = content_roots(&settings, &root);
         assert_eq!(roots, vec![shared, dep]);
-    }
-
-    #[test]
-    fn python_dependency_roots_use_project_dependencies_outside_a_workspace() {
-        let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path().join("app");
-        let dep = tmp.path().join("lib");
-        let missing = tmp.path().join("gone");
-        std::fs::create_dir_all(&root).unwrap();
-        std::fs::create_dir_all(&dep).unwrap();
-        let src_layout = tmp.path().join("pkg");
-        std::fs::create_dir_all(src_layout.join("src/pkg")).unwrap();
-        let mut settings = ide_core::settings::Settings::default();
-        settings.project_structure.dependencies = vec![
-            dep.to_string_lossy().into_owned(),
-            missing.to_string_lossy().into_owned(),
-            "relative".into(),
-            src_layout.to_string_lossy().into_owned(),
-        ];
-        assert_eq!(
-            super::python_dependency_roots(&settings, &root),
-            vec![dep, src_layout.clone(), src_layout.join("src")]
-        );
-    }
-
-    #[test]
-    fn python_dependency_roots_use_the_members_own_picks_inside_a_workspace() {
-        let tmp = tempfile::tempdir().unwrap();
-        let ws = dunce::canonicalize(tmp.path()).unwrap();
-        let (app, lib, other) = (ws.join("app"), ws.join("lib"), ws.join("other"));
-        for dir in [&app, &lib, &other] {
-            std::fs::create_dir_all(dir).unwrap();
-        }
-        ide_workspace::workspace::Workspace::attach(&app, "ws", vec![app.clone(), lib.clone(), other.clone()]).unwrap();
-        let mut settings = ide_core::settings::Settings::default();
-        let key = |p: &std::path::Path| ide_core::ipc_path::to_ipc(p);
-        settings.project_structure.member_dependencies.insert(key(&app), vec![key(&lib)]);
-        settings.project_structure.member_dependencies.insert(key(&other), vec![key(&app)]);
-        // Project-level dependencies are ignored: inside a workspace, members pick their own.
-        settings.project_structure.dependencies = vec![key(&other)];
-        assert_eq!(super::python_dependency_roots(&settings, &app), vec![lib]);
     }
 
     #[test]
@@ -5115,13 +3403,12 @@ mod content_roots_tests {
             std::fs::create_dir_all(dir).unwrap();
         }
         let settings = ide_core::settings::Settings::default();
-        let build = ws.join("build");
-        assert!(super::language_server_roots(&root, content_roots(&settings, &root, &build, false)).is_empty());
+        assert!(super::language_server_roots(&root, content_roots(&settings, &root)).is_empty());
 
         ide_workspace::workspace::Workspace::attach(&root, "app", vec![root.clone(), nested.clone(), other.clone()])
             .unwrap();
         // The index walks the nested project as part of the root ...
-        let roots = content_roots(&settings, &root, &build, false);
+        let roots = content_roots(&settings, &root);
         assert_eq!(roots, vec![other.clone()]);
         // ... while its files go to a language server of its own.
         assert_eq!(super::language_server_roots(&root, roots), vec![other, nested]);
@@ -5192,14 +3479,12 @@ mod development_tools_tests {
 
         let ide = Host::new(HostConfig::for_test(&base));
         let project = ide.open_project("main", &root).unwrap();
-        assert!(project.kotlin_bridge.is_some());
+        assert!(project.development_tools);
         ide.close_project("main");
 
         let client = Host::new(HostConfig::for_test(&base.join("client"))).without_development_tools();
         let project = client.open_project("main", &root).unwrap();
-        assert!(project.kotlin_bridge.is_none());
-        assert!(!crate::android_env::apply(&project));
-        assert!(!crate::xcode_env::apply(&project));
+        assert!(!project.development_tools);
         assert!(project.db.sources().unwrap().is_empty());
         assert!(project.documents.open(&root.join("query.sql")).is_ok());
         client.close_project("main");
@@ -5416,7 +3701,7 @@ mod repository_scan_tests {
         let mut settings = Settings::default();
         settings.project_structure.excluded = vec!["research/clones/".into(), "vendored".into()];
 
-        let found = detect_repositories(&root, &settings, &tmp.path().join("cache"), true).unwrap().roots();
+        let found = detect_repositories(&root, &settings).unwrap().roots();
         assert!(found.contains(&root) && found.contains(&sibling), "{found:?}");
         assert!(found.contains(&submodule), "declared submodule: {found:?}");
         assert!(!found.contains(&clone) && !found.contains(&lib), "repositories in an excluded folder: {found:?}");

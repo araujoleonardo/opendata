@@ -80,25 +80,6 @@ pub enum McpUiRequest {
         #[specta(type = specta_typescript::Unknown)]
         config: serde_json::Value,
     },
-    /// Sets one line breakpoint in the window's own list, by absolute editor path. The window
-    /// applies the edit to its current list, so a user's pending edit is not overwritten.
-    SetBreakpoint { path: String, breakpoint: McpBreakpoint },
-    /// Removes breakpoints from the window's own list. With no path, removes every line
-    /// breakpoint; with a path but no line, removes all of that file's breakpoints.
-    RemoveBreakpoints { path: Option<String>, line: Option<u32> },
-    /// Flushes the editor's pending breakpoint syncs before an agent reads the backend list.
-    FlushBreakpoints,
-}
-
-/// A line breakpoint in an MCP request, with a 1-based line like every other MCP tool.
-#[derive(Clone, Debug, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct McpBreakpoint {
-    pub line: u32,
-    pub enabled: bool,
-    pub condition: Option<String>,
-    pub hit_condition: Option<String>,
-    pub log_message: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Type)]
@@ -394,15 +375,6 @@ pub enum IdeEvent {
     /// File-open confirmation prompt `id` was answered or cancelled.
     FileApiConfirmDone {
         id: u64,
-    },
-    /// The kernel of an open notebook changed state (`starting`, `idle`, `busy`,
-    /// `dead`); `message` says why it failed to start or died.
-    NotebookKernel {
-        /// Backend document incarnation; stale queued events cannot target a reopen.
-        id: String,
-        path: crate::IpcPath,
-        state: String,
-        message: Option<String>,
     },
 }
 

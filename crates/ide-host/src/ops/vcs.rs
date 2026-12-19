@@ -283,11 +283,6 @@ mod tests {
         assert_eq!(staged.len(), 1);
         assert_eq!(staged[0].staged, Some(ide_vcs::ChangeKind::Added));
 
-        // Saving run configs bumps `run_configs_flight` epoch immediately.
-        let run_epoch = project.run_configs_flight.epoch();
-        crate::ops::run::save_configs(&host, "main", &[], &[]).unwrap();
-        assert_ne!(project.run_configs_flight.epoch(), run_epoch);
-
         host.close_project("main");
         host.wait_detached_closes();
     }

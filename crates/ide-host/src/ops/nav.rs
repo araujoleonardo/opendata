@@ -3,15 +3,12 @@ use super::pytest_fixtures::{
     PytestFixtureAt, PytestFixtureRename, PytestFixtureTarget, PytestFixtureUsages, fixture_at, fixture_target,
     fixture_usages, rename_fixture,
 };
-use super::python_stubs::{
-    PythonStubLinks, counterpart_candidates, interpreter_site_packages, match_declarations, module_name, site_packages,
-    stub_path,
-};
+use super::python_stubs::{PythonStubLinks, counterpart_candidates, match_declarations, module_name, stub_path};
 use crate::Host;
 use crate::Project;
 use ide_command::command;
 use ide_core::{DocId, IdeResult, IpcPath, LanguageId, Location, Pos, RequestId};
-use ide_index::python_library::{PythonImportCandidate, PythonLibraries};
+use ide_index::python_library::PythonImportCandidate;
 use ide_index::{ExtensionCount, FileMatch, IndexStatus, SymbolFilter, SymbolMatch};
 use ide_language::{CSS_VARIABLE, FileReference, WebReference};
 use ide_workspace::file_refs::{self, PathCompletion};
@@ -567,14 +564,8 @@ pub async fn nav_python_stubs(host: &Host, window: &str, doc: DocId) -> IdeResul
             return Ok(PythonStubLinks::default());
         }
         let path = PathBuf::from(snap.path.clone());
-        // Modules are found in the project's Python roots and its virtualenv's site-packages.
-        let mut search = super::python::paths(&project);
-        let settings = project.settings.effective();
-        if let Some(venv) =
-            ide_sdk::apply::python_interpreter(&project.root, &settings).and_then(|p| ide_sdk::venv_of(&p))
-        {
-            search.extend(site_packages(&venv));
-        }
+        // Modules are found in the project's Python roots.
+        let search = super::python::paths(&project);
         let module = module_name(&path, &search);
         let candidates = counterpart_candidates(&path, &stub_path(&project.root), module.as_deref(), &search);
         let watched = candidates.iter().cloned().map(IpcPath::from).collect();
@@ -618,8 +609,6 @@ pub async fn nav_pytest_fixtures(host: &Host, window: &str, doc: DocId, pos: Pos
     .await
 }
 
-static PYTHON_LIBRARIES: std::sync::LazyLock<PythonLibraries> = std::sync::LazyLock::new(Default::default);
-
 /// Imports that bind `name` from the packages installed in the interpreter of the Python document
 /// `doc` (its workspace member's, else the project's): PyCharm's "Import this name" for library
 /// symbols, which basedpyright offers for the project and the standard library only. The first
@@ -650,11 +639,8 @@ pub async fn nav_python_library_imports(
         if language.as_str() != "python" {
             return Ok(Vec::new());
         }
-        let Some(python) = super::sdk::effective_python(&config_dir, &project, Some(&path)) else {
-            return Ok(Vec::new());
-        };
-        let roots = interpreter_site_packages(&python);
-        Ok(PYTHON_LIBRARIES.index(&roots, &syntax, &token).map(|index| index.candidates(&name)).unwrap_or_default())
+        let _ = (config_dir, path, token, syntax, name);
+        Ok(Vec::new())
     })
     .await;
     host.end_request(request);

@@ -27,11 +27,8 @@ ide-svn = { path = "crates/ide-svn" }
 ide-github = { path = "crates/ide-github" }
 ide-p4 = { path = "crates/ide-p4" }
 ide-terminal = { path = "crates/ide-terminal" }
-ide-run = { path = "crates/ide-run" }
 ide-workspace = { path = "crates/ide-workspace" }
 ide-sdk = { path = "crates/ide-sdk" }
-ide-android = { path = "crates/ide-android" }
-ide-build = { path = "crates/ide-build" }
 ide-http = { path = "crates/ide-http" }
 ide-net = { path = "crates/ide-net" }
 ide-db = { path = "crates/ide-db" }
@@ -43,15 +40,12 @@ ide-clipboard = { path = "crates/ide-clipboard" }
 ide-drag-out = { path = "crates/ide-drag-out" }
 ide-fonts = { path = "crates/ide-fonts" }
 ide-ssh = { path = "crates/ide-ssh" }
-ide-remote = { path = "crates/ide-remote" }
 ide-host = { path = "crates/ide-host" }
 ide-command = { path = "crates/ide-command" }
 ide-mcp = { path = "crates/ide-mcp" }
-ide-scaffold = { path = "crates/ide-scaffold" }
 ide-extension = { path = "crates/ide-extension" }
 ide-plugin = { path = "crates/ide-plugin" }
 ide-cli = { path = "crates/ide-cli" }
-ide-jvm-inspect = { path = "crates/ide-jvm-inspect" }
 
 # serialization & IPC typing
 serde = { version = "1", features = ["derive"] }

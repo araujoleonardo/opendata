@@ -126,14 +126,8 @@ async fn completion_answer(
 
     let lsp = project.lsp.clone();
     let (target, cancel) = begin_position_request(host, window, request, doc, pos).await?;
-    let resources = super::android_resources::completions(host, window, doc, pos, cancel.clone()).await;
-    let mut result = lsp.completion(target, pos, trigger.clone(), cancel).await;
+    let result = lsp.completion(target, pos, trigger.clone(), cancel).await;
     host.end_request(request);
-    if !resources.is_empty() {
-        let mut list = result.unwrap_or(CompletionList { is_incomplete: false, items: Vec::new() });
-        list.items.extend(resources);
-        result = Ok(list);
-    }
     // Plugin providers (`[[contributes.providers]]`) add theirs.
     let Some((plugins, d)) = plugin_providers(host, window, doc, ProviderKind::Completion) else { return result };
     let answer = plugin_call(move || plugins.provide_completion_for_editor(&d, pos, trigger.as_deref(), None))
@@ -1093,12 +1087,6 @@ pub async fn lsp_goto(
     {
         return revision_targets(host, window, &uri, pos, exact).await;
     }
-    // `R.string.x` and `@string/x` are declared in `res/`, not in a generated class.
-    if kind == GotoKind::Definition
-        && let Some(found) = super::android_resources::definition(host, window, doc, pos).await
-    {
-        return Ok(found);
-    }
     let target = position_document(host, window, doc, pos).await?;
     // ⌘B on a declaration shows its usages, also when a plugin's index links the name elsewhere
     // (a MyBatis mapper method to its XML statement): the server's answer comes along for the
@@ -1160,22 +1148,12 @@ pub async fn lsp_goto(
     if kind != GotoKind::Definition {
         return result;
     }
-    // A Maven placeholder (`@profileActive@` in `application.yml` or `.properties`) navigates to its pom.
-    let maven = super::maven_placeholder::definition(host, window, doc, pos).await;
     let Some((plugins, d)) = plugin_providers(host, window, doc, ProviderKind::Definition) else {
-        return match maven {
-            None => result,
-            Some(found) => {
-                let in_string = in_string_literal(host, window, doc, pos).await;
-                definition_targets(result, vec![found], in_string)
-            }
-        };
+        return result;
     };
     let found = plugin_call(move || plugins.provide_definition(&d, pos)).await.unwrap_or_default();
-    let found: Vec<Location> = maven
-        .into_iter()
-        .chain(found.into_iter().map(|l| Location { path: l.path.into(), range: l.range, uri: None }))
-        .collect();
+    let found: Vec<Location> =
+        found.into_iter().map(|l| Location { path: l.path.into(), range: l.range, uri: None }).collect();
     let in_string = !found.is_empty() && in_string_literal(host, window, doc, pos).await;
     definition_targets(result, found, in_string)
 }
@@ -1359,17 +1337,11 @@ pub async fn lsp_switch_source_header(
 pub async fn lsp_spring_bean_markers(
     host: &Host,
     window: &str,
-    request: RequestId,
-    doc: DocId,
+    _request: RequestId,
+    _doc: DocId,
 ) -> IdeResult<Option<Vec<SpringBeanMarker>>> {
-    let lsp = host.project(window)?.lsp.clone();
-    let cancel = host.begin_request(request);
-    let result = tokio::select! {
-        result = lsp.spring_bean_markers(doc, cancel.clone()) => result,
-        _ = cancel.cancelled() => Err(ide_core::IdeError::cancelled()),
-    };
-    host.end_request(request);
-    result
+    let _ = (host, window);
+    Ok(None)
 }
 
 /// The document's Spring AOP markers (advised methods with their advices, advice methods with
@@ -1379,17 +1351,11 @@ pub async fn lsp_spring_bean_markers(
 pub async fn lsp_spring_aop_markers(
     host: &Host,
     window: &str,
-    request: RequestId,
-    doc: DocId,
+    _request: RequestId,
+    _doc: DocId,
 ) -> IdeResult<Option<Vec<SpringAopMarker>>> {
-    let lsp = host.project(window)?.lsp.clone();
-    let cancel = host.begin_request(request);
-    let result = tokio::select! {
-        result = lsp.spring_aop_markers(doc, cancel.clone()) => result,
-        _ = cancel.cancelled() => Err(ide_core::IdeError::cancelled()),
-    };
-    host.end_request(request);
-    result
+    let _ = (host, window);
+    Ok(None)
 }
 
 /// The methods an advice at `pos` (its name) advises, fetched lazily when its marker is clicked;
@@ -1399,18 +1365,12 @@ pub async fn lsp_spring_aop_markers(
 pub async fn lsp_spring_aop_advised(
     host: &Host,
     window: &str,
-    request: RequestId,
-    doc: DocId,
-    pos: Pos,
+    _request: RequestId,
+    _doc: DocId,
+    _pos: Pos,
 ) -> IdeResult<Option<Vec<SpringAopTarget>>> {
-    let lsp = host.project(window)?.lsp.clone();
-    let cancel = host.begin_request(request);
-    let result = tokio::select! {
-        result = lsp.spring_aop_advised(doc, pos, cancel.clone()) => result,
-        _ = cancel.cancelled() => Err(ide_core::IdeError::cancelled()),
-    };
-    host.end_request(request);
-    result
+    let _ = (host, window);
+    Ok(None)
 }
 
 /// The document's Spring event markers (publishing calls with their listeners, listeners with the
@@ -1420,17 +1380,11 @@ pub async fn lsp_spring_aop_advised(
 pub async fn lsp_spring_event_markers(
     host: &Host,
     window: &str,
-    request: RequestId,
-    doc: DocId,
+    _request: RequestId,
+    _doc: DocId,
 ) -> IdeResult<Option<Vec<SpringEventMarker>>> {
-    let lsp = host.project(window)?.lsp.clone();
-    let cancel = host.begin_request(request);
-    let result = tokio::select! {
-        result = lsp.spring_event_markers(doc, cancel.clone()) => result,
-        _ = cancel.cancelled() => Err(ide_core::IdeError::cancelled()),
-    };
-    host.end_request(request);
-    result
+    let _ = (host, window);
+    Ok(None)
 }
 
 /// Go to Source Definition (vtsls): the JavaScript implementation of the symbol at `pos`
@@ -1642,15 +1596,12 @@ pub(super) async fn virtual_document_content(
         let document = crate::ops::vcs::revision_virtual_document(host, window, uri, None).await?;
         return Ok(ide_lsp::VirtualDocumentContent { document, provider: None });
     }
-    if crate::ops::java::bytecode::is_bytecode_uri(uri) {
-        let document = crate::ops::java::bytecode::bytecode_virtual_document(host, window, uri).await?;
-        return Ok(ide_lsp::VirtualDocumentContent { document, provider: None });
-    }
     host.project(window)?.lsp.virtual_document_with_provider(uri).await
 }
 
 const JAVA_SOURCE_ATTACHMENTS_FILE: &str = "java-source-attachments.json";
 
+#[allow(dead_code)]
 pub(crate) fn load_java_source_attachments(
     cache_dir: &Path,
 ) -> std::collections::HashMap<std::path::PathBuf, std::path::PathBuf> {
@@ -1659,78 +1610,10 @@ pub(crate) fn load_java_source_attachments(
     serde_json::from_slice(&bytes).unwrap_or_default()
 }
 
-fn save_java_source_attachments(
-    cache_dir: &Path,
-    attachments: &std::collections::HashMap<std::path::PathBuf, std::path::PathBuf>,
-) {
-    if std::fs::create_dir_all(cache_dir).is_err() {
-        return;
-    }
-    let Ok(bytes) = serde_json::to_vec_pretty(attachments) else { return };
-    let _ = std::fs::write(cache_dir.join(JAVA_SOURCE_ATTACHMENTS_FILE), bytes);
-}
-
-async fn download_maven_sources(
-    host: &Host,
-    project: &std::sync::Arc<crate::project::Project>,
-    jar: std::path::PathBuf,
-    cancel: &ide_core::CancellationToken,
-) -> IdeResult<Option<std::path::PathBuf>> {
-    let project = project.clone();
-    let cancel = cancel.clone();
-    host.blocking(move || {
-        let settings = project.settings.effective();
-        let repository = ide_sdk::apply::maven_local_repository(&project.root, &settings)
-            .or_else(ide_build::maven::default_local_repo)
-            .ok_or_else(|| IdeError::unavailable("Maven local repository is unavailable"))?;
-        let artifact = ide_build::maven::sources::artifact(&jar, &repository)
-            .ok_or_else(|| IdeError::invalid("not an artifact in the Maven local repository"))?;
-        let model = super::build::load(&project.root, &project.build_cache_dir(), &settings);
-        let maven = model.maven.ok_or_else(|| IdeError::unavailable("no Maven project"))?;
-        let owns = |p: &&ide_build::maven::MavenProject| {
-            p.dependencies.iter().any(|d| d.group_id == artifact.group && d.artifact_id == artifact.name)
-        };
-        let mut owner = maven
-            .projects
-            .iter()
-            .find(owns)
-            .or_else(|| maven.projects.first())
-            .cloned()
-            .ok_or_else(|| IdeError::unavailable("no Maven project"))?;
-        let profiles = settings.languages.java.maven.profiles(&ide_build::maven_profiles(&project.build_cache_dir()));
-        if !profiles.is_empty() {
-            owner.options.push(format!("-P{}", profiles.join(",")));
-        }
-        ide_build::maven::sources::download(&project.root, &owner, &artifact, &repository, &cancel)
-    })
-    .await
-}
-
 #[command(trust = trusted)]
-pub async fn lsp_can_download_sources(host: &Host, window: &str, uri: String) -> IdeResult<bool> {
-    // Whether this class belongs to the project's Maven local repository.
-    let project = host.project(window)?;
-    if !project.is_trusted() {
-        return Ok(false);
-    }
-    let jar = match ide_lsp::LspManager::library_archive(&uri) {
-        Some(jar) => jar,
-        None => match project.lsp.java_source_origin(Path::new(&uri)).await? {
-            Some(origin) => match origin.binary_jar() {
-                Some(jar) => jar,
-                None => return Ok(false),
-            },
-            None => return Ok(false),
-        },
-    };
-    host.blocking(move || {
-        let settings = project.settings.effective();
-        let repository = ide_sdk::apply::maven_local_repository(&project.root, &settings)
-            .or_else(ide_build::maven::default_local_repo);
-        Ok(repository.is_some_and(|repo| ide_build::maven::sources::artifact(&jar, &repo).is_some())
-            && super::build::has_maven_projects(&project.root, &settings))
-    })
-    .await
+pub async fn lsp_can_download_sources(host: &Host, window: &str, _uri: String) -> IdeResult<bool> {
+    let _ = (host, window);
+    Ok(false)
 }
 
 #[command(trust = trusted)]
@@ -1742,83 +1625,31 @@ pub async fn lsp_library_sources(
     pos: Pos,
     sources: Option<std::path::PathBuf>,
 ) -> IdeResult<Option<Location>> {
-    // Download with the project's Maven configuration, or attach an archive selected by the user.
     host.require_trust(window)?;
     let project = host.project(window)?;
     let cancel = host.begin_project_request(window, request);
-    let result = async {
-        if let Some(jar) = ide_lsp::LspManager::library_archive(&uri) {
-            let sources = match sources {
-                Some(sources) => Some(sources),
-                None => download_maven_sources(host, &project, jar, &cancel).await?,
-            };
-            return match sources {
-                Some(sources) => project.lsp.library_source_location(&uri, sources, pos, &cancel).await,
-                None => Ok(None),
-            };
-        }
-        let path = Path::new(&uri);
-        let jar = project
-            .lsp
-            .java_source_origin(path)
-            .await?
-            .and_then(|origin| origin.binary_jar())
-            .ok_or_else(|| IdeError::invalid("not a library class"))?;
-        let attached = match sources {
-            Some(chosen) => project.lsp.java_attach_library_sources(path, Some(chosen), pos, &cancel).await?,
-            None => {
-                // Attach an already-local sources jar immediately before invoking Maven.
-                match project.lsp.java_attach_library_sources(path, None, pos, &cancel).await? {
-                    Some(found) => Some(found),
-                    None => match download_maven_sources(host, &project, jar, &cancel).await? {
-                        Some(downloaded) => {
-                            project.lsp.java_attach_library_sources(path, Some(downloaded), pos, &cancel).await?
-                        }
-                        None => None,
-                    },
-                }
-            }
-        };
-        if let Some((location, _, _)) = attached {
-            let cache_dir = project.build_cache_dir();
-            let attachments = project.lsp.java_source_attachments();
-            let _ = host
-                .blocking(move || {
-                    save_java_source_attachments(&cache_dir, &attachments);
-                    Ok(())
-                })
-                .await;
-            Ok(Some(location))
-        } else {
-            Ok(None)
-        }
-    }
-    .await;
+    let result = match (ide_lsp::LspManager::library_archive(&uri), sources) {
+        (Some(_), Some(sources)) => project.lsp.library_source_location(&uri, sources, pos, &cancel).await,
+        _ => Ok(None),
+    };
     host.end_request(request);
     result
 }
 
 #[command(trust = trusted)]
-pub async fn lsp_resolve_class_file(host: &Host, window: &str, path: std::path::PathBuf) -> IdeResult<String> {
-    let archive = ide_vfs::split_archive_path(&path);
-    host.project(window)?.lsp.java_class_file(&path, archive, read_internal_class_name(&path)).await
+pub async fn lsp_resolve_class_file(host: &Host, window: &str, _path: std::path::PathBuf) -> IdeResult<String> {
+    let _ = (host, window);
+    Err(IdeError::unavailable("Java class file resolution is not supported"))
 }
 
-/// The archive entry behind a library file in java-analyzer's cache, for selecting it under
-/// External Libraries. `None` for other files and servers without the request.
 #[command(trust = trusted)]
 pub async fn lsp_library_source_origin(
     host: &Host,
     window: &str,
-    path: std::path::PathBuf,
+    _path: std::path::PathBuf,
 ) -> IdeResult<Option<LibrarySourceOrigin>> {
-    host.project(window)?.lsp.java_source_origin(&path).await
-}
-
-async fn read_internal_class_name(path: &Path) -> IdeResult<String> {
-    let bytes = tokio::fs::read(path).await?;
-    ide_build::jbuild::class_file_name(&bytes)
-        .ok_or_else(|| IdeError::not_found(format!("invalid class file: {}", path.display())))
+    let _ = (host, window);
+    Ok(None)
 }
 
 /// References of the symbol at `pos`. `project_wide` also searches project files
@@ -1860,13 +1691,6 @@ pub async fn lsp_references(
         host.end_request(request);
         return result;
     }
-    // An Android resource: its uses in code and XML, which no language server sees together.
-    if let Some(locations) =
-        super::android_resources::references(host, window, request, doc, pos, include_declaration).await?
-    {
-        return Ok(References { locations, ..Default::default() });
-    }
-    // Java: without `libraries`, the dependencies and the JDK are not searched.
     let project = host.project(window)?;
     let lsp = project.lsp.clone();
     let (target, cancel) = begin_position_request(host, window, request, doc, pos).await?;
@@ -2421,15 +2245,12 @@ pub async fn lsp_prepare_rename(host: &Host, window: &str, doc: DocId, pos: Pos)
 pub async fn lsp_exception_class_at(
     host: &Host,
     window: &str,
-    request: RequestId,
-    doc: DocId,
-    pos: Pos,
+    _request: RequestId,
+    _doc: DocId,
+    _pos: Pos,
 ) -> IdeResult<Option<ExceptionClassRef>> {
-    let project = host.project(window)?;
-    let cancel = host.begin_request(request);
-    let result = project.lsp.exception_class_at(doc, pos, cancel).await;
-    host.end_request(request);
-    result
+    let _ = (host, window);
+    Ok(None)
 }
 
 /// The class at `pos` and the members Pull Members Up / Push Members Down can move.
@@ -2437,16 +2258,13 @@ pub async fn lsp_exception_class_at(
 pub async fn lsp_hierarchy_members(
     host: &Host,
     window: &str,
-    request: RequestId,
-    doc: DocId,
-    pos: Pos,
-    kind: HierarchyRefactoring,
+    _request: RequestId,
+    _doc: DocId,
+    _pos: Pos,
+    _kind: HierarchyRefactoring,
 ) -> IdeResult<HierarchyMembers> {
-    let project = host.project(window)?;
-    let cancel = host.begin_request(request);
-    let result = project.lsp.hierarchy_members(doc, pos, kind, cancel).await;
-    host.end_request(request);
-    result
+    let _ = (host, window);
+    Err(IdeError::unavailable("Hierarchy refactoring is not supported"))
 }
 
 /// Checks Pull Members Up / Push Members Down and computes the edit without applying it.
@@ -2455,76 +2273,43 @@ pub async fn lsp_hierarchy_members(
 pub async fn lsp_hierarchy_refactor(
     host: &Host,
     window: &str,
-    request: RequestId,
-    doc: DocId,
-    pos: Pos,
-    kind: HierarchyRefactoring,
-    target: Option<String>,
-    choices: Vec<HierarchyChoice>,
+    _request: RequestId,
+    _doc: DocId,
+    _pos: Pos,
+    _kind: HierarchyRefactoring,
+    _target: Option<String>,
+    _choices: Vec<HierarchyChoice>,
 ) -> IdeResult<HierarchyRefactored> {
-    let project = host.project(window)?;
-    let documents = project.documents.clone();
-    let version = blocking(move || documents.version(doc)).await?;
-    let cancel = host.begin_request(request);
-    let result = project.lsp.hierarchy_refactor(doc, pos, kind, target, choices, cancel).await;
-    host.end_request(request);
-    let mut refactored = result?;
-    blocking(move || {
-        if project.documents.version(doc)? != version {
-            return Err(ide_core::IdeError::new(
-                ide_core::error::ErrorKind::OutOfSync,
-                "document changed while computing the refactoring; request it again",
-            ));
-        }
-        if let Some(edit) = &mut refactored.edit {
-            project.documents.prepare_workspace_edit(edit)?;
-        }
-        Ok(refactored)
-    })
-    .await
+    let _ = (host, window);
+    Err(IdeError::unavailable("Hierarchy refactoring is not supported"))
 }
 
-/// What can move at `pos` and where it can go (java-analyzer's `moveInfo`).
+/// What can move at `pos` and where it can go.
 #[command(trust = trusted)]
-pub async fn lsp_move_info(host: &Host, window: &str, request: RequestId, doc: DocId, pos: Pos) -> IdeResult<MoveInfo> {
-    let project = host.project(window)?;
-    let cancel = host.begin_request(request);
-    let result = project.lsp.java_move_info(doc, pos, cancel).await;
-    host.end_request(request);
-    result
+pub async fn lsp_move_info(
+    host: &Host,
+    window: &str,
+    _request: RequestId,
+    _doc: DocId,
+    _pos: Pos,
+) -> IdeResult<MoveInfo> {
+    let _ = (host, window);
+    Err(IdeError::unavailable("Java move refactoring is not supported"))
 }
 
-/// Checks the chosen move of `kind` and computes its edit (java-analyzer's `move`).
+/// Checks the chosen move of `kind` and computes its edit.
 #[command(trust = trusted)]
 pub async fn lsp_move_edit(
     host: &Host,
     window: &str,
-    request: RequestId,
-    doc: DocId,
-    pos: Pos,
-    kind: MoveKind,
-    destination: MoveChoice,
+    _request: RequestId,
+    _doc: DocId,
+    _pos: Pos,
+    _kind: MoveKind,
+    _destination: MoveChoice,
 ) -> IdeResult<ServerRefactored> {
-    let project = host.project(window)?;
-    let documents = project.documents.clone();
-    let version = blocking(move || documents.version(doc)).await?;
-    let cancel = host.begin_request(request);
-    let result = project.lsp.java_move_refactor(doc, pos, kind, destination, cancel).await;
-    host.end_request(request);
-    let mut refactored = result?;
-    blocking(move || {
-        if project.documents.version(doc)? != version {
-            return Err(ide_core::IdeError::new(
-                ide_core::error::ErrorKind::OutOfSync,
-                "document changed while computing the refactoring; request it again",
-            ));
-        }
-        if let Some(edit) = &mut refactored.edit {
-            project.documents.prepare_workspace_edit(edit)?;
-        }
-        Ok(refactored)
-    })
-    .await
+    let _ = (host, window);
+    Err(IdeError::unavailable("Java move refactoring is not supported"))
 }
 
 #[command(trust = trusted)]
@@ -2542,7 +2327,7 @@ pub async fn lsp_signature_info(
     let result = if python {
         crate::python_signature::signature_info(host, window, doc, pos, cancel).await
     } else {
-        project.lsp.change_signature_info(doc, pos, cancel).await
+        Err(IdeError::unavailable("Change Signature is not supported for this language"))
     };
     host.end_request(request);
     result
@@ -2557,7 +2342,7 @@ pub async fn lsp_change_signature(
     doc: DocId,
     pos: Pos,
     signature: MethodSignature,
-    delegate: bool,
+    _delegate: bool,
     confirmation: Option<String>,
 ) -> IdeResult<ServerRefactored> {
     // Checks changing the method at `pos` to `signature` and computes the edit without applying it.
@@ -2569,7 +2354,7 @@ pub async fn lsp_change_signature(
     let result = if python {
         crate::python_signature::change_signature(host, window, doc, pos, signature, confirmation, cancel).await
     } else {
-        project.lsp.change_signature(doc, pos, signature, delegate, confirmation, cancel).await
+        Err(IdeError::unavailable("Change Signature is not supported for this language"))
     };
     host.end_request(request);
     let mut changed = result?;
@@ -2602,11 +2387,9 @@ pub async fn lsp_java_move_destinations(
     window: &str,
     request: RequestId,
     doc: DocId,
-    kind: String,
+    _kind: String,
     args: String,
 ) -> IdeResult<Vec<String>> {
-    // Where a Java Move code action of `kind` can go; `args` (JSON) carries the code action's own
-    // arguments back unchanged, and each destination comes back as JSON.
     // For Python (`python_move`), the movable names of the module.
     let args = json_argument(&args)?;
     let project = host.project(window)?;
@@ -2616,25 +2399,20 @@ pub async fn lsp_java_move_destinations(
         host.end_request(request);
         return found.map(json_strings);
     }
-    let result = project.lsp.java_move_destinations(doc, kind, args, cancel).await;
     host.end_request(request);
-    result.map(json_strings)
+    Err(IdeError::unavailable("Java move refactoring is not supported"))
 }
 
 #[command(trust = trusted)]
 pub async fn lsp_java_source_types(
     host: &Host,
     window: &str,
-    request: RequestId,
-    doc: DocId,
-    project_name: Option<String>,
+    _request: RequestId,
+    _doc: DocId,
+    _project_name: Option<String>,
 ) -> IdeResult<Vec<String>> {
-    // The project's Java source types, for moving a member or type into a class.
-    let project = host.project(window)?;
-    let cancel = host.begin_request(request);
-    let result = project.lsp.java_source_types(doc, project_name, cancel).await;
-    host.end_request(request);
-    result.map(json_strings)
+    let _ = (host, window);
+    Err(IdeError::unavailable("Java move refactoring is not supported"))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2644,18 +2422,17 @@ pub async fn lsp_java_move(
     window: &str,
     request: RequestId,
     doc: DocId,
-    kind: String,
+    _kind: String,
     args: String,
     confirmation: Option<String>,
 ) -> IdeResult<ServerRefactored> {
-    // Checks a Java move and computes its edit without applying it.
     let args = json_argument(&args)?;
     let project = host.project(window)?;
     let cancel = host.begin_request(request);
     let result = if project.documents.language(doc)?.as_str() == "python" {
         crate::python_move::move_symbols(host, window, doc, args, confirmation, cancel).await
     } else {
-        project.lsp.java_move(doc, kind, args, confirmation, cancel).await
+        Err(IdeError::unavailable("Java move refactoring is not supported"))
     };
     host.end_request(request);
     let mut moved = result?;
@@ -2672,16 +2449,12 @@ pub async fn lsp_java_move(
 pub async fn lsp_extract_interface_info(
     host: &Host,
     window: &str,
-    request: RequestId,
-    doc: DocId,
-    pos: Pos,
+    _request: RequestId,
+    _doc: DocId,
+    _pos: Pos,
 ) -> IdeResult<ExtractInterfaceInfo> {
-    // The Java class to extract an interface from: its members and the packages for the interface.
-    let project = host.project(window)?;
-    let cancel = host.begin_request(request);
-    let result = project.lsp.extract_interface_info(doc, pos, cancel).await;
-    host.end_request(request);
-    result
+    let _ = (host, window);
+    Err(IdeError::unavailable("Extract Interface is not supported"))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2689,29 +2462,16 @@ pub async fn lsp_extract_interface_info(
 pub async fn lsp_extract_interface(
     host: &Host,
     window: &str,
-    request: RequestId,
-    doc: DocId,
-    pos: Pos,
-    members: Vec<String>,
-    name: String,
-    destination: String,
-    confirmation: Option<String>,
+    _request: RequestId,
+    _doc: DocId,
+    _pos: Pos,
+    _members: Vec<String>,
+    _name: String,
+    _destination: String,
+    _confirmation: Option<String>,
 ) -> IdeResult<ServerRefactored> {
-    // Checks extracting a Java interface and computes its edit without applying it; `destination`
-    // is one of the info's packages.
-    let destination = json_argument(&destination)?;
-    let project = host.project(window)?;
-    let cancel = host.begin_request(request);
-    let result = project.lsp.extract_interface(doc, pos, members, name, destination, confirmation, cancel).await;
-    host.end_request(request);
-    let mut extracted = result?;
-    blocking(move || {
-        if let Some(edit) = &mut extracted.edit {
-            project.documents.prepare_workspace_edit(edit)?;
-        }
-        Ok(extracted)
-    })
-    .await
+    let _ = (host, window);
+    Err(IdeError::unavailable("Extract Interface is not supported"))
 }
 
 /// Computes the rename edit without applying it, so the UI can preview conflicts.
@@ -3102,14 +2862,13 @@ pub async fn lsp_snapshot_completion(
 #[command(trust = trusted)]
 pub async fn lsp_inlay_hints(host: &Host, window: &str, doc: DocId, range: Range) -> IdeResult<Vec<InlayHint>> {
     let lsp = host.project(window)?.lsp.clone();
-    let android = super::android_resources::inlay_hints(host, window, doc, range);
     let providers = plugin_providers(host, window, doc, ProviderKind::InlayHints);
     let plugin = async {
         let Some((plugins, d)) = providers else { return Vec::new() };
         plugin_call(move || plugins.provide_inlay_hints(&d, range)).await.unwrap_or_default()
     };
-    let (result, hints, android) = tokio::join!(lsp.inlay_hints(doc, range), plugin, android);
-    if hints.is_empty() && android.is_empty() {
+    let (result, hints) = tokio::join!(lsp.inlay_hints(doc, range), plugin);
+    if hints.is_empty() {
         return result;
     }
     let server = match result {
@@ -3117,9 +2876,7 @@ pub async fn lsp_inlay_hints(host: &Host, window: &str, doc: DocId, range: Range
         Err(e) if matches!(e.kind, ErrorKind::NotFound | ErrorKind::Unavailable) => Vec::new(),
         Err(e) => return Err(e),
     };
-    let mut merged = crate::plugins::merge_inlay_hints(server, hints, range);
-    merged.extend(android);
-    Ok(merged)
+    Ok(crate::plugins::merge_inlay_hints(server, hints, range))
 }
 
 /// Puts the working copy back on `path`'s servers when a revision pane goes away, so the pane's session never outlives it (a file nobody else has open closes with the pane and needs no restore).
@@ -3208,15 +2965,7 @@ pub async fn lsp_document_links(host: &Host, window: &str, doc: DocId) -> IdeRes
 /// Colors in a document from its language servers (Tailwind classes, CSS values…).
 #[command(trust = trusted)]
 pub async fn lsp_document_colors(host: &Host, window: &str, doc: DocId) -> IdeResult<Vec<DocumentColor>> {
-    let lsp = host.project(window)?.lsp.clone();
-    let (result, resources) =
-        tokio::join!(lsp.document_colors(doc), super::android_resources::colors(host, window, doc));
-    if resources.is_empty() {
-        return result;
-    }
-    let mut colors = result.unwrap_or_default();
-    colors.extend(resources);
-    Ok(colors)
+    host.project(window)?.lsp.document_colors(doc).await
 }
 
 /// How the server that reported `color` writes it with new components.
@@ -3300,11 +3049,7 @@ pub fn lsp_resend_diagnostics(host: &Host, window: &str) -> IdeResult<()> {
 #[command(trust = trusted)]
 pub async fn lsp_restart(host: &Host, window: &str, server: ServerId) -> IdeResult<()> {
     let project = host.project(window)?;
-    let java = project.lsp.servers().iter().any(|s| s.id == server && s.name == "jdtls");
     project.lsp.restart(server).await?;
-    if java && let Some(bridge) = &project.kotlin_bridge {
-        bridge.schedule();
-    }
     Ok(())
 }
 
@@ -3326,11 +3071,6 @@ pub async fn lsp_restart_named(host: &Host, name: &str) -> IdeResult<()> {
             if let Err(e) = project.lsp.restart(id).await {
                 tracing::warn!(server = name, root = %project.root.display(), "restart after a tool update: {e}");
             }
-        }
-        if name == "jdtls"
-            && let Some(bridge) = &project.kotlin_bridge
-        {
-            bridge.schedule();
         }
     }
     Ok(())
@@ -3673,18 +3413,6 @@ pub fn plugin_formatters() -> IdeResult<Vec<crate::plugins::language_features::F
 
 #[cfg(test)]
 mod tests {
-    #[tokio::test]
-    async fn disk_class_name_comes_from_bytecode() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("moved.class");
-        // Class header, UTF-8 and Class constants, then access_flags and this_class.
-        let bytes = b"\xca\xfe\xba\xbe\0\0\0\x3d\0\x03\x01\0\x0d\x70/Outer$Inner\x07\0\x01\0\x21\0\x02";
-        std::fs::write(&path, bytes).unwrap();
-        assert_eq!(read_internal_class_name(&path).await.unwrap(), "p/Outer$Inner");
-        std::fs::write(&path, b"invalid").unwrap();
-        assert_eq!(read_internal_class_name(&path).await.unwrap_err().kind, ErrorKind::NotFound);
-    }
-
     #[test]
     fn a_plugin_offering_ghost_text_keeps_the_editor_asking() {
         use super::*;

@@ -158,7 +158,6 @@ impl ClientHandler {
                 && self.server.initialized_gen(self.generation).is_some()
             {
                 self.server.set_java_ready();
-                mgr.refresh_java_libraries(&self.server);
             }
             if let Some(id) = token.strip_prefix(crate::server::REQUEST_PROGRESS_PREFIX) {
                 if let (Ok(id), Ok(update)) = (id.parse::<u32>(), serde_json::from_value(params["value"].clone())) {
@@ -330,43 +329,6 @@ impl ClientHandler {
         true
     }
 
-    /// kotlin-lsp's `intellij/importLog`: one line of the build tool's output while it
-    /// imports. It sends no `$/progress` report during that phase, so each line counts as
-    /// activity on its import task (a busy Gradle is not stuck), and a `> Task :…` line
-    /// becomes the task's message. Gradle running out of heap is raised as a warning.
-    fn kotlin_import_log(&self, mgr: &LspManager, params: &Value) {
-        let text = params.get("message").and_then(Value::as_str).unwrap_or_default();
-        tracing::debug!(server = ?self.server.id, generation = self.generation, "[{}] import: {text}", self.server.name);
-        let step = crate::kotlin_lsp::import_step(text);
-        // The reader thread is outside the runtime: read the clock `watch_progress` compares with.
-        let _clock = mgr.runtime.enter();
-        // Only a new step or a task marked stuck needs an event; other lines just keep it alive.
-        let reports: Vec<String> = {
-            let mut progress = self.server.progress.lock();
-            progress
-                .iter_mut()
-                .filter(|(_, p)| p.title.contains("Import"))
-                .filter_map(|(token, p)| {
-                    p.last = tokio::time::Instant::now();
-                    (step.is_some() || p.stalled).then(|| token.clone())
-                })
-                .collect()
-        };
-        for token in reports {
-            self.progress(mgr, json!({ "token": token, "value": { "kind": "report", "message": step } }));
-        }
-        if let Some(body) = crate::kotlin_lsp::gradle_out_of_memory(text)
-            && mgr.first_message(&self.server.name, "Gradle ran out of memory")
-        {
-            tracing::warn!(server = ?self.server.id, generation = self.generation, "[{}] {text}", self.server.name);
-            mgr.sink().emit(IdeEvent::Notify {
-                level: NotifyLevel::Warning,
-                title: "Gradle ran out of memory".into(),
-                body: Some(body),
-            });
-        }
-    }
-
     /// Ends every running task of a tsserver that died at its heap limit: the process
     /// behind them is gone, so no `end` will ever arrive. Without this the tasks sit
     /// as zombies until [`PROGRESS_STALE`] and the server stays "loading", holding
@@ -438,30 +400,14 @@ impl ClientHandler {
         if self.server.redirect_transient_diagnostics(&path, self.generation, params.version, &mut params.diagnostics) {
             return;
         }
-        let filters_text = self.server.name == crate::compose::SERVER || self.server.name == crate::xml_catalog::SERVER;
-        let text = filters_text
-            .then(|| mgr.docs.lock().values().find(|d| d.path == path).map(|d| d.text.as_str().to_owned()))
-            .flatten();
-        if self.server.name == crate::compose::SERVER {
-            // Maven resource-filtering placeholders (`@profileActive@`) parse as invalid
-            // YAML but are replaced before the file is ever read: their parser error is noise.
-            if let Some(text) = &text {
-                params.diagnostics.retain(|d| !crate::maven_placeholder::false_positive(text, d));
-            }
-        }
         if self.server.name == crate::xml_catalog::SERVER {
             // IDEA accepts a comment between a tag's attributes; LemMinX's parser does not,
             // and reports the whole tag as unterminated. Keep its other diagnostics.
-            if let Some(text) = &text {
-                params.diagnostics.retain(|d| !crate::xml_comment::false_positive(text, d));
+            if let Some(text) = mgr.docs.lock().values().find(|d| d.path == path).map(|d| d.text.as_str().to_owned()) {
+                params.diagnostics.retain(|d| !crate::xml_comment::false_positive(&text, d));
             }
         }
         mgr.drop_blade_markup_checks(&self.server.name, &path, &mut params.diagnostics);
-        if self.server.name == "jdtls"
-            && let Some(failure) = crate::jdtls::build_plan_failure(&path, &self.server.root, &params.diagnostics)
-        {
-            self.build_plan_failure(mgr, failure);
-        }
         if !mgr.accepts_injected_diagnostics(&path, params.version) {
             return;
         }
@@ -482,24 +428,6 @@ impl ClientHandler {
         mgr.emit_diagnostics(&self.server, path, shown, self.encoding());
     }
 
-    fn publish_flutter_outline(&self, mgr: &LspManager, params: Value) {
-        let params: crate::flutter_outline::Params = match serde_json::from_value(params) {
-            Ok(p) => p,
-            Err(e) => {
-                tracing::debug!("{}: bad publishFlutterOutline: {e}", self.server.name);
-                return;
-            }
-        };
-        let Some(path) = uri_to_path(&params.uri) else { return };
-        if !self.server.is_live(self.generation) {
-            return;
-        }
-        let items = crate::flutter_outline::items(&mgr.conv(self.encoding()), &path, params.outline);
-        if mgr.set_flutter_outline(&path, &self.server, self.generation, items) {
-            mgr.sink().emit(IdeEvent::LspRefresh { server: self.server.id, kind: LspRefreshKind::FlutterOutline });
-        }
-    }
-
     fn publish_closing_labels(&self, mgr: &LspManager, params: Value) {
         let params: crate::closing_labels::Params = match serde_json::from_value(params) {
             Ok(p) => p,
@@ -514,17 +442,6 @@ impl ClientHandler {
         }
         if mgr.set_closing_labels(&path, &self.server, self.generation, self.encoding(), params.labels) {
             mgr.sink().emit(IdeEvent::LspRefresh { server: self.server.id, kind: LspRefreshKind::InlayHints });
-        }
-    }
-
-    /// Once per unresolved plugin, whether m2e marked a `pom.xml` or only logged it.
-    fn build_plan_failure(&self, mgr: &LspManager, (plugin, body): (String, String)) {
-        if mgr.first_message(&self.server.name, &format!("build plan: {plugin}")) {
-            mgr.sink().emit(ide_core::IdeEvent::Notify {
-                level: ide_core::event::NotifyLevel::Error,
-                title: "Maven project could not be configured".into(),
-                body: Some(body),
-            });
         }
     }
 
@@ -811,17 +728,7 @@ impl Handler for ClientHandler {
                 }
             }
             "textDocument/publishDiagnostics" => self.publish_diagnostics(&mgr, params),
-            "dart/textDocument/publishFlutterOutline" => self.publish_flutter_outline(&mgr, params),
             "dart/textDocument/publishClosingLabels" => self.publish_closing_labels(&mgr, params),
-            crate::spring_beans::CHANGED if self.server.is_live(self.generation) => {
-                mgr.sink().emit(IdeEvent::LspRefresh { server: self.server.id, kind: LspRefreshKind::SpringBeanMarkers })
-            }
-            crate::spring_aop::CHANGED if self.server.is_live(self.generation) => {
-                mgr.sink().emit(IdeEvent::LspRefresh { server: self.server.id, kind: LspRefreshKind::SpringAopMarkers })
-            }
-            crate::spring_events::CHANGED if self.server.is_live(self.generation) => {
-                mgr.sink().emit(IdeEvent::LspRefresh { server: self.server.id, kind: LspRefreshKind::SpringEventMarkers })
-            }
             "window/showMessage" => self.show_message(&mgr, &params),
             "metals/executeClientCommand" => {
                 if let Some(event) = metals_client_command_event(&params) {
@@ -845,50 +752,13 @@ impl Handler for ClientHandler {
                         });
                     }
                 }
-                if self.server.name == "jdtls"
-                    && text.contains("Can't use Java ")
-                    && text.contains(" to import Gradle project ")
-                {
-                    self.show_message(&mgr, &json!({ "type": 1, "message": text.lines().next().unwrap_or(text) }));
-                }
-                if self.server.name == "jdtls"
-                    && let Some(failure) = crate::jdtls::gradle_sync_failure(text)
-                {
-                    mgr.report_gradle_sync_failure(failure);
-                }
-                if self.server.name == "jdtls"
-                    && params.get("type").and_then(Value::as_u64) == Some(1)
-                    && let Some(failure) = crate::jdtls::logged_build_plan_failure(text)
-                {
-                    self.build_plan_failure(&mgr, failure);
-                }
                 match params.get("type").and_then(Value::as_u64) {
-                    Some(1) if self.server.name == "jdtls" && text.contains(crate::jdtls::reserved_names::IMPORT_FAILURE) => {
-                        tracing::warn!(server = ?self.server.id, generation = self.generation, "[{}] {text}", self.server.name);
-                        mgr.report_import_failure(self.server.root.clone(), text.to_owned());
-                    }
                     Some(1) => tracing::warn!(server = ?self.server.id, generation = self.generation, "[{}] {text}", self.server.name),
                     Some(2 | 3) => tracing::info!(server = ?self.server.id, generation = self.generation, "[{}] {text}", self.server.name),
                     _ => tracing::debug!(server = ?self.server.id, generation = self.generation, "[{}] {text}", self.server.name),
                 }
             }
             "tsserver/request" => mgr.forward_tsserver_requests(self.server.clone(), self.generation, params),
-            "intellij/importLog" if self.server.name == crate::kotlin_lsp::KOTLIN_LSP => {
-                self.kotlin_import_log(&mgr, &params)
-            }
-            "intellij/workspaceImportState" if self.server.name == crate::kotlin_lsp::KOTLIN_LSP => {
-                crate::kotlin_lsp::record_import_state(&self.server, self.generation, &params)
-            }
-            "language/status" if self.server.name == "jdtls" && params["type"] == "ServiceReady" => {
-                if self.server.initialized_gen(self.generation).is_some() {
-                    self.server.set_java_ready();
-                    mgr.refresh_java_libraries(&self.server);
-                }
-                mgr.java_import_ready(self.server.clone(), self.generation);
-            }
-            "language/status" if self.server.name == "jdtls" && params["type"] == "ProjectStatus" => {
-                mgr.java_projects_updated(self.server.clone(), self.generation);
-            }
             // The Angular server's project loading, shown like `$/progress`; one
             // task while several projects load.
             "angular/projectLoadingStart" if !self.server.progress.lock().contains_key(ANGULAR_LOADING) => self

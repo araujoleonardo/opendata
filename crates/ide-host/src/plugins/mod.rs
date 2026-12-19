@@ -18,7 +18,6 @@
 mod api;
 pub(crate) use api::net_runtime;
 mod auth;
-mod build_graph;
 pub mod commands;
 pub mod commit;
 mod console_rules;
@@ -48,7 +47,6 @@ mod inlay_hints;
 mod install;
 pub mod intellij;
 mod ipc;
-mod java_agents;
 pub mod language_features;
 mod linked_watch;
 mod market;
@@ -56,13 +54,10 @@ mod mcp;
 pub mod navigation;
 mod network_inbox;
 mod points;
-mod project_generators;
 mod project_structure;
 mod project_view;
 mod providers;
 pub mod remote;
-mod run_detectors;
-pub mod run_targets;
 pub mod search;
 mod semantic_tokens;
 mod skills;
@@ -75,10 +70,8 @@ pub mod web;
 mod websocket;
 
 pub use api::{CredentialSecretStore, FileSecretStore, HostWorkspace, PluginWorkspace, SecretStore};
-pub use build_graph::{BuildGraph, GradleModule};
 pub use docs::{MAX_PLUGIN_DOC, PluginDocs, explain_capabilities, plugin_docs};
 pub use event_wake::EventWake;
-pub(crate) use execution::plugin_run_config_owner;
 pub(crate) use hover::merge as merge_hover;
 pub use icons::{
     MAX_PLUGIN_ICON, map_asset as icon_theme_map_asset, plugin_icon, sanitize_svg, svg_prefix as icon_theme_svg_prefix,
@@ -437,9 +430,6 @@ pub struct PluginHost {
     extension_changes: dependencies::PendingChanges,
     ui: Arc<UiStore>,
     languages: Arc<PluginLanguages>,
-    run_detectors: Arc<run_detectors::RunDetectors>,
-    /// `[[contributes.javaAgents]]` of enabled plugins.
-    java_agents: Arc<java_agents::JavaAgents>,
     /// `[[contributes.skills]]` of enabled plugins.
     skills: Arc<skills::PluginSkills>,
     /// `[[contributes.devices]]` of enabled plugins.
@@ -546,22 +536,11 @@ impl PluginHost {
         ));
         ui.set_index(Some(index.clone()));
         let languages = PluginLanguages::new();
-        let run_detectors: Arc<run_detectors::RunDetectors> = Arc::default();
         let providers: Arc<providers::Providers> = Arc::default();
-        let java_agents: Arc<java_agents::JavaAgents> = Arc::default();
         let skills: Arc<skills::PluginSkills> = Arc::default();
         let devices: Arc<devices::Devices> = Arc::default();
-        register_builtin_points(
-            &registry,
-            &ui,
-            &languages,
-            &run_detectors,
-            &java_agents,
-            &providers,
-            &skills,
-            &devices,
-        )
-        .map_err(IdeError::internal)?;
+        register_builtin_points(&registry, &ui, &languages, &providers, &skills, &devices)
+            .map_err(IdeError::internal)?;
         let pins: Arc<RwLock<HashMap<(String, String), ProgramPin>>> = Arc::default();
         let policy_pins = pins.clone();
         languages.set_process_policy(Arc::new(move |plugin, cap| {
@@ -569,35 +548,6 @@ impl PluginHost {
         }));
         let ledger = Arc::new(Mutex::new(Ledger::load(&plugins_dir)));
         let plugins: Arc<RwLock<BTreeMap<String, Arc<LoadedPlugin>>>> = Arc::default();
-        struct ScaffoldPolicy {
-            pins: Arc<RwLock<HashMap<(String, String), ProgramPin>>>,
-            plugins: Arc<RwLock<BTreeMap<String, Arc<LoadedPlugin>>>>,
-            ledger: Arc<Mutex<Ledger>>,
-        }
-        impl ide_scaffold::PluginPolicy for ScaffoldPolicy {
-            fn resolve_program(&self, plugin_id: &str, program: &str) -> Result<PathBuf, String> {
-                let cap = Capability::Process(program.to_owned()).to_string();
-                let pin = self.pins.read().get(&(plugin_id.to_owned(), cap.clone())).cloned().ok_or_else(|| {
-                    format!("`{cap}` is not granted for plugin `{plugin_id}`; approve it in Settings › Plugins")
-                })?;
-                pin.verify().map(Path::to_path_buf)
-            }
-            fn allow_net(&self, plugin_id: &str, host: &str) -> bool {
-                let Some(plugin) = self.plugins.read().get(plugin_id).cloned() else {
-                    return false;
-                };
-                let subject = plugin.subject();
-                let Ok(cap) = format!("net:{host}").parse::<Capability>() else {
-                    return false;
-                };
-                self.ledger.lock().get(&subject).is_some_and(|grant| grant.has(&cap))
-            }
-        }
-        ide_scaffold::set_plugin_policy(Arc::new(ScaffoldPolicy {
-            pins: pins.clone(),
-            plugins: plugins.clone(),
-            ledger: ledger.clone(),
-        }));
         let shared = api::Shared::new(
             sink.clone(),
             plugins_dir.join(".data"),
@@ -628,8 +578,6 @@ impl PluginHost {
             extension_changes,
             ui,
             languages,
-            run_detectors,
-            java_agents,
             skills,
             devices,
             providers,
@@ -860,7 +808,6 @@ impl PluginHost {
 
     /// Unloads the project plugins of `root` (the project became untrusted or closed).
     pub fn restrict_project(&self, root: &Path) {
-        self.shared.withdraw_run_targets(None, Some(root));
         let _guard = self.lifecycle.lock();
         let ids: Vec<_> = self
             .plugins
@@ -1350,7 +1297,6 @@ impl PluginHost {
             .capabilities_with_contributions(&set.capabilities)
             .map(|(c, optional)| CapabilityInfo::new(c, optional, granted(c)))
             .collect();
-        annotate_java_agent_vm_options(&mut capabilities, m);
         explain_capabilities(&mut capabilities, &pkg);
         capabilities.sort_by(|a, b| b.risk.cmp(&a.risk).then(a.id.cmp(&b.id)));
         let signer_changed = self.signer_changed(&m.id, src);
@@ -1454,7 +1400,7 @@ impl PluginHost {
             }
         }
         let has_fallback = self.updates.lock().contains_key(&id);
-        self.record_consent(&request, consent, agent_jar_grant(&pkg.manifest, &dir));
+        self.record_consent(&request, consent, None);
         let (_, to_start) = self.register_dir(&dir, PluginSource::Installed, None);
         let startup_error = to_start.and_then(|plugin| self.start(&plugin));
         if has_fallback {
@@ -1575,7 +1521,7 @@ impl PluginHost {
         let hash = self.package_hash_of(&plugin);
         let extra = plugin.meta.lock().declared_extra.clone();
         let request = request_for(&plugin.subject(), plugin.manifest(), &hash, &extra);
-        self.record_consent(&request, consent, agent_jar_grant(plugin.manifest(), plugin.dir()));
+        self.record_consent(&request, consent, None);
         self.stop(&plugin);
         if self.should_start_in_host(&plugin) {
             let _ = self.start(&plugin);
@@ -1714,12 +1660,6 @@ impl PluginHost {
             if !granted {
                 // A session-only approval of a setting-derived host goes with its grant.
                 self.shared.session_setting_hosts.lock().get_mut(id).map(|hosts| hosts.remove(&cap.to_string()));
-            }
-            if granted
-                && cap == Capability::JavaAgent
-                && let Some(jar) = agent_jar_grant(plugin.manifest(), plugin.dir())
-            {
-                ledger.set_binary(&subject, &cap, jar);
             }
             if granted
                 && let Capability::Process(program) = &cap
@@ -2027,9 +1967,9 @@ impl PluginHost {
     /// plugin already knows, within 300 ms.
     pub fn run_configuration_complete(
         &self,
-        window: &str,
-        root: &Path,
-        config_id: &str,
+        _window: &str,
+        _root: &Path,
+        _config_id: &str,
         field: &str,
         text: &str,
         caret: u32,
@@ -2037,35 +1977,7 @@ impl PluginHost {
         if text.len() > 16 * 1024 || caret as usize > text.encode_utf16().count() || field.len() > 64 {
             return Err(IdeError::invalid("the field text or caret is out of range"));
         }
-        if !self.run_detection().detect(root).iter().any(|c| c.id == config_id && c.kind == "plugin") {
-            return Err(IdeError::not_found("this plugin configuration is no longer provided"));
-        }
-        let owner = self
-            .plugins
-            .read()
-            .keys()
-            .filter(|id| {
-                config_id.strip_prefix(ide_run::EXTERNAL_PREFIX).is_some_and(|rest| rest.starts_with(&format!("{id}:")))
-            })
-            .max_by_key(|id| id.len())
-            .cloned()
-            .ok_or_else(|| IdeError::not_found("the plugin owning this configuration is not loaded"))?;
-        let own = config_id[ide_run::EXTERNAL_PREFIX.len() + owner.len() + 1..].to_owned();
-        let invocation = Invocation {
-            client: Some(window.to_owned()),
-            workspace_root: Some(root.to_path_buf()),
-            ..Default::default()
-        };
-        let (field, text) = (field.to_owned(), text.to_owned());
-        let budget = Duration::from_millis(300);
-        self.code_call_with_budget(
-            &owner,
-            invocation,
-            "completing a run configuration field",
-            None,
-            Some(budget),
-            move |rt, inv| rt.run_configuration_complete(&own, &field, &text, caret, inv, budget),
-        )
+        Err(IdeError::not_found("this plugin configuration is no longer provided"))
     }
 
     fn declared_run_anything(&self, id: &str, prefix: &str) -> IdeResult<()> {
@@ -2389,20 +2301,8 @@ impl PluginHost {
         self.finish_provider_call(&plugin, &actor, started, result)
     }
 
-    /// Plugins' `runDetectors`, for [`ide_run::set_external_detection`].
-    pub fn run_detection(&self) -> Arc<dyn ide_run::ExternalDetection> {
-        Arc::new(run_detectors::PluginRunDetection {
-            store: self.run_detectors.clone(),
-            dynamic: self.shared.run_configurations.clone(),
-            pins: self.pins.clone(),
-            project_pins: self.shared.project_pins.clone(),
-        })
-    }
-
-    /// Plugins' `javaAgents`, for [`ide_run::java_agent::set_java_agent_source`].
-    pub fn java_agents(&self) -> Arc<dyn ide_run::java_agent::JavaAgentSource> {
-        Arc::new(java_agents::PluginJavaAgents { store: self.java_agents.clone(), pins: self.pins.clone() })
-    }
+    /// Withdraws any run targets registered for `root` (no-op; run targets removed).
+    pub fn withdraw_project_run_targets(&self, _root: &Path) {}
 
     /// Device providers (`[[contributes.devices]]`) whose programs are granted.
     pub fn device_providers(&self) -> Vec<devices::DeviceProvider> {
@@ -4267,7 +4167,6 @@ impl PluginHost {
             .capabilities_with_contributions(&declared_extra)
             .map(|(c, optional)| CapabilityInfo::new(c, optional, granted(c)))
             .collect();
-        annotate_java_agent_vm_options(&mut capabilities, m);
         explain_capabilities(&mut capabilities, &p.pkg);
         // Hosts remembered through `net:ask` are grants of their own: listed
         // separately so the user can revoke them one by one.
@@ -4302,29 +4201,7 @@ impl PluginHost {
             change_notes: p.docs.change_notes.clone(),
             change_notes_locales: p.docs.change_notes_locales.clone(),
             icon: p.icon.clone(),
-            java_agent: self.java_agents.for_plugin(&m.id).map(|agent| {
-                let pin = self
-                    .ledger
-                    .lock()
-                    .get(&p.subject())
-                    .filter(|grant| grant.has(&Capability::JavaAgent))
-                    .and_then(|grant| grant.binaries.get(&Capability::JavaAgent.to_string()).cloned());
-                let approved = pin.as_ref().is_some_and(|pin| {
-                    pin.path == agent.jar && ledger::file_hash(&pin.path).is_ok_and(|hash| hash == pin.hash)
-                });
-                PluginJavaAgent {
-                    file_name: agent
-                        .jar
-                        .file_name()
-                        .map(|name| name.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| agent.jar.display().to_string()),
-                    args: agent.args,
-                    vm_options: agent.vm_options,
-                    jdk: agent.jdk,
-                    approved,
-                    executor: agent.executor,
-                }
-            }),
+            java_agent: None,
             source: p.source,
             path: p.dir().to_path_buf().into(),
             enabled: effective_enabled,
@@ -4357,13 +4234,6 @@ impl Drop for PluginHost {
     }
 }
 
-/// The jar of a package's `javaAgents` declaration with its hash now, for a `java.agent` grant.
-fn agent_jar_grant(manifest: &Manifest, dir: &Path) -> Option<BinaryGrant> {
-    let path = java_agents::declared_jar(manifest, dir)?;
-    let hash = ledger::file_hash(&path).map_err(|e| tracing::info!("java.agent: {}: {e}", path.display())).ok()?;
-    Some(BinaryGrant { path, hash })
-}
-
 /// `net:setting:<key>` grants name a `string` setting of the plugin's own
 /// settings schema; checked like the other manifest checks, at install and
 /// start (#3809).
@@ -4393,20 +4263,6 @@ fn check_setting_grants(pkg: &Package) -> Result<(), String> {
         }
     }
     Ok(())
-}
-
-/// Consent / Settings: surface exact contributed JVM flags on the `java.agent` permission.
-fn annotate_java_agent_vm_options(capabilities: &mut [CapabilityInfo], manifest: &Manifest) {
-    let opts = java_agents::declared_vm_options(manifest);
-    if opts.is_empty() {
-        return;
-    }
-    let flags = opts.join(" ");
-    for cap in capabilities.iter_mut() {
-        if cap.id == "java.agent" {
-            cap.description = format!("{}; JVM options: {flags}", cap.description);
-        }
-    }
 }
 
 fn request_for<'a>(subject: &Subject, m: &'a Manifest, hash: &'a str, declared: &[Capability]) -> Request<'a> {

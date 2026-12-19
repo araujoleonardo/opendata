@@ -1103,28 +1103,6 @@ pub static TOOLS: &[ToolSpec] = &[
         needs: &[],
     },
     ToolSpec {
-        name: "lombok",
-        display: "Lombok (jdtls agent)",
-        kind: Plugin,
-        commands: &["lombok.jar"],
-        // Equinox removed getModuleClassLoader(boolean), breaking lombok.config lookup (lombok#4059);
-        // ECJ 3.46.200 keeps the constructor call in a constructor's statements, which
-        // @SneakyThrows / @NonNull must not wrap or precede (lombok#4089).
-        // Builders on compact record constructors and @SneakyThrows on interface methods need the
-        // patches in java/lombok/patches.
-        // Return to Maven Central once an official release includes all of these fixes.
-        // Source commit, build instructions and checksum: java/lombok/README.md.
-        method: Method::Bundled {
-            filename: "lombok-1.18.48-openidea.4.jar",
-            version: "1.18.48-openidea.4",
-            bytes: include_bytes!("../../../java/lombok/lombok-1.18.48-openidea.4.jar"),
-        },
-        fallback: None,
-        version: V,
-        homepage: "https://projectlombok.org",
-        needs: &[],
-    },
-    ToolSpec {
         name: "kotlin-lsp",
         display: "Kotlin LSP (JetBrains)",
         kind: LanguageServer,
@@ -1581,8 +1559,7 @@ pub static TOOLS: &[ToolSpec] = &[
 ];
 
 /// Plugin tools and the tool that loads them.
-pub const PLUGIN_HOSTS: &[(&str, &str)] =
-    &[("lombok", "jdtls"), ("css-modules-kit", "vtsls"), ("typescript-styled-plugin", "vtsls")];
+pub const PLUGIN_HOSTS: &[(&str, &str)] = &[("css-modules-kit", "vtsls"), ("typescript-styled-plugin", "vtsls")];
 
 /// Command-line tools the IDE runs on one language's files or programs (dotnet-trace,
 /// dotnet-counters and dotnet-gcdump inspect a .NET program), listed with that language.

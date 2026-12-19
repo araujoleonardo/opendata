@@ -509,9 +509,6 @@ const Row = memo(function Row({
         )}
         {/* IDEA's symlink arrow, on file and folder links (the entry kind comes with the listing). */}
         {node.symlink && <Icon name="symlink-mark" size={16} className={styles.overlay} label="Symbolic link" />}
-        {!!file?.runnable && icon !== "spring-boot" && icon !== "jvm-test" && (
-          <Icon name="runnable-mark" size={16} className={styles.overlay} />
-        )}
       </span>
       {isEditing && editing ? (
         <InlineEditor
@@ -529,7 +526,6 @@ const Row = memo(function Row({
                 node.root && !node.icon && styles.rootLabel,
                 moduleFolder && styles.moduleLabel,
                 (unavailable || (faded && !deco.color)) && styles.excluded,
-                file?.deprecated && styles.deprecated,
                 deco.error && styles.error,
               )}
               style={!unavailable && deco.color ? { color: deco.color } : undefined}

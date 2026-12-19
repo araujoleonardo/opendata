@@ -2,8 +2,6 @@ use crate::common;
 
 use ide_core::remote_settings::{SshAuth, SshConfiguration};
 use ide_core::{IdeEvent, SharedSink};
-use ide_docker::DockerEndpoint;
-use ide_host::ops::docker;
 use ide_host::{Host, HostConfig};
 use ide_ssh::{SshFiles, SshManager};
 use std::path::Path;
@@ -76,8 +74,7 @@ async fn host_with_ssh_box(tmp: &Path, exec: ide_ssh::testing::ExecFn) -> (Arc<H
     let mut host =
         Arc::new(Host::new(HostConfig { sink_for: Box::new(move |_| sink.clone()), ..common::host_config(&base) }));
     let host_mut = Arc::get_mut(&mut host).unwrap();
-    host_mut.ssh = ssh.clone();
-    host_mut.remote = Arc::new(ide_remote::RemoteService::new(ssh, base.join("remote-cache")));
+    host_mut.ssh = ssh;
 
     (host, events)
 }
@@ -156,124 +153,19 @@ async fn ssh_session_in_a_directory_starts_the_login_shell_there() {
     host.shutdown().await;
 }
 
-/// Reads what a connection to the local end of a Docker tunnel gets back.
-async fn dial(port: u16) -> std::io::Result<String> {
-    use tokio::io::AsyncReadExt;
-    let mut socket = tokio::net::TcpStream::connect(("127.0.0.1", port)).await?;
-    let mut out = String::new();
-    socket.read_to_string(&mut out).await?;
-    Ok(out)
-}
-
-fn tunnel_port(endpoint: &DockerEndpoint) -> u16 {
-    let DockerEndpoint::Tcp { host, .. } = endpoint else { panic!("not a tunnel: {endpoint:?}") };
-    host.rsplit(':').next().unwrap().parse().unwrap()
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn disconnecting_a_docker_connection_closes_its_tunnel_and_unused_ssh_session() {
-    let tmp = tempfile::tempdir().unwrap();
-    let (host, _events) = host_with_ssh_box(
-        tmp.path(),
-        Arc::new(|cmd| match cmd {
-            "docker version --format {{.Client.Version}}" => ("27.0.3\n".into(), 0),
-            "docker system dial-stdio" => ("daemon".into(), 0),
-            other => panic!("unexpected exec: {other}"),
-        }),
-    )
-    .await;
-    let ssh = DockerEndpoint::Ssh { config: "box".into() };
-
-    let port = tunnel_port(&docker::resolve(&host, ssh.clone()).await.unwrap());
-    assert_eq!(dial(port).await.unwrap(), "daemon");
-    assert_eq!(host.ssh.connected(), ["box"]);
-
-    docker::disconnect(&host, &ssh).await;
-    assert!(dial(port).await.is_err(), "the tunnel stopped listening");
-    assert!(host.ssh.connected().is_empty(), "nothing else used the SSH connection");
-
-    // Connecting again opens a new tunnel; a terminal on the same host keeps the session open.
-    let port = tunnel_port(&docker::resolve(&host, ssh.clone()).await.unwrap());
-    assert_eq!(dial(port).await.unwrap(), "daemon");
-    let terminal = host.ssh.session("box").await.unwrap();
-    docker::disconnect(&host, &ssh).await;
-    assert!(dial(port).await.is_err());
-    assert_eq!(host.ssh.connected(), ["box"]);
-    assert!(!terminal.is_closed());
-
-    // Nothing to close: a second disconnect and other endpoints are no-ops.
-    docker::disconnect(&host, &ssh).await;
-    docker::disconnect(&host, &DockerEndpoint::Default).await;
-    assert_eq!(host.ssh.connected(), ["box"]);
-    host.shutdown().await;
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn direct_ssh_host_ops_work_without_an_open_project() {
     let tmp = tempfile::tempdir().unwrap();
-    std::fs::create_dir_all(tmp.path().join("server/home/dev")).unwrap();
+    let home = tmp.path().join("server/home/dev");
+    std::fs::create_dir_all(home.join("bundle/nested")).unwrap();
+    std::fs::write(home.join("bundle/nested/hello.txt"), "from mac").unwrap();
+    std::fs::write(home.join("notes.md"), "# hello\n").unwrap();
     let (host, _events) = host_with_ssh_box(tmp.path(), Arc::new(|cmd| (format!("ran: {cmd}\n"), 0))).await;
     let conn = ide_ssh::FsConnection::Sftp { ssh: "box".into() };
 
-    let root = ide_host::ops::deploy::remote_resolve_root(&host, conn.clone(), "~".into()).await.unwrap();
-    assert_eq!(root, "/home/dev");
-
-    let local_src = tmp.path().join("local-upload");
-    std::fs::create_dir_all(local_src.join("bundle/nested")).unwrap();
-    std::fs::write(local_src.join("bundle/nested/hello.txt"), "from mac").unwrap();
-    std::fs::write(local_src.join("notes.md"), "# hello\n").unwrap();
-
-    // Upload without any project open in window "main".
-    let upload = ide_host::ops::deploy::remote_upload_into(
-        "main",
-        &host,
-        conn.clone(),
-        vec![local_src.join("bundle").into(), local_src.join("notes.md").into()],
-        root.clone(),
-        false,
-        ide_core::RequestId(1),
-    )
-    .await
-    .unwrap();
-    assert_eq!((upload.files, upload.errors.len()), (2, 0), "{upload:?}");
-
-    let entries = ide_host::ops::deploy::remote_list(&host, conn.clone(), root.clone()).await.unwrap();
+    let entries = ide_host::ops::ssh::remote_list(&host, conn, "~".into()).await.unwrap();
     assert!(entries.iter().any(|e| e.name == "bundle" && e.is_dir));
     assert!(entries.iter().any(|e| e.name == "notes.md" && !e.is_dir));
-
-    // Download into a local folder without any project open.
-    let download_dir = tmp.path().join("downloads");
-    std::fs::create_dir_all(&download_dir).unwrap();
-    let dl = ide_host::ops::deploy::remote_download_into(
-        "main",
-        &host,
-        conn.clone(),
-        vec![format!("{root}/notes.md")],
-        download_dir.clone().into(),
-        ide_core::RequestId(2),
-    )
-    .await
-    .unwrap();
-    assert_eq!((dl.files, dl.errors.len()), (1, 0), "{dl:?}");
-    assert_eq!(std::fs::read_to_string(download_dir.join("notes.md")).unwrap(), "# hello\n");
-
-    // Exact-destination promise download (simulating macOS Finder collision rename).
-    let promised_dir = tmp.path().join("finder-drop");
-    std::fs::create_dir_all(&promised_dir).unwrap();
-    let renamed_bundle = promised_dir.join("bundle 2");
-    let promise_report = host
-        .remote
-        .download_entry_to(
-            &conn,
-            &format!("{root}/bundle"),
-            &renamed_bundle,
-            &ide_core::CancellationToken::new(),
-            &mut |_, _, _| {},
-        )
-        .await
-        .unwrap();
-    assert_eq!((promise_report.files, promise_report.errors.len()), (1, 0), "{promise_report:?}");
-    assert_eq!(std::fs::read_to_string(renamed_bundle.join("nested/hello.txt")).unwrap(), "from mac");
 
     host.shutdown().await;
 }

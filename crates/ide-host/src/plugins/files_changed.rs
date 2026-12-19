@@ -797,7 +797,6 @@ mod tests {
 
     #[test]
     fn stale_run_target_registration_rejected_after_generation_bump() {
-        use ide_plugin::HostError;
         let tmp = tempfile::tempdir().unwrap();
         let root = dunce::canonicalize(tmp.path()).unwrap();
         let host = files_changed_host(&root);
@@ -807,36 +806,13 @@ mod tests {
             ("files-events".into(), "process:dummy".into()),
             ide_language::ProgramPin::approve(&dummy).unwrap(),
         );
-        let plugin = host.get("files-events").unwrap();
-        let api = super::super::api::PluginApi { pkg: plugin.pkg.clone(), shared: host.shared.clone() };
-
-        let target = ide_plugin::PluginRunTarget {
-            id: "target-1".into(),
-            name: "Target 1".into(),
-            program: "dummy".into(),
-            args: vec!["test".into()],
-            workdir_args: vec![],
-            container_root: None,
-            commands: vec![],
-        };
-
         // Generation starts at 1
         let gen1 = host.shared.project_generation(&root).unwrap();
         assert_eq!(gen1, 1);
 
-        // Registering with matching generation succeeds
-        assert!(api.register_target(&root, target.clone(), Some(gen1)).is_ok());
-
         // Bump generation (simulating filesystem change or manual bump)
         let gen2 = host.shared.bump_project_generation(&root);
         assert_eq!(gen2, 2);
-
-        // Registering with old generation is rejected with Stale
-        let err = api.register_target(&root, target.clone(), Some(gen1)).unwrap_err();
-        assert!(matches!(err, HostError::Stale));
-
-        // Registering with new generation succeeds
-        assert!(api.register_target(&root, target, Some(gen2)).is_ok());
     }
 
     #[test]
@@ -856,9 +832,6 @@ mod tests {
             ("files-events".into(), "process:dummy".into()),
             ide_language::ProgramPin::approve(&dummy).unwrap(),
         );
-        let plugin = host.get("files-events").unwrap();
-        let api = super::super::api::PluginApi { pkg: plugin.pkg.clone(), shared: host.shared.clone() };
-
         let active_a = Arc::new(AtomicBool::new(true));
         let active_b = Arc::new(AtomicBool::new(true));
 
@@ -884,29 +857,9 @@ mod tests {
         assert_eq!(bump_a, 3);
         assert_eq!(host.shared.project_generation(&root_b).unwrap(), 2);
 
-        // Register target for project A and B
-        let target = ide_plugin::PluginRunTarget {
-            id: "run".into(),
-            name: "Run".into(),
-            program: "dummy".into(),
-            args: vec![],
-            workdir_args: vec![],
-            container_root: None,
-            commands: vec![],
-        };
-        assert!(api.register_target(&root_a, target.clone(), None).is_ok());
-        assert!(api.register_target(&root_b, target.clone(), None).is_ok());
-
-        assert_eq!(host.run_targets(&root_a).len(), 1);
-        assert_eq!(host.run_targets(&root_b).len(), 1);
-
         // Close project A
         ws.0.lock().unwrap().retain(|p| p != &root_a);
         host.project_closed(&root_a, "main");
-
-        // Project A targets withdrawn, Project B untouched
-        assert!(host.run_targets(&root_a).is_empty());
-        assert_eq!(host.run_targets(&root_b).len(), 1);
 
         // Project A generation closed (NotFound on lookup), Project B intact
         assert!(host.shared.project_generation(&root_a).is_err());

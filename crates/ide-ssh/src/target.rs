@@ -759,26 +759,6 @@ pub(crate) fn resolve_hops(target: &SshTarget, config: Option<&Path>) -> IdeResu
     Ok(hops)
 }
 
-/// `ssh` arguments that reach `target` (the system client: terminals, git).
-pub fn openssh_args(target: &SshTarget) -> Vec<String> {
-    let mut args = Vec::new();
-    if let Some(p) = target.port {
-        args.extend(["-p".into(), p.to_string()]);
-    }
-    if target.auth == SshAuth::KeyPair && !target.key_file.trim().is_empty() {
-        args.extend(["-i".into(), expand(target.key_file.trim()).to_string_lossy().into_owned()]);
-        args.extend(["-o".into(), "IdentitiesOnly=yes".into()]);
-    }
-    if target.auth == SshAuth::Password {
-        args.extend(["-o".into(), "PreferredAuthentications=password,keyboard-interactive".into()]);
-    }
-    let host = target.host.trim();
-    // A host starting with `-` must not be read as an option.
-    args.push("--".into());
-    args.push(if target.user.trim().is_empty() { host.to_owned() } else { format!("{}@{host}", target.user.trim()) });
-    args
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1013,15 +993,6 @@ mod tests {
         assert_eq!(policy("ask"), HostKeyPolicy::Ask);
         assert_eq!(policy("null"), HostKeyPolicy::Off);
         assert_eq!(policy("other"), HostKeyPolicy::Ask);
-    }
-
-    #[test]
-    fn builds_openssh_arguments() {
-        let t = SshTarget { host: "box".into(), user: "me".into(), port: Some(2200), ..Default::default() };
-        assert_eq!(openssh_args(&t), ["-p", "2200", "--", "me@box"]);
-        let t =
-            SshTarget { host: "box".into(), auth: SshAuth::KeyPair, key_file: "/k/id".into(), ..Default::default() };
-        assert_eq!(openssh_args(&t), ["-i", "/k/id", "-o", "IdentitiesOnly=yes", "--", "box"]);
     }
 
     #[test]

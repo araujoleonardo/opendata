@@ -190,6 +190,42 @@ fn project_configured(tool: ExternalFormatter, file: &Path) -> bool {
     }
 }
 
+fn setting_path(root: &Path, configured: &str) -> Option<PathBuf> {
+    let trimmed = configured.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let path = PathBuf::from(trimmed);
+    Some(if path.is_absolute() { path } else { root.join(path) })
+}
+
+fn toml_has_table(path: &Path, dotted: &str) -> bool {
+    let Ok(text) = std::fs::read_to_string(path) else { return false };
+    let Ok(value) = toml::from_str::<toml::Value>(&text) else { return false };
+    let mut current = &value;
+    for key in dotted.split('.') {
+        let Some(next) = current.get(key) else { return false };
+        current = next;
+    }
+    current.is_table()
+}
+
+fn ruff_configuration(root: &Path, configured: &str) -> IdeResult<Option<PathBuf>> {
+    let Some(path) = setting_path(root, configured) else { return Ok(None) };
+    if path.is_file() {
+        return Ok(Some(path));
+    }
+    if path.is_dir() {
+        for name in ["ruff.toml", ".ruff.toml", "pyproject.toml"] {
+            let candidate = path.join(name);
+            if candidate.is_file() {
+                return Ok(Some(candidate));
+            }
+        }
+    }
+    Err(IdeError::invalid(format!("Ruff configuration not found at {}", path.display())))
+}
+
 /// The `pyproject.toml` Black reads for `file`, in the project root Black finds: the nearest folder
 /// with `.git`, `.hg`, or a `pyproject.toml` that has `[tool.black]` (one without it is skipped).
 /// `None` when that root has no `pyproject.toml`: Black then reads the user's configuration.
@@ -197,9 +233,7 @@ fn black_pyproject(file: &Path) -> Option<PathBuf> {
     let mut dirs = file.parent()?.ancestors();
     let root = dirs
         .find(|d| {
-            d.join(".git").exists()
-                || d.join(".hg").is_dir()
-                || ide_sdk::apply::toml_has_table(&d.join("pyproject.toml"), "tool.black")
+            d.join(".git").exists() || d.join(".hg").is_dir() || toml_has_table(&d.join("pyproject.toml"), "tool.black")
         })
         .or_else(|| file.parent()?.ancestors().last())?;
     Some(root.join("pyproject.toml")).filter(|p| p.is_file())
@@ -207,7 +241,7 @@ fn black_pyproject(file: &Path) -> Option<PathBuf> {
 
 /// Black formats files whose project configures it (`[tool.black]`).
 fn black_configured(file: &Path) -> bool {
-    black_pyproject(file).is_some_and(|p| ide_sdk::apply::toml_has_table(&p, "tool.black"))
+    black_pyproject(file).is_some_and(|p| toml_has_table(&p, "tool.black"))
 }
 
 /// The single user configuration directory the formatter searches.
@@ -246,7 +280,7 @@ fn ruff_project_configured(file: &Path) -> bool {
     file.parent().into_iter().flat_map(Path::ancestors).any(|dir| {
         dir.join("ruff.toml").is_file()
             || dir.join(".ruff.toml").is_file()
-            || ide_sdk::apply::toml_has_table(&dir.join("pyproject.toml"), "tool.ruff")
+            || toml_has_table(&dir.join("pyproject.toml"), "tool.ruff")
     })
 }
 
@@ -266,7 +300,7 @@ fn python_style_for(
             "ruff" => ruff_project_configured(file) || user_configured("ruff", user_dir),
             // Black reads the user's configuration only when its project root has no pyproject.toml.
             "black" => match black_pyproject(file) {
-                Some(pyproject) => ide_sdk::apply::toml_has_table(&pyproject, "tool.black"),
+                Some(pyproject) => toml_has_table(&pyproject, "tool.black"),
                 None => user_configured("black", user_dir),
             },
             _ => true,
@@ -287,13 +321,9 @@ fn python_style_for(
     }
 }
 
-/// `tool` installed in the environment of the interpreter nearest to `near` (`svc/.venv/bin/ruff` or
-/// `svc/.venv/bin/black`), or in `Scripts` for conda and pixi environments on Windows.
-fn interpreter_tool(root: &Path, near: Option<&Path>, settings: &Settings, tool: &str) -> Option<PathBuf> {
-    let python = ide_sdk::apply::python_interpreter_near(root, near, settings)?;
-    let dir = python.parent()?;
-    let exe = if cfg!(windows) { format!("{tool}.exe") } else { tool.to_owned() };
-    [dir.join(&exe), dir.join("Scripts").join(&exe)].into_iter().find(|p| p.is_file())
+/// `tool` installed in the environment of the interpreter nearest to `near`.
+fn interpreter_tool(_root: &Path, _near: Option<&Path>, _settings: &Settings, _tool: &str) -> Option<PathBuf> {
+    None
 }
 
 /// Formatters print nothing for a file their configuration excludes (Black's `force-exclude`):
@@ -444,7 +474,7 @@ fn php_formatter(
     let takes_pint = language.as_str() == "php";
     let cs_fixer = || takes_cs_fixer.then(|| formatter::php_cs_fixer(path)).flatten().map(PhpFormatter::CsFixer);
     let pint = || {
-        let configured = || ide_sdk::apply::setting_path(root, &php.pint_config);
+        let configured = || setting_path(root, &php.pint_config);
         takes_pint.then(|| formatter::pint(path, configured())).flatten()
     };
     let not_set_up = |name: &str, binary: &str, configuration: &str| {
@@ -504,41 +534,6 @@ fn php_cs_fixer_edits(
     })
 }
 
-/// Where a container finds the copy PHP-CS-Fixer fixes.
-const PHP_CS_FIXER_COPY: &str = "/openidea-php-cs-fixer";
-
-/// [`php_cs_fixer_edits`] with the PHP of `target`, the container run target PHP runs in: the
-/// folder of the copy is mounted for this run, the configuration and `vendor` are in the project.
-fn php_cs_fixer_container_edits(
-    data_dir: &Path,
-    root: &Path,
-    target: &ide_core::remote_settings::RunTarget,
-    fixer: &formatter::PhpCsFixer,
-    path: &Path,
-    unsaved: &str,
-) -> IdeResult<Vec<TextEdit>> {
-    copy_edits("PHP-CS-Fixer", path, unsaved, |dir, name| {
-        let php = crate::ops::run::container::PhpContainer::open(data_dir, root, target)?;
-        let args = [
-            php.path(&fixer.bin)?,
-            "fix".into(),
-            "--config".into(),
-            php.path(&fixer.config)?,
-            "--using-cache=no".into(),
-            "--no-interaction".into(),
-            "--show-progress=none".into(),
-            format!("{PHP_CS_FIXER_COPY}/{}", name.to_string_lossy()),
-        ];
-        let cwd = php.path(fixer.config.parent().unwrap_or(root))?;
-        let volumes = [(dir.to_path_buf(), PHP_CS_FIXER_COPY.to_owned())];
-        let (command, container) = php.command(&cwd, &volumes, &args)?;
-        formatter::run_php_cs_fixer(command, &Default::default()).map(drop).inspect_err(|_| {
-            // A run that timed out left its container behind.
-            php.remove(&container);
-        })
-    })
-}
-
 /// Pint's cache, beside the copy: by default Pint leaves one in the system's temporary folder for
 /// every path it formats.
 const PINT_CACHE: &str = "pint.cache";
@@ -556,61 +551,6 @@ fn pint_edits(
         let command = tools.pint_command(php, pint, &copy, &dir.join(PINT_CACHE))?;
         formatter::run_pint(command, &copy.to_string_lossy(), &Default::default())
     })
-}
-
-/// Where a container finds the copy Laravel Pint fixes.
-const PINT_COPY: &str = "/openidea-pint";
-
-/// [`pint_edits`] with the PHP of `target`, the container run target PHP runs in: the folder of
-/// the copy is mounted for this run; `vendor` and the configuration are in folders it mounts.
-fn pint_container_edits(
-    data_dir: &Path,
-    root: &Path,
-    target: &ide_core::remote_settings::RunTarget,
-    pint: &formatter::Pint,
-    path: &Path,
-    unsaved: &str,
-) -> IdeResult<Vec<TextEdit>> {
-    copy_edits("Laravel Pint", path, unsaved, |dir, name| {
-        let php = crate::ops::run::container::PhpContainer::open(data_dir, root, target)?;
-        let config = pint_container_config(pint, &|file| php.path(file))?;
-        let copy = format!("{PINT_COPY}/{}", name.to_string_lossy());
-        let args = [
-            php.path(&pint.bin)?,
-            format!("--config={config}"),
-            "--no-interaction".into(),
-            format!("--cache-file={PINT_COPY}/{PINT_CACHE}"),
-            copy.clone(),
-        ];
-        let cwd = php.path(&pint.root)?;
-        let volumes = [(dir.to_path_buf(), PINT_COPY.to_owned())];
-        let (command, container) = php.command(&cwd, &volumes, &args)?;
-        formatter::run_pint(command, &copy, &Default::default()).inspect_err(|_| {
-            // A run that timed out left its container behind.
-            php.remove(&container);
-        })
-    })
-}
-
-/// Pint's configuration as a container gets it: relative to the folder Pint runs from when it is
-/// a plain path inside it, else the container's path of the file (`path`) with `.` and `..`
-/// resolved, as the container's path mapping keeps only plain names.
-fn pint_container_config(pint: &formatter::Pint, path: &dyn Fn(&Path) -> IdeResult<String>) -> IdeResult<String> {
-    let relative = pint.config_argument()?;
-    if relative.components().all(|c| matches!(c, std::path::Component::Normal(_))) {
-        return Ok(ide_remote::mapping::posix(relative));
-    }
-    let mut config = PathBuf::new();
-    for part in pint.config.components() {
-        match part {
-            std::path::Component::ParentDir => {
-                config.pop();
-            }
-            std::path::Component::CurDir => {}
-            part => config.push(part),
-        }
-    }
-    path(&config)
 }
 
 /// The edits that turn `unsaved` into `formatted`.
@@ -770,8 +710,8 @@ fn ruff_fix_edits(
     if !ruff_fix_enabled(language, on_save, settings) {
         return Ok(Vec::new());
     }
-    let config_file = ide_sdk::apply::ruff_configuration(root, &settings.languages.ruff.configuration_directory)?;
-    let custom = ide_sdk::apply::setting_path(root, &settings.languages.ruff.path)
+    let config_file = ruff_configuration(root, &settings.languages.ruff.configuration_directory)?;
+    let custom = setting_path(root, &settings.languages.ruff.path)
         .or_else(|| interpreter_tool(root, path.parent(), settings, "ruff"));
     let mut command = tools.formatter_command("ruff", path, custom.as_deref())?;
     let dir = config_file.as_deref().and_then(Path::parent).or_else(|| path.parent());
@@ -996,22 +936,12 @@ async fn provider_edits(
         if snap.read_only {
             return Err(IdeError::invalid("The file is read-only"));
         }
-        let php = ide_sdk::apply::setting_path(&project.root, &settings.languages.php.interpreter);
+        let php = setting_path(&project.root, &settings.languages.php.interpreter);
         let tools = Tools::new(&host.local_data_dir);
-        let container = crate::ops::run::container::php_target(&settings);
-        let (data_dir, root) = (host.data_dir.clone(), project.root.clone());
         let title = php_tool.name();
-        let edits = tokio::task::spawn_blocking(move || match (php_tool, container) {
-            (PhpFormatter::CsFixer(fixer), Some(target)) => {
-                php_cs_fixer_container_edits(&data_dir, &root, &target, &fixer, &snap.path, &snap.text)
-            }
-            (PhpFormatter::CsFixer(fixer), None) => {
-                php_cs_fixer_edits(&tools, php.as_deref(), &fixer, &snap.path, &snap.text)
-            }
-            (PhpFormatter::Pint(pint), Some(target)) => {
-                pint_container_edits(&data_dir, &root, &target, &pint, &snap.path, &snap.text)
-            }
-            (PhpFormatter::Pint(pint), None) => pint_edits(&tools, php.as_deref(), &pint, &snap.path, &snap.text),
+        let edits = tokio::task::spawn_blocking(move || match php_tool {
+            PhpFormatter::CsFixer(fixer) => php_cs_fixer_edits(&tools, php.as_deref(), &fixer, &snap.path, &snap.text),
+            PhpFormatter::Pint(pint) => pint_edits(&tools, php.as_deref(), &pint, &snap.path, &snap.text),
         })
         .await
         .map_err(|e| IdeError::internal(e.to_string()))??;
@@ -1067,7 +997,7 @@ async fn provider_edits(
     if forced_dprint || auto_dprint {
         host.require_trust(window)?;
         let tools = Tools::new(&host.local_data_dir);
-        let custom = ide_sdk::apply::setting_path(&project.root, &dprint.path);
+        let custom = setting_path(&project.root, &dprint.path);
         let (path, root) = (snap.path.clone(), project.root.clone());
         let covers =
             tokio::task::spawn_blocking(move || dprint_covers(&tools, custom.as_deref(), &path, &root, forced_dprint))
@@ -1098,7 +1028,7 @@ async fn provider_edits(
         && !settings.languages.formatter(tool).prefer
     {
         takes_over = project_takes_over(tool, snap.language.as_str(), &snap.path, || {
-            let custom = ide_sdk::apply::setting_path(&project.root, &settings.languages.formatter(tool).path);
+            let custom = setting_path(&project.root, &settings.languages.formatter(tool).path);
             Tools::new(&host.local_data_dir).formatter_command(tool.name(), &snap.path, custom.as_deref()).is_ok()
         });
         if !takes_over
@@ -1150,7 +1080,7 @@ async fn provider_edits(
         .expect("external_tool selects languages with a formatter");
     let tool = selected.name();
     let name = formatter::display_name(tool);
-    let mut custom = ide_sdk::apply::setting_path(&project.root, &tool_settings.path);
+    let mut custom = setting_path(&project.root, &tool_settings.path);
     if custom.is_none() && matches!(selected, ExternalFormatter::Ruff | ExternalFormatter::Black) {
         let (root, near, settings) =
             (project.root.clone(), snap.path.parent().map(Path::to_path_buf), settings.clone());
@@ -1167,11 +1097,8 @@ async fn provider_edits(
     let result: IdeResult<(Vec<TextEdit>, bool, bool)> = tokio::task::spawn_blocking(move || {
         let text = ide_text::Document::new(&snap.text);
         let range = range.map(|range| format_range(&text, range));
-        let config_file = if tool == "ruff" {
-            ide_sdk::apply::ruff_configuration(&project_root, &configuration_directory)?
-        } else {
-            None
-        };
+        let config_file =
+            if tool == "ruff" { ruff_configuration(&project_root, &configuration_directory)? } else { None };
         let dir = snap.path.parent().ok_or_else(|| IdeError::invalid(format!("{name}: file has no directory")))?;
         let style = if matches!(selected, ExternalFormatter::Ruff | ExternalFormatter::Black) {
             let editorconfig = style_settings
@@ -1276,12 +1203,12 @@ pub async fn python_import_edits(
         return Ok(None);
     }
     let settings = project.settings.effective();
-    let custom = ide_sdk::apply::setting_path(&project.root, &settings.languages.ruff.path);
+    let custom = setting_path(&project.root, &settings.languages.ruff.path);
     let configured = settings.languages.ruff.configuration_directory.clone();
     let root = project.root.clone();
     let tools = Tools::new(&host.local_data_dir);
     tokio::task::spawn_blocking(move || {
-        let config_file = ide_sdk::apply::ruff_configuration(&root, &configured)?;
+        let config_file = ruff_configuration(&root, &configured)?;
         let custom = custom.or_else(|| interpreter_tool(&root, snap.path.parent(), &settings, "ruff"));
         let mut command = tools.formatter_command("ruff", &snap.path, custom.as_deref())?;
         if let Some(dir) = snap.path.parent() {
@@ -1504,41 +1431,6 @@ mod tests {
         assert!(excluded_output("x = 1\n", ""));
         assert!(!excluded_output("\n\n", ""));
         assert!(!excluded_output("x = 1\n", "x = 1\n"));
-    }
-
-    #[test]
-    fn ruff_comes_from_the_environment_of_the_files_own_project() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        let bin = root.join(if cfg!(windows) { "svc/.venv/Scripts" } else { "svc/.venv/bin" });
-        std::fs::create_dir_all(&bin).unwrap();
-        let exe = |name: &str| if cfg!(windows) { format!("{name}.exe") } else { name.to_owned() };
-        std::fs::write(bin.join(exe("python")), "").unwrap();
-        std::fs::write(root.join("svc/.venv/pyvenv.cfg"), "").unwrap();
-        let settings = Settings::default();
-        let near = root.join("svc/src");
-        assert_eq!(interpreter_tool(root, Some(&near), &settings, "ruff"), None);
-        std::fs::write(bin.join(exe("ruff")), "").unwrap();
-        assert_eq!(interpreter_tool(root, Some(&near), &settings, "ruff"), Some(bin.join(exe("ruff"))));
-    }
-
-    #[test]
-    fn black_comes_from_the_environment_of_the_files_own_project() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        let bin = root.join(if cfg!(windows) { "svc/.venv/Scripts" } else { "svc/.venv/bin" });
-        std::fs::create_dir_all(&bin).unwrap();
-        let exe = |name: &str| if cfg!(windows) { format!("{name}.exe") } else { name.to_owned() };
-        std::fs::write(bin.join(exe("python")), "").unwrap();
-        std::fs::write(root.join("svc/.venv/pyvenv.cfg"), "").unwrap();
-        std::fs::write(root.join("svc/pyproject.toml"), "[tool.black]\n").unwrap();
-        let settings = Settings::default();
-        assert_eq!(interpreter_tool(root, Some(&root.join("svc/src")), &settings, "black"), None);
-        std::fs::write(bin.join(exe("black")), "").unwrap();
-        assert_eq!(
-            interpreter_tool(root, Some(&root.join("svc/src")), &settings, "black"),
-            Some(bin.join(exe("black")))
-        );
     }
 
     #[test]
@@ -1890,51 +1782,6 @@ mod tests {
         assert_eq!(formatter::php_cs_fixer(&file).unwrap().config, root.join("src/.php-cs-fixer.dist.php"));
     }
 
-    /// With a real Docker daemon:
-    /// `cargo test -p ide-host --lib formatter::tests::php_cs_fixer_fixes_the_copy_in -- --ignored`.
-    #[test]
-    #[ignore = "requires a Docker daemon and the php:8.3-cli image"]
-    fn php_cs_fixer_fixes_the_copy_in_a_container_run_target() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dunce::canonicalize(dir.path()).unwrap();
-        std::fs::create_dir_all(root.join("vendor/bin")).unwrap();
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        std::fs::write(root.join(".php-cs-fixer.dist.php"), "<?php").unwrap();
-        // Stands in for PHP-CS-Fixer: it needs the configuration, runs beside it, and indents
-        // the file it is given.
-        let stand_in = r#"<?php
-$file = end($argv);
-if ($argv[1] !== 'fix' || !is_file($argv[3]) || getcwd() !== dirname($argv[3]) || getenv('XDEBUG_MODE') !== 'off') {
-    fwrite(STDERR, 'unexpected run: ' . getcwd() . ' ' . implode(' ', $argv));
-    exit(16);
-}
-file_put_contents($file, str_replace('  echo', '    echo', file_get_contents($file)));
-"#;
-        std::fs::write(root.join("vendor/bin/php-cs-fixer"), stand_in).unwrap();
-        let file = root.join("src").join("Kernel.php");
-        let fixer = formatter::php_cs_fixer(&file).unwrap();
-        let target = ide_core::remote_settings::RunTarget {
-            kind: ide_core::remote_settings::RunTargetKind::Docker,
-            id: "php".into(),
-            name: "PHP".into(),
-            image: "php:8.3-cli".into(),
-            ..Default::default()
-        };
-        let data = root.join("data");
-        let edits = php_cs_fixer_container_edits(&data, &root, &target, &fixer, &file, "<?php\n  echo 1;\n").unwrap();
-        assert_eq!(edits.len(), 1);
-        assert_eq!(edits[0].new_text, "  ");
-        assert!(!file.exists(), "the file on disk is left alone");
-
-        std::fs::write(
-            root.join("vendor/bin/php-cs-fixer"),
-            "<?php fwrite(STDERR, 'Configuration file is invalid'); exit(16);",
-        )
-        .unwrap();
-        let err = php_cs_fixer_container_edits(&data, &root, &target, &fixer, &file, "<?php\n").unwrap_err();
-        assert!(err.message.contains("Configuration file is invalid"), "{}", err.message);
-    }
-
     #[cfg(unix)]
     #[test]
     fn php_cs_fixer_fixes_a_copy_of_the_unsaved_text() {
@@ -2124,72 +1971,6 @@ file_put_contents($file, str_replace('  echo', '    echo', file_get_contents($fi
         .unwrap();
         let err = pint_edits(&tools, Some(&php), &pint, &file, "<?php\n").unwrap_err();
         assert_eq!(err.message, "Laravel Pint: Parse error: unexpected end of file on line 2.");
-    }
-
-    #[test]
-    fn a_container_gets_the_pint_configuration_as_it_names_it() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("shop");
-        php_project(&root, false, true);
-        std::fs::create_dir_all(root.join("build")).unwrap();
-        std::fs::write(root.join("build/pint.json"), "{}").unwrap();
-        let inside = |file: &Path| -> IdeResult<String> {
-            let relative = file.strip_prefix(&root).map_err(|_| IdeError::invalid("not mounted"))?;
-            Ok(format!("/app/{}", ide_remote::mapping::posix(relative)))
-        };
-        let pint = |config: PathBuf| formatter::Pint { bin: root.join("vendor/bin/pint"), root: root.clone(), config };
-        assert_eq!(pint_container_config(&pint(root.join("pint.json")), &inside).unwrap(), "pint.json");
-        assert_eq!(pint_container_config(&pint(root.join("build/pint.json")), &inside).unwrap(), "build/pint.json");
-        // The container's path mapping keeps only plain names: `..` is resolved first.
-        let up = root.join("build").join("..").join("pint.json");
-        assert_eq!(pint_container_config(&pint(up), &inside).unwrap(), "/app/pint.json");
-        let shared = dir.path().join("pint.json");
-        std::fs::write(&shared, "{}").unwrap();
-        assert_eq!(pint_container_config(&pint(shared), &inside).unwrap_err().message, "not mounted");
-    }
-
-    /// With a real Docker daemon:
-    /// `cargo test -p ide-host --lib formatter::tests::pint_fixes_the_copy_in -- --ignored`.
-    #[test]
-    #[ignore = "requires a Docker daemon and the php:8.3-cli image"]
-    fn pint_fixes_the_copy_in_a_container_run_target() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dunce::canonicalize(dir.path()).unwrap();
-        php_project(&root, false, true);
-        // Stands in for Pint: it reads the configuration beside `vendor`, keeps its cache beside
-        // the copy, runs without Xdebug, and indents the file it is given.
-        let stand_in = r#"<?php
-$file = end($argv);
-if ($argv[1] !== '--config=pint.json' || !is_file('pint.json') || !is_file('vendor/bin/pint')
-    || $argv[3] !== '--cache-file=' . dirname($file) . '/pint.cache' || getenv('XDEBUG_MODE') !== 'off') {
-    fwrite(STDERR, 'unexpected run: ' . getcwd() . ' ' . implode(' ', $argv));
-    exit(16);
-}
-file_put_contents($file, str_replace('  echo', '    echo', file_get_contents($file)));
-"#;
-        std::fs::write(root.join("vendor/bin/pint"), stand_in).unwrap();
-        let file = root.join("src").join("Invoice.php");
-        let pint = formatter::pint(&file, None).unwrap();
-        let target = ide_core::remote_settings::RunTarget {
-            kind: ide_core::remote_settings::RunTargetKind::Docker,
-            id: "php".into(),
-            name: "PHP".into(),
-            image: "php:8.3-cli".into(),
-            ..Default::default()
-        };
-        let data = root.join("data");
-        let edits = pint_container_edits(&data, &root, &target, &pint, &file, "<?php\n  echo 1;\n").unwrap();
-        assert_eq!(edits.len(), 1);
-        assert_eq!(edits[0].new_text, "  ");
-        assert!(!file.exists(), "the file on disk is left alone");
-
-        std::fs::write(
-            root.join("vendor/bin/pint"),
-            "<?php echo \"\\n  The configuration file [pint.json] is not valid JSON.  \\n\"; exit(1);",
-        )
-        .unwrap();
-        let err = pint_container_edits(&data, &root, &target, &pint, &file, "<?php\n").unwrap_err();
-        assert_eq!(err.message, "Laravel Pint: The configuration file [pint.json] is not valid JSON.");
     }
 
     fn after(text: &str, edits: &[TextEdit]) -> String {

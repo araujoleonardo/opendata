@@ -7,7 +7,6 @@
 //! * streaming results use a `Channel<T>` argument; cancellable requests take a
 //!   UI-allocated `RequestId` and are cancelled via `cancel_request`.
 
-pub mod android;
 pub mod app;
 pub mod caches;
 pub mod clipboard;
@@ -187,7 +186,6 @@ pub(crate) use command_paths;
 /// Every command, sorted by name: the commands in the bindings, and each command's declaration.
 fn catalogue() -> (tauri_specta::Commands<tauri::Wry>, Vec<Command>) {
     let (commands, declarations) = command_paths!(@go []
-        desktop android;
         desktop app;
         desktop caches;
         desktop clipboard;
@@ -233,31 +231,16 @@ macro_rules! command_names {
 }
 pub(crate) use command_names;
 
-/// Domains of the application development tools the desktop no longer offers. T6 of the
-/// reduction plan removes them.
+/// Domains of the application development tools the desktop no longer offers. T6.4 removes
+/// the remaining HTTP client domain.
 const RETIRED_DOMAINS: &[&[&str]] = &[
-    ide_host::__domain_assembly!(@names [crate::commands::command_names] {}),
-    ide_host::__domain_build!(@names [crate::commands::command_names] {}),
-    ide_host::__domain_dependencies!(@names [crate::commands::command_names] {}),
-    ide_host::__domain_deploy!(@names [crate::commands::command_names] {}),
-    ide_host::__domain_docker!(@names [crate::commands::command_names] {}),
-    ide_host::__domain_flutter!(@names [crate::commands::command_names] {}),
     ide_host::__domain_http!(@names [crate::commands::command_names] {}),
-    ide_host::__domain_ios!(@names [crate::commands::command_names] {}),
-    ide_host::__domain_run!(@names [crate::commands::command_names] {}),
-    ide_host::__domain_run_commands!(@names [crate::commands::command_names] {}),
-    ide_host::__domain_scaffold!(@names [crate::commands::command_names] {}),
-    ide_host::__domain_unity!(@names [crate::commands::command_names] {}),
-    ide_host::__domain_xcode_clean!(@names [crate::commands::command_names] {}),
-    ide_host::__domain_xcode_files!(@names [crate::commands::command_names] {}),
-    android::__desktop_domain!(@names [crate::commands::command_names] {}),
     http::__desktop_domain!(@names [crate::commands::command_names] {}),
     nav::__desktop_domain!(@names [crate::commands::command_names] {}),
 ];
 
-/// Shared commands still used by GraphQL, HTTP proxy settings and the SSH folder picker. T6.4
-/// moves the first two out; `remote_list` waits for the decision on Agents › Swarm machines.
-const RETAINED: &[&str] = &["http_execute", "proxy_check_connection", "remote_list"];
+/// Shared commands still used by GraphQL and HTTP proxy settings. T6.4 moves them out.
+const RETAINED: &[&str] = &["http_execute", "proxy_check_connection"];
 
 /// Whether the desktop refuses `command` because its tool was retired.
 pub fn retired(command: &str) -> bool {
@@ -275,19 +258,7 @@ mod tests {
     /// The database client refuses the retired tools and keeps what its views call.
     #[test]
     fn retires_application_development_commands_only() {
-        for name in [
-            "android_modules",
-            "build_model",
-            "build_run",
-            "deploy_sync",
-            "docker_snapshot",
-            "http_history",
-            "run_configs",
-            "run_start",
-            "scaffold_create",
-        ] {
-            assert!(super::trust_of(name).is_some() && super::retired(name), "{name}");
-        }
+        assert!(super::trust_of("http_history").is_some() && super::retired("http_history"));
         for name in [
             "fs_free_name",
             "term_system_env",

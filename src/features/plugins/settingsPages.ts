@@ -14,7 +14,6 @@ import { defineCoreUiPoints, pluginActionId } from "./corePoints";
 import { trackIconTheme } from "./iconThemes";
 import { useIntellijThemesDialog } from "./intellijThemesDialogStore";
 import { defineUiPoint } from "./projection";
-import { refreshRunTargets, startRunTargets } from "./runTargets";
 import { projectSettings, type SettingsDecl } from "./settings";
 import { refreshPlugins, setActivePluginTheme, SETTINGS_PAGE_ID } from "./store";
 import { providePluginThemePreviews, syncPluginProjection, trackPluginTheme } from "./themeRuntime";
@@ -88,9 +87,6 @@ function followSettingsPluginChanges(): () => void {
   let refreshTimer: ReturnType<typeof setTimeout> | null = null;
   const off = pluginsBackend().onEvent((e) => {
     switch (e.type) {
-      case "runTargetsChanged":
-        void refreshRunTargets(false).catch(() => {});
-        break;
       case "commandsChanged":
         if (!refreshTimer) {
           refreshTimer = setTimeout(() => {
@@ -123,7 +119,6 @@ export function activateSettingsPages(): () => void {
     provideConsentDialog(),
     defineSettingsUiPoints(),
     followSettingsPluginChanges(),
-    startRunTargets(false),
     syncPluginProjection(),
     trackPluginTheme(),
     providePluginThemePreviews(),

@@ -32,19 +32,6 @@ impl Call {
             .map(|v| v.as_str().map(str::to_owned).ok_or_else(|| IdeError::invalid(format!("{name} must be a string"))))
             .transpose()
     }
-    pub fn str_map(&self, name: &str) -> IdeResult<Vec<(String, String)>> {
-        self.args
-            .get(name)
-            .and_then(Value::as_object)
-            .ok_or_else(|| IdeError::invalid(format!("{name} must be an object")))?
-            .iter()
-            .map(|(k, v)| {
-                v.as_str()
-                    .map(|v| (k.clone(), v.to_owned()))
-                    .ok_or_else(|| IdeError::invalid(format!("{name} must contain strings")))
-            })
-            .collect()
-    }
     pub fn resolve_inside(&self, path: &str) -> IdeResult<PathBuf> {
         resolve_inside(self.root(), path).or_else(|e| {
             // An absolute path may name a trusted attached project, wherever it is.
@@ -82,10 +69,6 @@ impl Call {
     /// A window request that answers with a value, e.g. the debug session it started.
     pub async fn ask_value(&self, request: ide_core::event::McpUiRequest) -> IdeResult<Option<String>> {
         self.host.mcp_requests.ask_value(self, request).await
-    }
-    /// Whether the project has a window to show what the tool starts (not one loaded for MCP alone).
-    pub fn has_window(&self) -> bool {
-        self.host.mcp_requests.window_ready(&self.window)
     }
     /// Asks the user before a tool changes the project or starts a process, unless brave mode
     /// is on — read from the IDE's own settings only, which a project's settings can't set.
@@ -241,7 +224,6 @@ pub enum ParamType {
     Integer,
     Boolean,
     StringList,
-    StringMap,
 }
 pub struct Param {
     name: &'static str,
@@ -290,7 +272,6 @@ impl Tool {
             ParamType::String => json!({"type":"string"}),
             ParamType::Integer => json!({"type":"integer"}),
             ParamType::Boolean => json!({"type":"boolean"}),
-            ParamType::StringMap => json!({"type":"object","additionalProperties":{"type":"string"}}),
             ParamType::StringList => json!({"type":"array","items":{"type":"string"}}),
         };
         schema["description"] = param.description.into();

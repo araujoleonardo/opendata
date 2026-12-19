@@ -274,9 +274,6 @@ let seq = 0;
 /** A fresh id for a new SSH configuration, server or target. */
 export const newRemoteId = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${++seq}`;
 
-/** Whether `target` runs configurations in a container (Docker, Compose) rather than over SSH. */
-export const inContainer = (target: { kind: string }) => target.kind === "docker" || target.kind === "compose";
-
 export type DeploymentConnection =
   | { kind: "local" }
   | { kind: "sftp"; ssh: string }

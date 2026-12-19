@@ -6,7 +6,7 @@ import { useProject } from "@/platform/project";
 import { call, commands, isTauri } from "@/platform/ipc";
 import { tx } from "@/platform/i18n";
 import { useSetting } from "../components/context";
-import { detectSdks, rememberSdk, useSdks, type Sdk, type SdkKind } from "./api";
+import { detectSdks, useSdks, type Sdk, type SdkKind } from "./api";
 import { choosePath } from "@/platform/choosePath";
 import { DownloadJdkDialog } from "./DownloadJdkDialog";
 import styles from "./Sdk.module.css";
@@ -117,17 +117,10 @@ export function SdkField({
     return out;
   }, [list, value, emptyLabel, emptyDetail, extra, exclude, optionIcon, kind, minJava, invalid]);
   const [downloading, setDownloading] = useState(false);
-  const [addedJdks, setAddedJdks] = useSetting<string[] | undefined>("languages.java.addedJdks", "global");
   const browse = async () => {
     const picked = await choosePath({ directory: !!directory, title: browseTitle, defaultPath: value || undefined });
     if (!picked) return;
-    // A JDK picked from disk joins the global JDK list, so every project offers it.
-    const jdk = kind === "jdk" ? await call(commands.sdkJdkAt(picked)).catch(() => null) : null;
-    if (jdk) {
-      if (!(addedJdks ?? []).includes(jdk.path)) setAddedJdks([...(addedJdks ?? []), jdk.path]);
-      rememberSdk("jdk", { ...jdk, source: "added" });
-    }
-    onChange(jdk?.path ?? picked);
+    onChange(picked);
   };
   const choose = (v: string) => (v === DOWNLOAD_JDK ? setDownloading(true) : onChange(v));
   const problem = useSdkProblem(value, validate);

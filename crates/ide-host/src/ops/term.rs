@@ -11,7 +11,7 @@ const MAX_IMAGE_BYTES: usize = 20 * 1024 * 1024;
 /// The environment a terminal's shell inherits: `$HOME` (else `%USERPROFILE%`) resolves `~` in links.
 #[command(trust = always)]
 pub fn term_system_env() -> std::collections::BTreeMap<String, String> {
-    ide_run::system_env()
+    std::env::vars().collect()
 }
 
 #[command(trust = always)]
@@ -46,12 +46,6 @@ pub async fn term_spawn(
     let (shell, args) = ide_terminal::resolve_shell(options.shell.as_deref(), &options.args);
     options.shell = Some(shell.clone());
     options.args = args;
-    // Python › "Activate virtualenv": typed into the same shell the PTY starts.
-    let activation = host
-        .project(window)
-        .ok()
-        .filter(|p| p.is_trusted())
-        .and_then(|p| ide_sdk::apply::terminal_activation(&p.root, &p.settings.effective(), &shell));
     let info = host.terminals.spawn(
         options,
         (host.terminal_key(window), host.owner_window(window).to_owned()),
@@ -61,9 +55,6 @@ pub async fn term_spawn(
         }),
         None,
     )?;
-    if let Some(line) = activation {
-        let _ = host.terminals.write(info.id, &format!(" {line}\r"));
-    }
     announce_terminal(host, window, &info);
     Ok(info)
 }

@@ -7,34 +7,20 @@ mod agent_env_secrets;
 mod agent_mcp;
 #[cfg(unix)]
 mod agent_model_refresh;
-#[cfg(unix)]
-mod android_problems;
-#[cfg(unix)]
-mod android_resources;
 mod attached_excludes;
 #[cfg(unix)]
 mod close_project;
-mod container_php_real;
-#[cfg(unix)]
-mod container_python_real;
 mod csharpier;
 mod data_dirs;
 mod db_consoles;
 mod directory_sync;
 mod distribution;
-#[cfg(unix)]
-mod docker_run_targets_real;
 mod external_log;
-mod gradle_linkage;
 mod groovy_excluded_classpath;
 mod ij_svn_roots;
-mod ilspy;
 mod java_analyzer_encoding;
-mod java_build;
 mod jdtls_excluded_checkout;
 mod light_edit;
-mod maven_external;
-mod maven_reload_all;
 mod mcp;
 mod mcp_secrets;
 mod nav_inheritance;
@@ -61,7 +47,6 @@ mod plugin_refactoring;
 mod plugin_rename;
 mod plugin_run_anything;
 mod plugin_run_output;
-mod plugin_run_refresh;
 mod plugin_semantic_tokens;
 mod plugin_server_commands;
 mod plugin_symbols;
@@ -87,8 +72,6 @@ mod roslyn_hints;
 mod roslyn_metadata_as_source;
 mod roslyn_project_references;
 mod roslyn_unity;
-mod run_configs;
-mod sbt_linkage;
 mod search_encoding;
 mod settings_sync;
 mod shared_project;
@@ -105,7 +88,6 @@ mod trust;
 #[cfg(unix)]
 mod trust_git_binary;
 mod trust_vcs_sweep;
-mod unity;
 mod vcs_backends;
 mod vcs_blame_watch;
 mod vcs_delete_added;

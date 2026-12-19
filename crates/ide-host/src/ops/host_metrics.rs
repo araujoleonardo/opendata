@@ -133,11 +133,6 @@ fn collect_roots(host: &Host) -> Vec<MemoryRoot> {
             }
         }
     }
-    for r in host.processes.list().into_iter().filter(|r| r.running) {
-        if let Some(pid) = r.pid {
-            roots.push(process_root(pid, r.name, "Run"));
-        }
-    }
     for t in host.terminals.list() {
         if let Some(pid) = t.pid {
             roots.push(process_root(pid, t.title, "Terminal"));

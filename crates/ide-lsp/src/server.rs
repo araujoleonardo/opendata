@@ -212,12 +212,6 @@ pub struct Server {
     /// Woken whenever a `$/progress` task ends or the server's loading state changes.
     phase_notify: Notify,
     transient: Mutex<HashMap<PathBuf, Transient>>,
-    pub java_build_lock: Arc<tokio::sync::Mutex<()>>,
-    /// Classpath folders still missing after a full build (a module without output), so a
-    /// launch rebuilds for a missing output folder only once.
-    pub java_absent_outputs: Mutex<std::collections::HashSet<PathBuf>>,
-    /// JDT retirement waits for launch and initialization cleanup, even before `Ready`.
-    pub startup_lock: Arc<tokio::sync::Mutex<()>>,
     pub java_autobuild_suspended: std::sync::atomic::AtomicBool,
     pub java_coordinated_autobuild_suspended: std::sync::atomic::AtomicBool,
     pub external_project: tokio::sync::Mutex<crate::external_project::State>,
@@ -228,8 +222,6 @@ pub struct Server {
     pub external_loading: std::sync::atomic::AtomicU64,
     /// jdtls sent `ServiceReady` on this instance: the project is imported.
     java_ready: std::sync::atomic::AtomicBool,
-    /// kotlin-lsp's project import as the current instance last reported it.
-    pub(crate) import_state: watch::Sender<Option<crate::kotlin_lsp::ImportState>>,
 }
 
 impl Server {
@@ -276,9 +268,6 @@ impl Server {
             loading: Mutex::new(None),
             phase_notify: Notify::new(),
             transient: Mutex::new(HashMap::new()),
-            java_build_lock: Arc::new(tokio::sync::Mutex::new(())),
-            java_absent_outputs: Mutex::new(Default::default()),
-            startup_lock: Arc::new(tokio::sync::Mutex::new(())),
             java_autobuild_suspended: std::sync::atomic::AtomicBool::new(false),
             java_coordinated_autobuild_suspended: std::sync::atomic::AtomicBool::new(false),
             external_project: tokio::sync::Mutex::new(Default::default()),
@@ -286,7 +275,6 @@ impl Server {
             external_refresh_queued: std::sync::atomic::AtomicBool::new(false),
             external_loading: std::sync::atomic::AtomicU64::new(0),
             java_ready: std::sync::atomic::AtomicBool::new(false),
-            import_state: watch::channel(None).0,
         }
     }
 
@@ -311,13 +299,6 @@ impl Server {
     /// The configured server's display name for the current (or last) instance.
     pub fn display_name(&self) -> Option<String> {
         self.effective.lock().as_ref().and_then(|c| c.display_name.clone())
-    }
-
-    pub(crate) fn set_nested_java_builds(&self, generation: u64, builds: Vec<PathBuf>) {
-        let mut st = self.state.lock();
-        if st.generation == generation && matches!(st.conn, Conn::Starting) {
-            st.nested_java_builds = builds;
-        }
     }
 
     pub(crate) fn nested_java_builds(&self) -> Vec<PathBuf> {
@@ -398,18 +379,8 @@ impl Server {
         *self.start_error.lock() = None;
         // A crash report quotes only this instance's output, not its predecessors'.
         self.stderr.lock().clear();
-        self.import_state.send_replace(None);
         self.phase.send_replace(Phase::Starting);
         Some(st.generation)
-    }
-
-    /// Publishes instance `generation`'s import state unless a newer start replaced it; checked
-    /// under the state lock so it cannot land after [`Self::begin_start`]'s reset.
-    pub(crate) fn set_import_state(&self, generation: u64, state: crate::kotlin_lsp::ImportState) {
-        let st = self.state.lock();
-        if st.generation == generation {
-            self.import_state.send_replace(Some(state));
-        }
     }
 
     /// Starting → Missing/Failed, publishing the status the failed start reports
@@ -886,38 +857,6 @@ impl Server {
         self.phase_ended();
     }
 
-    /// Whether jdtls instance `generation` imported the project (`ServiceReady`).
-    pub fn java_ready(&self, generation: u64) -> bool {
-        self.java_ready.load(std::sync::atomic::Ordering::Acquire) && self.running_gen(generation).is_some()
-    }
-
-    /// Waits for [`Server::java_ready`], however long the import takes; false once the instance is
-    /// gone. [`Server::wait_indexed`] also returns while jdtls reports no work yet.
-    pub async fn wait_java_ready(&self, generation: u64) -> bool {
-        loop {
-            let phase = self.phase_notify.notified();
-            if self.java_ready(generation) {
-                return true;
-            }
-            if self.running_gen(generation).is_none() {
-                return false;
-            }
-            phase.await;
-        }
-    }
-
-    /// Down, with nothing about to start it: stopped on request, missing, or given up on.
-    /// Not a server that was never started, is restarting, or crashed and comes back.
-    pub fn is_stopped(&self) -> bool {
-        let st = self.state.lock();
-        match &st.conn {
-            Conn::Starting | Conn::Ready(_) => false,
-            Conn::Stopping => !st.restarting,
-            Conn::Idle => st.generation > 0 && !st.restarting && self.status() != ServerStatus::Crashed,
-            Conn::Missing | Conn::Failed => true,
-        }
-    }
-
     /// Whether progress token `token` is still running on this instance.
     pub fn has_progress(&self, token: &str) -> bool {
         self.progress.lock().contains_key(token)
@@ -999,11 +938,6 @@ impl Server {
         }
         t.holders += 1;
         false
-    }
-
-    /// Whether a request holds `path` open on some instance.
-    pub fn holds_transient(&self, path: &Path) -> bool {
-        self.transient.lock().get(path).is_some_and(|t| t.holders > 0)
     }
 
     /// Drops a holder of `path`; true when the caller must send `didClose`
@@ -1201,12 +1135,6 @@ impl Server {
 
     pub fn diagnostics_for(&self, path: &Path) -> Vec<lsp::Diagnostic> {
         self.diagnostics.lock().get(path).cloned().unwrap_or_default()
-    }
-
-    /// Every published diagnostic, by file.
-    pub fn diagnostics_snapshot(&self) -> Vec<(PathBuf, lsp::Diagnostic)> {
-        let d = self.diagnostics.lock();
-        d.iter().flat_map(|(p, items)| items.iter().map(move |i| (p.clone(), i.clone()))).collect()
     }
 
     /// The current diagnostics of each file that has some.
@@ -1462,26 +1390,6 @@ mod tests {
         tokio::task::yield_now().await;
         assert!(s.fail_start(generation, Conn::Failed, &sink, ServerStatus::Crashed, Some("boom".into())));
         assert_eq!(waiter.await.unwrap(), (true, ServerStatus::Crashed));
-    }
-
-    #[test]
-    fn only_a_server_nothing_starts_again_is_stopped() {
-        let sink: SharedSink = Arc::new(|_: IdeEvent| {});
-        let s = server();
-        assert!(!s.is_stopped(), "never started");
-        let generation = s.begin_start().unwrap();
-        assert!(!s.is_stopped(), "starting");
-        s.on_closed(generation, &sink, Some(1)).unwrap().unwrap();
-        assert!(!s.is_stopped(), "comes back after the crash");
-        s.begin_start().unwrap();
-        s.begin_stop(&sink, false);
-        assert!(!s.is_stopped(), "restarting");
-        s.begin_start().unwrap();
-        s.begin_stop(&sink, true);
-        assert!(s.is_stopped(), "stopped on request");
-        let generation = s.begin_start().unwrap();
-        assert!(s.fail_start(generation, Conn::Missing, &sink, ServerStatus::Missing, None));
-        assert!(s.is_stopped(), "missing");
     }
 
     #[test]

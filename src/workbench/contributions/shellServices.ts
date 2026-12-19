@@ -1,13 +1,5 @@
 import type { ReactNode } from "react";
-import type {
-  CommitSelection,
-  ConsoleLinkRule,
-  ConsoleRule,
-  FileMatches,
-  RunConfig,
-  RunId,
-  SearchQuery,
-} from "@/bindings";
+import type { CommitSelection, ConsoleLinkRule, ConsoleRule, FileMatches, RunId, SearchQuery } from "@/bindings";
 import { notifyEach } from "@/platform/listeners";
 import type { MenuItem } from "@/ui/Menu";
 import { create } from "zustand";
@@ -111,7 +103,7 @@ export interface RunConfigurationCheckResult {
 }
 
 export interface RunConfigurationCheckService {
-  configurations(): readonly RunConfig[];
+  configurations(): readonly { id: string; name: string }[];
   subscribe(listener: () => void): () => void;
   run(id: string, signal: AbortSignal): Promise<RunConfigurationCheckResult[]>;
 }

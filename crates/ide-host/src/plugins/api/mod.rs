@@ -54,11 +54,6 @@ pub trait PluginWorkspace: Send + Sync {
         None
     }
 
-    /// A freshly resolved configuration owned by this plugin in the invoking project.
-    fn run_configuration(&self, _client: &str, _plugin: &str, _config: &str) -> Result<ide_run::RunConfig, HostError> {
-        Err(HostError::NotFound("run configuration unavailable".into()))
-    }
-
     /// Window-owned reports shared with the MCP tools.
     fn open_editors(&self, _client: &str) -> Result<Vec<ide_plugin::OpenEditor>, HostError> {
         Ok(Vec::new())
@@ -173,18 +168,8 @@ pub trait PluginWorkspace: Send + Sync {
     ) -> Result<serde_json::Value, HostError> {
         Err(HostError::NotFound(format!("no language server `{server}` is running for this project")))
     }
-    /// What the IDE has resolved of the Maven / Gradle builds of the project at `root`;
-    /// never runs a build tool.
-    fn build_graph(&self, _root: &Path) -> Result<super::BuildGraph, HostError> {
-        Ok(super::BuildGraph::default())
-    }
-    /// Maven models and their resolved local repositories for `root` (API 1.23).
-    fn maven_models(&self, _root: &Path) -> Result<Vec<(PathBuf, ide_build::MavenModel, Option<PathBuf>)>, HostError> {
-        Ok(Vec::new())
-    }
     /// Installed interpreters / JDKs / toolchains relevant to `root` (API 1.21).
-    fn sdks(&self, _root: &Path, kind: Option<&str>) -> Result<Vec<ide_plugin::SdkInfo>, HostError> {
-        super::build_graph::parse_sdk_kind_list(kind)?;
+    fn sdks(&self, _root: &Path, _kind: Option<&str>) -> Result<Vec<ide_plugin::SdkInfo>, HostError> {
         Ok(Vec::new())
     }
     /// Project Structure › Artifacts definitions of the project at `root` (API 1.21).
@@ -807,6 +792,8 @@ fn append_process_env(command: &mut StdCommand, env: &[(String, String)]) -> Res
 /// Approved project-specific programs.
 pub(super) type ProjectPins = Arc<RwLock<HashMap<(String, String, PathBuf), ProgramPin>>>;
 
+type PluginRunConfigurations = Arc<RwLock<HashMap<(String, PathBuf), Vec<ide_plugin::PluginRunConfiguration>>>>;
+
 type ContentRequests = BTreeMap<(String, String, String), (String, Instant)>;
 
 type SettingSnapshots = BTreeMap<(Option<String>, String), BTreeMap<String, String>>;
@@ -838,10 +825,9 @@ pub(super) struct Shared {
     /// plugin → `net:setting:` grant → its approved host.
     pub(super) session_setting_hosts: Mutex<HashMap<String, BTreeMap<String, String>>>,
     pub(super) next_prompt: AtomicU64,
-    pub(super) run_configurations: super::run_detectors::DynamicConfigurations,
+    pub(super) run_configurations: PluginRunConfigurations,
     pub(super) dev_roots: RwLock<HashMap<String, PathBuf>>,
     run_config_refresh_at: Mutex<HashMap<(String, PathBuf), Instant>>,
-    pub(super) run_targets: Mutex<super::run_targets::Targets>,
     pub(super) operations: Mutex<BTreeMap<String, super::execution::Operation>>,
     pub(super) active_plugin_runs: Mutex<BTreeMap<ide_core::RunId, super::execution::ActivePluginRun>>,
     pub(super) diff_reviews: Mutex<BTreeMap<String, super::diff_review::Session>>,
@@ -964,7 +950,6 @@ impl Shared {
             run_configurations: Arc::default(),
             dev_roots: RwLock::default(),
             run_config_refresh_at: Mutex::default(),
-            run_targets: Mutex::default(),
             operations: Mutex::default(),
             active_plugin_runs: Mutex::default(),
             diff_reviews: Mutex::default(),
@@ -1215,7 +1200,6 @@ impl Shared {
     /// Withdraws a plugin's run-time state (it stopped or failed). Its
     /// subscriptions go only with `subscriptions`, as they survive restarts.
     pub fn clear_plugin(&self, plugin: &str, subscriptions: bool) {
-        self.withdraw_run_targets(Some(plugin), None);
         self.run_configurations.write().retain(|(p, _), _| p != plugin);
         self.run_config_refresh_at.lock().retain(|(p, _), _| p != plugin);
         self.operations.lock().retain(|_, op| op.plugin != plugin);
@@ -2252,100 +2236,31 @@ impl HostApi for PluginApi {
         &self,
         root: &Path,
         target: ide_plugin::PluginRunTarget,
-        generation: Option<u64>,
+        _generation: Option<u64>,
     ) -> Result<(), HostError> {
-        self.register_target(root, target, generation)
+        let _ = (root, target);
+        Err(HostError::Failed("run targets unavailable".into()))
     }
-    fn unregister_run_target(&self, root: &Path, id: &str) {
-        self.unregister_target(root, id);
-    }
+    fn unregister_run_target(&self, _root: &Path, _id: &str) {}
 
     fn start_run(
         &self,
-        client: &str,
-        config: &str,
-        args: Vec<String>,
-        options: ide_plugin::PluginRunStartOptions,
+        _client: &str,
+        _config: &str,
+        _args: Vec<String>,
+        _options: ide_plugin::PluginRunStartOptions,
         cancel: &CancellationToken,
-        timeout: Duration,
+        _timeout: Duration,
     ) -> Result<String, HostError> {
-        let _ = timeout;
         if cancel.is_cancelled() {
             return Err(HostError::Cancelled);
         }
-        let mut run =
-            self.shared.workspace().ok_or(HostError::Cancelled)?.run_configuration(client, self.id(), config)?;
-        let binary = self.approved_program_in_project(&run.command, self.shared.project_of(client).as_deref())?;
-        let user_override = !run.detected;
-        let debug = options.debug;
-        if debug && run.debug_adapter.is_none() {
-            return Err(HostError::Invalid("this configuration has no debugger".into()));
-        }
-        let program = run.command.clone();
-        let has_target = run.extras.target.as_ref().is_some_and(|t| !t.is_empty());
-        if debug && has_target {
-            return Err(HostError::Invalid("debugging this target is not supported".into()));
-        }
-        if debug && options.output_mode == Some(ide_plugin::PluginOutputMode::Pty) {
-            return Err(HostError::Invalid("terminal emulation cannot be used when debugging".into()));
-        }
-        if debug {
-            run.extras.emulate_terminal = false;
-            run.command = binary.to_string_lossy().into_owned();
-        } else {
-            // Precedence: user-saved override > per-invocation override > plugin default.
-            if !user_override && let Some(mode) = options.output_mode {
-                run.extras.emulate_terminal = mode == ide_plugin::PluginOutputMode::Pty;
-            }
-            if run.extras.emulate_terminal {
-                if run.is_test {
-                    return Err(HostError::Invalid("terminal emulation cannot be used for test configurations".into()));
-                }
-                if run.extras.stdin_file.is_some() {
-                    return Err(HostError::Invalid(
-                        "input cannot be redirected from a file when emulating a terminal".into(),
-                    ));
-                }
-                if has_target {
-                    return Err(HostError::Invalid("terminal emulation on this target is not supported".into()));
-                }
-            }
-        }
-        run.args.extend(args);
-        let id = self.new_operation(
-            client,
-            super::execution::OperationKind::Run {
-                config: config.into(),
-                configuration: run.id.clone(),
-                program,
-                debug,
-            },
-        )?;
-        run.extras.params.insert(super::execution::RUN_OPERATION.into(), id.clone());
-        let request = super::WindowRequest::Run { operation: id.clone(), config: Box::new(run), debug };
-        self.shared.sink.emit(
-            Some(client),
-            PluginEvent::WindowRequest { plugin_id: self.id().into(), request_id: String::new(), request },
-        );
-        Ok(id)
+        Err(HostError::NotFound("run configuration unavailable".into()))
     }
 
     fn stop_run(&self, client: &str, id: &str, cancel: &CancellationToken, timeout: Duration) -> Result<(), HostError> {
         self.require_api("`run.stop`", 21)?;
         let target_id = {
-            let mut ops = self.shared.operations.lock();
-            if let Some(op) = ops.get_mut(id).filter(|op| {
-                op.plugin == self.id()
-                    && op.client == client
-                    && matches!(op.kind, super::execution::OperationKind::Run { .. })
-            }) {
-                op.closed = true;
-                Some(op.run.map_or_else(|| id.to_owned(), |r| r.0.to_string()))
-            } else {
-                None
-            }
-        }
-        .or_else(|| {
             let mut runs = self.shared.active_plugin_runs.lock();
             runs.values_mut()
                 .find(|r| {
@@ -2357,7 +2272,7 @@ impl HostApi for PluginApi {
                     r.killed = true;
                     r.run_id.0.to_string()
                 })
-        });
+        };
         let Some(target_id) = target_id else {
             return Err(HostError::NotFound(format!("no active run `{id}`")));
         };
@@ -3703,7 +3618,7 @@ impl HostApi for PluginApi {
     fn build_dependencies(
         &self,
         root: &Path,
-        module: Option<&str>,
+        _module: Option<&str>,
     ) -> Result<Vec<ide_plugin::DependencyNode>, HostError> {
         self.require_api("`build`", 10)?;
         let workspace = self.shared.workspace().ok_or_else(|| HostError::NotFound("no project is open".into()))?;
@@ -3711,7 +3626,7 @@ impl HostApi for PluginApi {
         if !workspace.trusted(root) {
             return Err(HostError::Denied("project is not trusted".into()));
         }
-        super::build_graph::dependency_nodes(&workspace.build_graph(root)?, module)
+        Ok(Vec::new())
     }
 
     fn build_sdks(&self, root: &Path, kind: Option<&str>) -> Result<Vec<ide_plugin::SdkInfo>, HostError> {
@@ -3759,22 +3674,20 @@ impl HostApi for PluginApi {
         if !workspace.trusted(root) {
             return Err(HostError::Denied("project is not trusted".into()));
         }
-        let models: Vec<_> = workspace.maven_models(root)?.into_iter().map(|(_, m, _)| m).collect();
-        Ok(super::build_graph::maven_projects(&models))
+        Ok(Vec::new())
     }
 
     fn build_maven_dependencies(
         &self,
         root: &Path,
-        pom: &str,
+        _pom: &str,
     ) -> Result<Vec<ide_plugin::MavenDependencyNode>, HostError> {
         self.require_api("`build.maven-dependencies`", 23)?;
         let workspace = self.shared.workspace().ok_or_else(|| HostError::NotFound("no project is open".into()))?;
         if !workspace.trusted(root) {
             return Err(HostError::Denied("project is not trusted".into()));
         }
-        let models = workspace.maven_models(root)?;
-        super::build_graph::maven_dependencies(&models, pom)
+        Ok(Vec::new())
     }
 
     fn build_reload_maven(&self, client: &str, cancel: &CancellationToken, timeout: Duration) -> Result<(), HostError> {

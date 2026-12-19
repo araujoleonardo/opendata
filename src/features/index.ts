@@ -50,7 +50,6 @@ const features: Array<[string, Activate?]> = [
   ["code-insight", codeInsight],
   ["vcs", vcs],
   ["terminal", terminal],
-  ["dotnet"],
   ["macros", macros],
   ["color-preview", colorPreview],
   ["templates"],

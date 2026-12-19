@@ -2,7 +2,6 @@
 //! file could not be checked (no server for it, not installed, crashed, misconfigured…).
 
 use super::editors::problem;
-use crate::mcp::run::timeout;
 use crate::mcp::tool::{Call, Output, Param, ParamType, Tool};
 use ide_core::{IdeError, IdeResult, Severity};
 use ide_lsp::DocumentCheck;
@@ -12,6 +11,13 @@ use std::time::{Duration, Instant};
 
 const DEFAULT_TIMEOUT_MS: usize = 30_000;
 const MAX_FILES: usize = 20;
+
+fn timeout(call: &Call, default_ms: usize) -> IdeResult<Duration> {
+    match call.opt_i64("timeout")? {
+        Some(ms) => Ok(Duration::from_millis((ms.max(0) as u64).clamp(1_000, 600_000))),
+        None => Ok(Duration::from_millis(default_ms as u64)),
+    }
+}
 
 pub fn check_files() -> Tool {
     Tool::new(

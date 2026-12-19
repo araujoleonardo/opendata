@@ -5,7 +5,6 @@
  */
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import clsx from "clsx";
-import { Channel } from "@tauri-apps/api/core";
 import {
   Button,
   Checkbox,
@@ -30,9 +29,7 @@ import {
   T,
 } from "@/ui";
 import { SettingsFormContext, useSettingsForm } from "@/workbench/contributions";
-import { call, commands, isTauri, nextRequestId, type FileEntry, type Sdk } from "@/platform/ipc";
-import { mergeLibraryGroups } from "@/platform/libraries";
-import type { BuildModel, LibraryGroup, WebArtifact } from "@/bindings";
+import { call, commands, isTauri, type FileEntry } from "@/platform/ipc";
 import { relativePath, useProject } from "@/platform/project";
 import { PageContext, useSearchQuery, useSetting, useSettingsFormFor } from "../components/context";
 import {
@@ -72,7 +69,7 @@ import {
 } from "@/platform/languageSettings";
 import { initProjectRoots, useDetectedRoots } from "@/platform/projectRoots";
 import { FormGroup, Row, SearchLabel, Section } from "../components/Form";
-import { detectSdks, forgetSdk, rememberSdk, useSdks, type SdkKind } from "./api";
+import { detectSdks, forgetSdk, useSdks, type SdkKind } from "./api";
 import { choosePath, choosePaths } from "@/platform/choosePath";
 import { DownloadJdkDialog } from "./DownloadJdkDialog";
 import { SdkField, tildify, useDetected, useJdtlsJdk, useProjectSetting } from "./components";
@@ -243,11 +240,6 @@ function useStructure(): [ProjectStructureValid, (next: ProjectStructureValid) =
     [ps, setSource, setTest, setResources, setTestResources, setExcluded, setUnmarked],
   );
   return [ps, set];
-}
-
-/** Maven and Gradle are retired (T6): no build model, so the sections below list only the declared modules. */
-function useBuildModelData(): BuildModel | null {
-  return null;
 }
 
 /** "+ Add Content Root" and the content roots, the project folder first (IDEA's module Sources tab). */
@@ -870,7 +862,6 @@ function MemberDependencies({ members }: { members: readonly string[] }) {
 function ModulesSection() {
   const root = useProject((s) => s.project?.root ?? null);
   const projectName = useProject((s) => s.project?.name ?? "");
-  const model = useBuildModelData();
   const [modulesMap, setModulesMap] = useProjectSetting<Record<string, ModuleStructureValid> | undefined>(
     "projectStructure.modules",
   );
@@ -909,20 +900,12 @@ function ModulesSection() {
       seen.add(norm);
       list.push({ key: norm, name, buildTool });
     };
-    add(".", projectName || "Root Module", model?.maven ? "maven" : model?.gradle?.length ? "gradle" : "custom");
-    for (const p of model?.maven?.projects ?? []) {
-      add(p.dir, p.displayName || p.artifactId || p.dir, "maven");
-    }
-    for (const gm of model?.gradle ?? []) {
-      for (const p of gm.projects) {
-        add(p.dir, p.name || p.path || p.dir, "gradle");
-      }
-    }
+    add(".", projectName || "Root Module", "custom");
     for (const k of Object.keys(modulesMap ?? {})) {
       add(k, k === "." ? projectName || "Root Module" : k.split("/").pop() || k, "custom");
     }
     return list;
-  }, [projectName, model, modulesMap, root]);
+  }, [projectName, modulesMap, root]);
   const externalKeys = useMemo(
     () => modules.flatMap((m) => (isAbsolutePath(m.key) ? [normalizeFolder(m.key)] : [])),
     [modules],
@@ -1387,30 +1370,7 @@ function LibrariesSection() {
   const [rawLibs, setRawLibs] = useProjectSetting<ProjectLibraryValid[] | undefined>("projectStructure.libraries");
   const libs = rawLibs ?? [];
   const [selectedIdx, setSelectedIdx] = useState<number>(0);
-  const [detectedGroups, setDetectedGroups] = useState<LibraryGroup[]>([]);
   const nameId = useId();
-
-  useEffect(() => {
-    if (!root || !isTauri()) return;
-    let live = true;
-    const request = nextRequestId();
-    const channel = new Channel<LibraryGroup[]>();
-    let collected: LibraryGroup[] = [];
-    channel.onmessage = (groups) => {
-      collected = mergeLibraryGroups([...collected, ...groups]);
-      if (live) setDetectedGroups(collected);
-    };
-    call(commands.sdkProjectLibraries(request, channel))
-      .then((groups) => {
-        collected = groups;
-        if (live) setDetectedGroups(groups);
-      })
-      .catch(() => {});
-    return () => {
-      live = false;
-      void commands.cancelRequest(request).catch(() => {});
-    };
-  }, [root, libs.length]);
 
   const activeIdx = selectedIdx >= 0 && selectedIdx < libs.length ? selectedIdx : libs.length > 0 ? 0 : -1;
   const current = activeIdx >= 0 ? libs[activeIdx]! : null;
@@ -1563,20 +1523,6 @@ function LibrariesSection() {
               </div>
             </Section>
           )}
-
-          {detectedGroups.length > 0 && (
-            <Section title="Resolved Build & SDK Libraries">
-              <div className={styles.entryList}>
-                {detectedGroups.map((g) => (
-                  <div key={`${g.kind}-${g.name}`} className={styles.entryRow}>
-                    <Icon name="folder-library" size={14} />
-                    <span className={styles.rootPath}>{g.name}</span>
-                    <span className={styles.badge}>{g.kind}</span>
-                  </div>
-                ))}
-              </div>
-            </Section>
-          )}
         </div>
       </div>
     </div>
@@ -1709,27 +1655,9 @@ function FacetEditor({
 }
 
 function FacetsSection() {
-  const model = useBuildModelData();
   const [rawFacets, setRawFacets] = useProjectSetting<FacetConfigValid[] | undefined>("projectStructure.facets");
   const facets = rawFacets ?? [];
   const [selectedIdx, setSelectedIdx] = useState<number>(0);
-
-  const detectedSummary = useMemo(() => {
-    const items: Array<{ kind: string; module: string; detail: string }> = [];
-    for (const p of model?.maven?.projects ?? []) {
-      const mod = p.dir || ".";
-      if (p.packaging === "war") {
-        items.push({ kind: "Web", module: mod, detail: "Maven WAR packaging" });
-      }
-      if (p.dependencies.some((d) => d.groupId.includes("spring"))) {
-        items.push({ kind: "Spring", module: mod, detail: "Spring dependencies in pom.xml" });
-      }
-      if (p.dependencies.some((d) => d.artifactId.includes("persistence") || d.artifactId.includes("hibernate"))) {
-        items.push({ kind: "JPA", module: mod, detail: "JPA / Hibernate dependencies in pom.xml" });
-      }
-    }
-    return items;
-  }, [model]);
 
   const activeIdx = selectedIdx >= 0 && selectedIdx < facets.length ? selectedIdx : facets.length > 0 ? 0 : -1;
   const current = activeIdx >= 0 ? facets[activeIdx]! : null;
@@ -1814,23 +1742,6 @@ function FacetsSection() {
               </div>
             </Section>
           )}
-
-          {detectedSummary.length > 0 && (
-            <Section title="Auto-detected from Build">
-              <div className={styles.entryList}>
-                {detectedSummary.map((d, i) => (
-                  // oxlint-disable-next-line react/no-array-index-key -- detected entries can repeat; position is the identity
-                  <div key={i} className={styles.entryRow}>
-                    <Icon name="check" size={14} />
-                    <span className={styles.rootPath}>
-                      {d.kind} ({d.module})
-                    </span>
-                    <span className={styles.badge}>{d.detail}</span>
-                  </div>
-                ))}
-              </div>
-            </Section>
-          )}
         </div>
       </div>
     </div>
@@ -1849,26 +1760,9 @@ function ArtifactsSection() {
   const [libraries] = useProjectSetting<ProjectLibraryValid[] | undefined>("projectStructure.libraries");
   const artifacts = rawArtifacts ?? [];
   const [selectedIdx, setSelectedIdx] = useState<number>(0);
-  const [webArtifacts, setWebArtifacts] = useState<WebArtifact[]>([]);
-  // Maven and Gradle package their own archives; the IDE builds these only without a build tool
-  // (Build › Build Artifacts, and Tomcat's "Deploy at the server startup").
-  const model = useBuildModelData();
-  const byBuildTool = !!model && (!!model.maven || (model.gradle?.length ?? 0) > 0);
   const nameId = useId();
   const outId = useId();
   const mainClassId = useId();
-
-  useEffect(() => {
-    if (!root || !isTauri()) return;
-    let live = true;
-    call(commands.runTomcatArtifacts())
-      // Artifacts the IDE builds itself are the ones this page configures.
-      .then((list) => live && setWebArtifacts(list.filter((a) => a.tool !== "project")))
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [root]);
 
   const activeIdx = selectedIdx >= 0 && selectedIdx < artifacts.length ? selectedIdx : artifacts.length > 0 ? 0 : -1;
   const current = activeIdx >= 0 ? artifacts[activeIdx]! : null;
@@ -1905,12 +1799,7 @@ function ArtifactsSection() {
 
   return (
     <div className={styles.page}>
-      {byBuildTool && (
-        <div className={styles.note}>
-          <T>This project is built by Maven or Gradle: build and deploy the artifacts they define.</T>
-        </div>
-      )}
-      <fieldset disabled={byBuildTool} className={styles.pendingFeature}>
+      <fieldset className={styles.pendingFeature}>
         <div className={styles.splitLayout}>
           <div className={styles.sideList}>
             <div className={styles.tableToolbar}>
@@ -2048,22 +1937,6 @@ function ArtifactsSection() {
                 </div>
               </Section>
             )}
-
-            {webArtifacts.length > 0 && (
-              <Section title="Detected Build Web Artifacts">
-                <div className={styles.entryList}>
-                  {webArtifacts.map((w) => (
-                    <div key={w.id} className={styles.entryRow}>
-                      <Icon name="file-archive" size={14} />
-                      <span className={styles.rootPath}>
-                        {w.name} ({w.module || "."})
-                      </span>
-                      <span className={styles.badge}>{w.tool}</span>
-                    </div>
-                  ))}
-                </div>
-              </Section>
-            )}
           </div>
         </div>
       </fieldset>
@@ -2088,22 +1961,9 @@ function SdksSection() {
     setAddError(null);
     const picked = await choosePath({ directory: true, title: tx("Select Home Directory for JDK") });
     if (!picked) return;
-    let sdk: Sdk | null;
-    try {
-      sdk = await call(commands.sdkJdkAt(picked));
-    } catch (e) {
-      // Not a verdict on the directory: say what failed instead of calling it invalid.
-      setAddError(e instanceof Error ? e.message : String(e));
-      return;
-    }
-    if (!sdk) {
-      setAddError(tx`The selected directory is not a valid home for JDK: ${tildify(picked)}`);
-      return;
-    }
     const added = addedJdks ?? [];
-    if (!added.includes(sdk.path)) setAddedJdks([...added, sdk.path]);
-    rememberSdk("jdk", { ...sdk, source: "added" });
-    setSelectedKey(`jdk:${sdk.path}`);
+    if (!added.includes(picked)) setAddedJdks([...added, picked]);
+    setSelectedKey(`jdk:${picked}`);
   };
 
   const removeAddedJdk = (path: string) => {

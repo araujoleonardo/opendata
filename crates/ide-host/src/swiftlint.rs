@@ -82,7 +82,12 @@ impl SwiftLint {
 
     /// The executable set in Settings (`[tools.swiftlint] path`), else `swiftlint` from PATH.
     fn program(&self) -> Option<PathBuf> {
-        self.settings.read_effective(|s| s.tool_path(SOURCE).and_then(|p| ide_sdk::apply::setting_path(&self.root, p)))
+        self.settings.read_effective(|s| {
+            s.tool_path(SOURCE).and_then(|p| {
+                let p = p.trim();
+                (!p.is_empty()).then(|| ide_core::project_roots::resolve(&self.root, Path::new(p)))
+            })
+        })
     }
 
     fn queue(&self, path: &Path, job: Job) {

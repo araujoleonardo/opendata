@@ -30,12 +30,8 @@ ide-vcs.workspace = true
 ide-svn.workspace = true
 ide-github.workspace = true
 ide-p4.workspace = true
-ide-jvm-inspect.workspace = true
-ide-android.workspace = true
-ide-build.workspace = true
 ide-spell.workspace = true
 ide-terminal.workspace = true
-ide-run.workspace = true
 ide-sdk.workspace = true
 ide-http.workspace = true
 ide-net.workspace = true
@@ -46,7 +42,6 @@ getrandom = "0.3"
 globset.workspace = true
 ide-db.workspace = true
 ide-ssh.workspace = true
-ide-remote.workspace = true
 ide-web.workspace = true
 ide-jsonrpc.workspace = true
 ide-ai.workspace = true
@@ -54,9 +49,6 @@ ide-agent.workspace = true
 ide-extension.workspace = true
 ide-plugin.workspace = true
 ide-tools = { path = "../ide-tools" }
-ide-scaffold.workspace = true
-ide-docker = { path = "../ide-docker" }
-ide-flutter = { path = "../ide-flutter" }
 semver = "1"
 serde.workspace = true
 jsonschema = { version = "0.33", default-features = false }

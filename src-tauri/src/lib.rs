@@ -48,7 +48,6 @@ mod windows_error_mode;
 mod windows_webview_keys;
 #[cfg(windows)]
 mod windows_webview_recovery;
-mod xcode_icon;
 
 use parking_lot::Mutex;
 use state::AppState;

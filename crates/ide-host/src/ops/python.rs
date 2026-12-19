@@ -32,49 +32,6 @@ fn import_roots(root: &Path, content_roots: Vec<PathBuf>, roots: &[SourceFolder]
     paths
 }
 
-/// `paths` plus the folders added to the paths of the interpreter a launch uses (All
-/// Interpreters › Show Paths): `command` when it names a Python executable, else the
-/// interpreter of the project or workspace member at `near`. Run, Debug and the console
-/// resolve it the same way, so the same file imports the same modules in each.
-pub(super) fn with_user_paths(
-    mut paths: Vec<PathBuf>,
-    config_dir: &Path,
-    project: &Project,
-    command: Option<&str>,
-    near: Option<&Path>,
-) -> Vec<PathBuf> {
-    if let Some(python) = launch_python(config_dir, project, command, near) {
-        for path in ide_sdk::apply::interpreter_user_paths(&python, &project.settings.effective()) {
-            if !paths.contains(&path) {
-                paths.push(path);
-            }
-        }
-    }
-    paths
-}
-
-/// The interpreter a launch uses: `command` when it names a Python executable, else the
-/// interpreter of the project or workspace member at `near`.
-fn launch_python(config_dir: &Path, project: &Project, command: Option<&str>, near: Option<&Path>) -> Option<PathBuf> {
-    let named = command
-        .filter(|c| ide_sdk::apply::is_python_command(c))
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute() && p.is_file())
-        .map(|p| ide_core::project_roots::resolve(&project.root, &p));
-    named.or_else(|| super::sdk::effective_python(config_dir, project, near))
-}
-
-pub(super) fn conda_environment(
-    config_dir: &Path,
-    project: &Project,
-    command: Option<&str>,
-    near: Option<&Path>,
-) -> Option<ide_run::CondaEnvironment> {
-    let interpreter = launch_python(config_dir, project, command, near)?;
-    let prefix = ide_sdk::apply::conda_env_prefix(&interpreter)?;
-    Some(ide_run::CondaEnvironment { interpreter, prefix })
-}
-
 #[cfg(test)]
 mod tests {
     #[test]

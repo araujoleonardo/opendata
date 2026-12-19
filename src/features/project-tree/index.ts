@@ -4,7 +4,6 @@ import { onEditorEvent, openEditorPaths } from "@/editor/api";
 import { call, commands, isTauri, onIdeEvent } from "@/platform/ipc";
 import { tx } from "@/platform/i18n";
 import { userScopes } from "@/platform/scopes";
-import { useBuildModel } from "@/platform/buildModel";
 import {
   effectiveContentRoots,
   effectiveRoots,
@@ -35,8 +34,6 @@ import { registerPluginPaneActions, registerProjectActions } from "./actions";
 import { clearLibraryProbeCache } from "./addLibrary";
 import { projectItemMenuItems } from "./itemMenu";
 import { AddLibraryDialogHost } from "./AddLibraryDialog";
-import { mavenExternalRoots } from "./mavenRoots";
-import { gradleModuleGroups } from "./moduleGroups";
 import { FileRefactorDialogHost } from "./FileRefactorDialogs";
 import { NewPopupHost } from "./NewPopup";
 import { RefactoringPreviewHost } from "./RefactoringPreview";
@@ -194,20 +191,7 @@ export function activate(): () => void {
     const { project, settings } = useProject.getState();
     const own = project && (!project.workspace || project.workspace.projects[0] === project.root);
     const paths = own ? effectiveContentRoots(validateProjectStructure(settings?.projectStructure)) : [];
-    // The Build tool window's model (one load per build change), not a load of our own.
-    const build = useBuildModel.getState();
-    const gradleBuilds = build.root === project?.root ? (build.model?.gradle ?? []) : [];
-    const groups =
-      own && project
-        ? gradleBuilds.flatMap((g) =>
-            gradleModuleGroups(g.projects, g.projects.find((p) => p.path === ":")?.name ?? "", project.root, g.dir),
-          )
-        : [];
-    const mavenRoots =
-      own && project && build.root === project.root
-        ? mavenExternalRoots(build.model?.maven?.projects ?? [], project.root)
-        : [];
-    const key = JSON.stringify([paths, groups, mavenRoots]);
+    const key = JSON.stringify(paths);
     if (key === shownRoots) return;
     shownRoots = key;
     contentRoots.forEach((d) => d());
@@ -221,26 +205,8 @@ export function activate(): () => void {
         order: -100 + i,
       }),
     );
-    mavenRoots.forEach((root, i) =>
-      contentRoots.push(
-        registerProjectViewRoot({
-          id: root.id,
-          label: root.label,
-          detail: root.detail,
-          icon: folderIconName("module"),
-          path: root.path,
-          order: -50 + i,
-        }),
-      ),
-    );
-    groups.forEach((g, i) =>
-      contentRoots.push(registerProjectViewRoot({ ...g, id: g.id!, order: -200 + i, beforeProject: true })),
-    );
   };
   syncContentRoots();
-  const unsubGradleRoots = useBuildModel.subscribe((s, prev) => {
-    if (s.model !== prev.model || s.root !== prev.root) syncContentRoots();
-  });
   const unsubContentRoots = useProject.subscribe((s, prev) => {
     if (s.settings !== prev.settings || s.project !== prev.project) syncContentRoots();
   });
@@ -358,7 +324,6 @@ export function activate(): () => void {
     unsubExtraRoots,
     unsubExcludes,
     unsubContentRoots,
-    unsubGradleRoots,
     () => contentRoots.forEach((d) => d()),
     disposeRoots,
     unsubRoots,

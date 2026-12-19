@@ -1,8 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { presentationBadge, presentationIcon } from "./filePresentation";
+import { presentationBadge, presentationIcon, type JvmPresentation } from "./filePresentation";
 import { iconMarkup, registerExternalIcons, setFileIconTheme } from "./icons";
 import type { RootFolder } from "@/platform/languageSettings";
-import type { JvmPresentation } from "@/platform/ipc";
 
 const roots: RootFolder[] = [
   { path: "src/main/java", kind: "source", detectedFrom: "pom.xml" },

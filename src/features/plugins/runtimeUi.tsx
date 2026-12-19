@@ -8,7 +8,6 @@ import { clearDiffReviews } from "@/workbench/review/diffSession";
 import { readClipboardPlainText, readClipboardPng, writeClipboardText } from "@/platform/clipboard";
 import { choosePath, chooseSavePath } from "@/platform/choosePath";
 import {
-  onBuildSynced,
   onJavaClassesRedefined,
   onProjectViewExpanded,
   projectViewExpanded,
@@ -25,7 +24,6 @@ import {
   WASM_CONTENT_VIEW,
 } from "./views/contentTab";
 import { create } from "zustand";
-import { refreshRunTargets, startRunTargets } from "./runTargets";
 import type {
   ClipboardAnswer,
   CommitAnswer,
@@ -857,9 +855,6 @@ function anchoredPick(
 /** Handles the runtime UI events; returns whether `e` was one. */
 export function handleRuntimeEvent(e: PluginEvent): boolean {
   switch (e.type) {
-    case "runTargetsChanged":
-      void refreshRunTargets().catch(() => {});
-      return true;
     case "decorationsChanged":
       setPluginDecorations(e.pluginId, e.sets);
       return true;
@@ -1143,16 +1138,12 @@ function refreshOnProjectChange(): () => void {
 export function startRuntimeUi(): () => void {
   const stopParser = providePluginTestParser((config, chunk) => pluginsBackend().parseTestResults(config, chunk));
   const disposers = [
-    startRunTargets(),
     stopParser,
     providePluginTestSelector((config, tests) => pluginsBackend().selectTests(config, tests)),
     projectStatusItems(),
     trackWorkbenchEvents(),
     refreshOnProjectChange(),
     onProjectViewExpanded(postProjectTreeExpanded),
-    onBuildSynced((tool, ok) => {
-      if (wanted.has("build-synced")) post({ kind: "buildSynced", value: { tool, ok } });
-    }),
     onJavaClassesRedefined((value) => {
       if (wanted.has("java-classes-redefined")) post({ kind: "javaClassesRedefined", value });
     }),
@@ -1240,25 +1231,18 @@ async function handleWindowRequest(e: Extract<PluginEvent, { type: "windowReques
       if (e.requestId) await pluginsBackend().answerCommand(e.requestId, { kind: "value", value: null });
       return;
     }
-    const finish = (status: number | null, stopped: boolean) => {
-      if (r.kind === "run") void pluginsBackend().finishOperation(r.operation, status, stopped);
-      else if (stopped) void pluginsBackend().closeTerminalSession(r.operation);
+    const finish = (_status: number | null, stopped: boolean) => {
+      if (stopped) void pluginsBackend().closeTerminalSession(r.operation);
     };
-    if (r.kind === "run") {
-      if (!getAction("run.pluginStart")) throw new Error("Run service unavailable");
-      await executeActionOrThrow("run.pluginStart", { config: r.config, debug: r.debug, onExit: finish });
-    } else {
-      if (!getAction("terminal.pluginSession")) throw new Error("Terminal service unavailable");
-      await executeActionOrThrow("terminal.pluginSession", {
-        ...r,
-        onExit: finish,
-        spawn: (cols: number, rows: number, output: import("@tauri-apps/api/core").Channel<string>) =>
-          pluginsBackend().terminalSessionSpawn(r.operation, cols, rows, output),
-      });
-    }
+    if (!getAction("terminal.pluginSession")) throw new Error("Terminal service unavailable");
+    await executeActionOrThrow("terminal.pluginSession", {
+      ...r,
+      onExit: finish,
+      spawn: (cols: number, rows: number, output: import("@tauri-apps/api/core").Channel<string>) =>
+        pluginsBackend().terminalSessionSpawn(r.operation, cols, rows, output),
+    });
     if (e.requestId) await pluginsBackend().answerCommand(e.requestId, { kind: "value", value: null });
   } catch (error) {
-    if (r.kind === "run") await pluginsBackend().finishOperation(r.operation, null, false);
     if (e.requestId) await pluginsBackend().answerCommand(e.requestId, { kind: "failed", value: String(error) });
   }
 }

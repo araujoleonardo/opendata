@@ -3,25 +3,19 @@
 //! and adds windows and menus.
 
 pub mod agent_secrets;
-pub mod android_env;
 pub mod automations;
-mod build_problems;
 pub mod catalogue;
 pub(crate) mod clone;
 pub mod data_dirs;
-pub mod devcontainer;
 pub mod diagnostics_store;
 mod direnv;
 pub mod environment;
 mod formatter;
 pub mod github_auth;
 mod java_runtime;
-mod kotlin_bridge;
 pub mod mcp;
 pub mod menu;
-mod metals;
 pub mod ops;
-mod phpstan;
 pub mod plugins;
 mod project;
 mod proxy;
@@ -38,14 +32,12 @@ pub mod trust;
 mod ts_code_style;
 mod tsc_watch;
 mod views;
-mod xcode_env;
 
 pub use project::{OpenedProject, Project, history_retention};
 pub use views::ProjectViews;
 
 use ide_core::{CancellationToken, IdeError, IdeResult, RequestId, SharedSink};
 use ide_language::{LanguageRegistry, Syntax};
-use ide_run::ProcessManager;
 use ide_terminal::TerminalManager;
 use ide_workspace::SettingsStore;
 use parking_lot::{Mutex, RwLock};
@@ -114,10 +106,6 @@ pub struct Host {
     pub diagnostics: Arc<diagnostics_store::DiagnosticsStore>,
     pub mcp_reports: mcp::Reports,
     pub mcp_requests: mcp::Requests,
-    /// Commands agents run in the Run tool window (`run_command`).
-    pub mcp_agent_runs: mcp::AgentRuns,
-    /// Dev containers a window is attached to; the MCP tools leave them alone.
-    pub dev_containers_attached: Arc<devcontainer::AttachedContainers>,
     /// Projects the MCP server serves without a window.
     pub mcp_background: mcp::BackgroundProjects,
     /// Host-owned scheduled agent automations and in-session follow-up timers.
@@ -139,18 +127,10 @@ pub struct Host {
     pub dependency_versions: Arc<ide_workspace::dependencies::VersionCache>,
     pub pypi_names: Arc<ide_workspace::dependencies::pypi::NameCache>,
     pub terminals: TerminalManager,
-    pub processes: ProcessManager,
     pub(crate) rebase_editors: Arc<ops::vcs::RebaseEditors>,
-    /// The IDE's Java build: resident javac processes shared by every window's launches.
-    pub(crate) java_build: Arc<ide_build::jbuild::JavaBuildService>,
-    pub(crate) java_build_coordinator: Arc<ide_lsp::JavaBuildCoordinator>,
     pub(crate) metrics_sampler: Mutex<ops::host_metrics::HostMetricsSampler>,
     /// SSH connections of Settings › SSH Configurations.
     pub ssh: Arc<ide_ssh::SshManager>,
-    /// SFTP deployment, remote file editing and runs on run targets.
-    pub remote: Arc<ide_remote::RemoteService>,
-    /// Tunnels of Docker connections made through an SSH configuration.
-    pub docker_tunnels: ops::docker::DockerTunnels,
     /// What child processes get beyond this process's environment (Reload Environment, `remoteEnv`).
     pub environment: environment::Environment,
     /// The built-in web server (Open In › Browser, the editor's browser bar). On a remote host the
@@ -193,12 +173,10 @@ struct DetachedClose {
 }
 
 struct ShutdownWork {
-    bridges: Vec<Arc<kotlin_bridge::KotlinBridge>>,
     lsp: Option<Arc<ide_lsp::LspManager>>,
     agents: Vec<Arc<ide_agent::AgentManager>>,
     agent_reason: ide_agent::AgentShutdownReason,
     terminals: Option<ide_terminal::DetachedTerminals>,
-    processes: Option<ide_run::DetachedProcessKills>,
     retired: Option<Arc<Project>>,
 }
 
@@ -335,8 +313,6 @@ impl Host {
             diagnostics,
             mcp_reports: Default::default(),
             mcp_requests: Default::default(),
-            mcp_agent_runs: Default::default(),
-            dev_containers_attached: Default::default(),
             mcp_background: Default::default(),
             automations,
             agent_catalogs: Arc::default(),
@@ -348,9 +324,7 @@ impl Host {
             settings_sync_session_password: Mutex::default(),
             proxy_session_password: Mutex::default(),
             agent_secrets: Arc::new(agent_secrets::AgentSecrets::new(&data_dir)),
-            remote: Arc::new(ide_remote::RemoteService::new(ssh.clone(), data_dir.join("remote"))),
             ssh,
-            docker_tunnels: Default::default(),
             environment: environment::Environment::new(project_environment, local_data_dir.clone()),
             web: ide_web::WebServer::new(),
             global_settings,
@@ -359,12 +333,9 @@ impl Host {
                 data_dir.join("cache/dependency-versions"),
             )),
             pypi_names: Arc::new(ide_workspace::dependencies::pypi::NameCache::new(data_dir.join("cache"))),
-            // Sessions, runs and terminals report to the window that started them (`window_sink`).
+            // Sessions and terminals report to the window that started them (`window_sink`).
             terminals: TerminalManager::new(),
-            processes: ProcessManager::new(),
             rebase_editors: Default::default(),
-            java_build: Default::default(),
-            java_build_coordinator: Arc::default(),
             metrics_sampler: Default::default(),
             languages,
             syntax,
@@ -388,15 +359,6 @@ impl Host {
         host.apply_proxy();
         host.apply_added_jdks();
         host.apply_git_executable();
-        // Before any project starts jdtls; the deleting itself can take a while.
-        let unused = ide_sdk::jdtls_workspaces::take_unused(
-            &host.local_data_dir,
-            ide_sdk::jdtls_workspaces::UNUSED_FOR,
-            ide_sdk::jdtls_workspaces::MAX_KEPT,
-        );
-        if !unused.is_empty() {
-            std::thread::spawn(move || ide_sdk::jdtls_workspaces::remove(unused));
-        }
         ops::agent::move_user_mcp_values(&host);
         host
     }
@@ -576,7 +538,6 @@ impl Host {
     ) -> Option<DetachedClose> {
         self.mcp_reports.forget_window(window);
         self.mcp_requests.forget_window(window);
-        self.mcp_agent_runs.forget_window(window);
         self.external_logs.write().remove(self.owner_window(window));
         let owner = self.owner_window(window);
         let (project, requests) = {
@@ -628,15 +589,8 @@ impl Host {
             self.environment.project_closed();
             if self.windows_for_root(&project.root).is_empty() {
                 self.environment.direnv_closed(&project.root);
-                crate::android_env::project_closed(&project);
                 crate::github_auth::clear_project_env(&project);
             }
-        }
-        if let Some(bridge) = &project.kotlin_bridge {
-            bridge.stop();
-        }
-        if let Some(phpstan) = &project.phpstan {
-            phpstan.stop();
         }
         if let Some(swiftlint) = &project.swiftlint {
             swiftlint.stop();
@@ -645,12 +599,8 @@ impl Host {
             watch.stop();
         }
         project.documents.clear_workspace_edit_history();
-        project.flutter.stop();
-        project.devtools.stop();
-        project.widget_preview.stop();
-        // Detach runs and terminals synchronously so a new project opened in the same window
+        // Detach terminals synchronously so a new project opened in the same window
         // never collides with them, then terminate them and shut down agents on the background thread.
-        let processes = self.processes.detach_project_kills(&project.root);
         let mut terminals = self.terminals.detach_key(project.views.key());
         terminals.extend(self.terminals.detach_key(self.owner_window(window)));
         let root = (!project.light).then(|| project.root.clone());
@@ -665,12 +615,10 @@ impl Host {
             vec![project.agents.clone()]
         };
         let handle = self.spawn_project_shutdown(ShutdownWork {
-            bridges: project.kotlin_bridge.iter().cloned().collect(),
             lsp: Some(project.lsp.clone()),
             agents: shutdown_agents,
             agent_reason,
             terminals: Some(terminals),
-            processes: Some(processes),
             retired: Some(project),
         });
         Some(DetachedClose { root, handle })
@@ -710,14 +658,8 @@ impl Host {
     /// work which can be lost as the desktop runtime exits: the returned thread is
     /// joined by the closer or, for a detached close, before exit.
     fn spawn_project_shutdown(&self, work: ShutdownWork) -> std::thread::JoinHandle<()> {
-        for bridge in &work.bridges {
-            bridge.stop();
-        }
         let runtime = self.runtime.clone();
         std::thread::spawn(move || {
-            if let Some(processes) = work.processes {
-                processes.kill();
-            }
             if let Some(terminals) = work.terminals {
                 terminals.terminate();
             }
@@ -741,9 +683,6 @@ impl Host {
                 })
             });
             runtime.block_on(async move {
-                for bridge in work.bridges {
-                    bridge.shutdown().await;
-                }
                 if let Some(lsp) = work.lsp {
                     lsp.shutdown_all().await;
                 }
@@ -825,12 +764,10 @@ impl Host {
         let mut pending: Vec<_> = self.closing.lock().drain(..).map(|entry| entry.handle).collect();
         if !projects.is_empty() {
             pending.push(self.spawn_project_shutdown(ShutdownWork {
-                bridges: projects.iter().filter_map(|project| project.kotlin_bridge.clone()).collect(),
                 lsp: None,
                 agents: projects.iter().map(|project| project.agents.clone()).collect(),
                 agent_reason,
                 terminals: None,
-                processes: None,
                 retired: None,
             }));
         }
@@ -853,14 +790,7 @@ impl Host {
     /// window stops what it started, but a quit from the Dock, the app menu or a logout
     /// exits without closing the windows, and the process trees would outlive the app.
     pub fn stop_processes_on_exit(&self) {
-        self.processes.kill_all();
         self.terminals.kill_all();
-        self.java_build.servers.shutdown();
-        for project in self.projects() {
-            project.flutter.kill();
-            project.devtools.kill();
-            project.widget_preview.kill();
-        }
     }
 
     /// Called before desktop exit, which may bypass document destructors.
@@ -893,7 +823,6 @@ impl Host {
         }
         if last {
             self.terminals.detach_output();
-            self.processes.detach_output();
         }
         for project in self.projects() {
             if !project.views.windows().iter().any(|w| connected(w)) {
@@ -908,23 +837,13 @@ impl Host {
     pub async fn shutdown(&self) {
         self.environment.shutdown();
         self.terminals.kill_all();
-        self.java_build.servers.shutdown();
         let projects = unique(self.projects.write().drain().map(|(_, p)| p));
         for project in &projects {
             project.closed.cancel();
             project.files_events_active.store(false, std::sync::atomic::Ordering::Release);
-            project.flutter.kill();
-            project.devtools.kill();
-            project.widget_preview.kill();
         }
         for project in &projects {
             project.plugin_diagnostics.close();
-            if let Some(bridge) = &project.kotlin_bridge {
-                bridge.stop();
-            }
-            if let Some(phpstan) = &project.phpstan {
-                phpstan.stop();
-            }
             if let Some(swiftlint) = &project.swiftlint {
                 swiftlint.stop();
             }
@@ -935,27 +854,14 @@ impl Host {
             let reason = *self.agent_shutdown_reason.lock();
             project.agents.shutdown_with(reason);
         }
-        let stop_processes = async {
-            self.processes.shutdown().await;
-        };
-        let stop_kernels = async {
-            for project in &projects {
-                if let Some(bridge) = &project.kotlin_bridge {
-                    bridge.shutdown().await;
-                }
-            }
-        };
         let stop_language_servers = async {
             for project in &projects {
                 project.lsp.shutdown_all().await;
             }
         };
-        let stop_lsp = async {
-            if tokio::time::timeout(std::time::Duration::from_secs(10), stop_language_servers).await.is_err() {
-                tracing::warn!("language servers did not shut down in time");
-            }
-        };
-        tokio::join!(stop_processes, stop_kernels, stop_lsp);
+        if tokio::time::timeout(std::time::Duration::from_secs(10), stop_language_servers).await.is_err() {
+            tracing::warn!("language servers did not shut down in time");
+        }
     }
 
     // ---- cancellable requests: the UI allocates ids, `cancel_request` cancels ----

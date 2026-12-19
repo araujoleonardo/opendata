@@ -1,4 +1,3 @@
-import { useProject } from "@/platform/project";
 import { sandboxFrameUrl } from "@/platform/sandboxFrame";
 /**
  * Plugin host backend: `plugin_*` IPC + a `plugin_subscribe` event channel in the desktop
@@ -179,8 +178,6 @@ export interface PluginsBackend {
   /** The detail tabs of item `key` in a Services or `detail = true` view. */
   serviceDetail(pluginId: string, view: string, key: string): Promise<ServiceTab[]>;
   /** The HTTP routes a plugin reports for this window's project (`[[contributes.endpoints]]`). */
-  runTargets(): Promise<import("@/bindings").RegisteredRunTarget[]>;
-  answerRunTarget(id: string, useTarget: boolean): Promise<import("@/bindings").Settings>;
   endpoints(pluginId: string): Promise<PluginEndpoint[]>;
   search(
     pluginId: string,
@@ -407,8 +404,6 @@ export const tauriPluginsBackend: PluginsBackend = {
     await call(commands.pluginViewEvent(pluginId, view, event, doc, doc == null ? (editor ?? editorContext()) : null));
   },
   serviceDetail: (pluginId, view, key) => call(commands.pluginServiceDetail(pluginId, view, key)),
-  runTargets: () => call(commands.pluginRunTargets()),
-  answerRunTarget: (id, useTarget) => call(commands.pluginAnswerRunTarget(id, useTarget)),
   endpoints: (pluginId) => call(commands.pluginEndpoints(pluginId)),
   search: (pluginId, category, query, limit, request) =>
     call(commands.pluginSearch(pluginId, category, query, limit, request)),
@@ -861,8 +856,6 @@ export function createMemoryPluginsBackend(
     }),
     viewEvent: async () => {},
     serviceDetail: async () => [],
-    runTargets: async () => [],
-    answerRunTarget: async () => useProject.getState().settings as import("@/bindings").Settings,
     endpoints: async () => [],
     search: async () => ({ items: [], hasMore: false }),
     answerCommand: async () => {},
