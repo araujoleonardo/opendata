@@ -9,49 +9,23 @@ use std::sync::{Arc, OnceLock};
 
 /// Built-in definitions, embedded at compile time. Add new languages here.
 const BUILTIN: &[(&str, &str)] = &[
-    ("arduino", include_str!("../../../languages/arduino.toml")),
-    ("arkts", include_str!("../../../languages/arkts.toml")),
-    ("asciidoc", include_str!("../../../languages/asciidoc.toml")),
-    ("astro", include_str!("../../../languages/astro.toml")),
-    ("asm", include_str!("../../../languages/asm.toml")),
-    ("axaml", include_str!("../../../languages/axaml.toml")),
     ("bat", include_str!("../../../languages/bat.toml")),
-    ("blade", include_str!("../../../languages/blade.toml")),
     ("c", include_str!("../../../languages/c.toml")),
-    ("clojure", include_str!("../../../languages/clojure.toml")),
     ("cmake", include_str!("../../../languages/cmake.toml")),
     ("cpp", include_str!("../../../languages/cpp.toml")),
     ("csharp", include_str!("../../../languages/csharp.toml")),
     ("css", include_str!("../../../languages/css.toml")),
-    ("d", include_str!("../../../languages/d.toml")),
-    ("dart", include_str!("../../../languages/dart.toml")),
     ("diff", include_str!("../../../languages/diff.toml")),
     ("django-html", include_str!("../../../languages/django-html.toml")),
     ("dockerfile", include_str!("../../../languages/dockerfile.toml")),
     ("dotenv", include_str!("../../../languages/dotenv.toml")),
-    ("elixir", include_str!("../../../languages/elixir.toml")),
-    ("erb", include_str!("../../../languages/erb.toml")),
-    ("erlang", include_str!("../../../languages/erlang.toml")),
-    ("freemarker", include_str!("../../../languages/freemarker.toml")),
-    ("fsharp", include_str!("../../../languages/fsharp.toml")),
-    ("fsharp-signature", include_str!("../../../languages/fsharp-signature.toml")),
     ("gitattributes", include_str!("../../../languages/gitattributes.toml")),
-    ("gdscript", include_str!("../../../languages/gdscript.toml")),
-    ("gdshader", include_str!("../../../languages/gdshader.toml")),
     ("go", include_str!("../../../languages/go.toml")),
-    ("gotmpl", include_str!("../../../languages/gotmpl.toml")),
-    ("gherkin", include_str!("../../../languages/gherkin.toml")),
     ("gomod", include_str!("../../../languages/gomod.toml")),
     ("gowork", include_str!("../../../languages/gowork.toml")),
-    ("godot-resource", include_str!("../../../languages/godot-resource.toml")),
-    ("graphql", include_str!("../../../languages/graphql.toml")),
     ("groovy", include_str!("../../../languages/groovy.toml")),
-    ("haskell", include_str!("../../../languages/haskell.toml")),
     ("hcl", include_str!("../../../languages/hcl.toml")),
-    ("helm-template", include_str!("../../../languages/helm-template.toml")),
-    ("hlsl", include_str!("../../../languages/hlsl.toml")),
     ("html", include_str!("../../../languages/html.toml")),
-    ("http", include_str!("../../../languages/http.toml")),
     ("ignore", include_str!("../../../languages/ignore.toml")),
     ("ini", include_str!("../../../languages/ini.toml")),
     ("java", include_str!("../../../languages/java.toml")),
@@ -61,23 +35,15 @@ const BUILTIN: &[(&str, &str)] = &[
     ("javascriptreact", include_str!("../../../languages/javascriptreact.toml")),
     ("json", include_str!("../../../languages/json.toml")),
     ("jsonc", include_str!("../../../languages/jsonc.toml")),
-    ("jsp", include_str!("../../../languages/jsp.toml")),
-    ("julia", include_str!("../../../languages/julia.toml")),
     ("kotlin", include_str!("../../../languages/kotlin.toml")),
-    ("latex", include_str!("../../../languages/latex.toml")),
     ("less", include_str!("../../../languages/less.toml")),
     ("log", include_str!("../../../languages/log.toml")),
     ("lua", include_str!("../../../languages/lua.toml")),
     ("makefile", include_str!("../../../languages/makefile.toml")),
     ("markdown", include_str!("../../../languages/markdown.toml")),
     ("mdx", include_str!("../../../languages/mdx.toml")),
-    ("nix", include_str!("../../../languages/nix.toml")),
     ("objective-c", include_str!("../../../languages/objective-c.toml")),
     ("objective-cpp", include_str!("../../../languages/objective-cpp.toml")),
-    ("ocaml", include_str!("../../../languages/ocaml.toml")),
-    ("ocaml-interface", include_str!("../../../languages/ocaml-interface.toml")),
-    ("odin", include_str!("../../../languages/odin.toml")),
-    ("perl", include_str!("../../../languages/perl.toml")),
     ("php", include_str!("../../../languages/php.toml")),
     ("plaintext", include_str!("../../../languages/plaintext.toml")),
     ("powershell", include_str!("../../../languages/powershell.toml")),
@@ -85,39 +51,23 @@ const BUILTIN: &[(&str, &str)] = &[
     ("properties", include_str!("../../../languages/properties.toml")),
     ("proto", include_str!("../../../languages/proto.toml")),
     ("python", include_str!("../../../languages/python.toml")),
-    ("r", include_str!("../../../languages/r.toml")),
-    ("razor", include_str!("../../../languages/razor.toml")),
     ("restructuredtext", include_str!("../../../languages/restructuredtext.toml")),
     ("ruby", include_str!("../../../languages/ruby.toml")),
     ("rust", include_str!("../../../languages/rust.toml")),
     ("sass", include_str!("../../../languages/sass.toml")),
-    ("scala", include_str!("../../../languages/scala.toml")),
     ("scss", include_str!("../../../languages/scss.toml")),
-    ("shaderlab", include_str!("../../../languages/shaderlab.toml")),
     ("shellscript", include_str!("../../../languages/shellscript.toml")),
-    ("slint", include_str!("../../../languages/slint.toml")),
     ("sql", include_str!("../../../languages/sql.toml")),
-    ("svelte", include_str!("../../../languages/svelte.toml")),
-    ("strings", include_str!("../../../languages/strings.toml")),
     ("swift", include_str!("../../../languages/swift.toml")),
-    ("t4", include_str!("../../../languages/t4.toml")),
     ("terraform", include_str!("../../../languages/terraform.toml")),
     ("terraform-vars", include_str!("../../../languages/terraform-vars.toml")),
     ("textproto", include_str!("../../../languages/textproto.toml")),
     ("toml", include_str!("../../../languages/toml.toml")),
-    ("twig", include_str!("../../../languages/twig.toml")),
     ("typescript", include_str!("../../../languages/typescript.toml")),
     ("typescriptreact", include_str!("../../../languages/typescriptreact.toml")),
-    ("typst", include_str!("../../../languages/typst.toml")),
     ("vue", include_str!("../../../languages/vue.toml")),
-    ("wgsl", include_str!("../../../languages/wgsl.toml")),
-    ("xcconfig", include_str!("../../../languages/xcconfig.toml")),
     ("xml", include_str!("../../../languages/xml.toml")),
-    ("unity-yaml", include_str!("../../../languages/unity-yaml.toml")),
-    ("uss", include_str!("../../../languages/uss.toml")),
-    ("uxml", include_str!("../../../languages/uxml.toml")),
     ("yaml", include_str!("../../../languages/yaml.toml")),
-    ("zig", include_str!("../../../languages/zig.toml")),
 ];
 
 pub struct LanguageRegistry {
@@ -808,57 +758,10 @@ mod tests {
     }
 
     #[test]
-    fn unity_yaml_is_highlighting_only() {
-        let reg = reg();
-        let language = reg.get(&LanguageId::new("unity-yaml")).unwrap();
-        assert_eq!(language.ui_mode.as_deref(), Some("YAML"));
-        assert!(language.tree_sitter.is_none());
-        assert!(language.language_servers.is_empty(), "Unity YAML must not start the generic YAML server");
-        for path in [
-            "Assets/Scenes/Main.unity",
-            "Assets/Scenes/Main.scene",
-            "Assets/Data/Hero.asset",
-            "Assets/Prefabs/Player.prefab",
-            "Assets/UI/Theme.mat",
-            "Assets/Anim/Idle.anim",
-            "Assets/Anim/Idle.controller",
-            "Assets/Anim/Idle.overrideController",
-            "Assets/Config/lighting.lighting",
-            "Assets/Config/Default.shadervariants",
-        ] {
-            assert_eq!(detect(&reg, path), "unity-yaml", "{path}");
-        }
-    }
-
-    #[test]
-    fn ui_toolkit_languages_are_built_in() {
-        let reg = reg();
-        let uss = reg.get(&LanguageId::new("uss")).unwrap();
-        assert_eq!(uss.ui_mode.as_deref(), Some("CSS"));
-        assert_eq!(uss.line_comment.as_deref(), Some("//"));
-        assert!(uss.language_servers.is_empty(), "USS must not start a CSS server");
-        assert_eq!(uss.tree_sitter, None);
-
-        let uxml = reg.get(&LanguageId::new("uxml")).unwrap();
-        assert_eq!(uxml.ui_mode.as_deref(), Some("XML"));
-        assert_eq!(uxml.tree_sitter.as_deref(), Some("xml"));
-        assert!(uxml.language_servers.is_empty(), "UXML must not start the generic XML server");
-
-        assert_eq!(detect(&reg, "Assets/UI/Theme.uss"), "uss");
-        assert_eq!(detect(&reg, "Assets/UI/Window.uxml"), "uxml");
-    }
-
-    #[test]
     fn builtins_parse_and_detect() {
         let reg = reg();
         assert_eq!(detect(&reg, "src/main.rs"), "rust");
         assert_eq!(detect(&reg, "a/b.TS"), "typescript");
-        for path in ["guide.adoc", "guide.asciidoc", "GUIDE.ADOC"] {
-            assert_eq!(detect(&reg, path), "asciidoc");
-        }
-        let asciidoc = reg.get(&LanguageId::new("asciidoc")).unwrap();
-        assert_eq!(asciidoc.ui_mode.as_deref(), Some("AsciiDoc"));
-        assert_eq!(asciidoc.line_comment.as_deref(), Some("//"));
         for path in ["guide.rst", "README.RST"] {
             assert_eq!(detect(&reg, path), "restructuredtext");
         }
@@ -921,27 +824,6 @@ mod tests {
             "python"
         );
         assert_eq!(reg.detect(Path::new("compat.h"), Some("// -*- C++ -*-")).as_str(), "c");
-    }
-
-    #[test]
-    fn razor_shares_the_csharp_roslyn_server() {
-        let reg = reg();
-        let razor = reg.get(&LanguageId::new("razor")).unwrap();
-        assert_eq!(razor.ui_mode.as_deref(), Some("Razor"));
-        assert_eq!(razor.block_comment, Some(("@*".to_owned(), "*@".to_owned())));
-        assert!(razor.debugger.is_some(), "breakpoints go into views");
-        // One instance per project serves both: the server keys instances by name and root,
-        // and the first file opened decides its configuration.
-        let csharp = reg.get(&LanguageId::new("csharp")).unwrap();
-        let roslyn = |cfg: &crate::LanguageConfig| {
-            cfg.language_servers.iter().find(|s| s.name == "roslyn-language-server").cloned().unwrap()
-        };
-        let (a, b) = (roslyn(&razor), roslyn(&csharp));
-        assert_eq!(
-            (&a.command, &a.args, &a.root_markers, &a.settings),
-            (&b.command, &b.args, &b.root_markers, &b.settings)
-        );
-        assert!(!razor.language_servers.iter().any(|s| s.name == "csharp-ls"), "csharp-ls has no Razor");
     }
 
     #[test]
@@ -1027,34 +909,13 @@ mod tests {
     }
 
     #[test]
-    fn jsp_uses_the_web_project_root_inside_a_git_repository() {
-        let reg = reg();
-        let jsp = reg.get(&LanguageId::new("jsp")).unwrap();
-        let [server] = jsp.language_servers.as_slice() else { panic!("expected one JSP server") };
-        assert_eq!(server.command, "openidea-jsp-lsp");
-        assert_eq!(server.args, ["--stdio"]);
-        assert!(!server.require_root_marker);
-
-        let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path();
-        std::fs::create_dir(root.join(".git")).unwrap();
-        for marker in ["pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"] {
-            let web = root.join(format!("web-{marker}"));
-            std::fs::create_dir(&web).unwrap();
-            std::fs::write(web.join(marker), "").unwrap();
-            let found = crate::marked_root(Some(root), &web.join("view.jsp"), &server.root_markers);
-            assert_eq!(found, Some(web), "{marker}");
-        }
-    }
-
-    #[test]
     fn oxlint_serves_js_files_only_below_its_config() {
         let reg = reg();
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();
         std::fs::create_dir_all(root.join("apps/web/src")).unwrap();
         std::fs::write(root.join("apps/web/.oxlintrc.json"), "{}").unwrap();
-        for lang in ["javascript", "javascriptreact", "typescript", "typescriptreact", "vue", "svelte", "astro"] {
+        for lang in ["javascript", "javascriptreact", "typescript", "typescriptreact", "vue"] {
             let cfg = reg.get(&LanguageId::new(lang)).unwrap();
             let oxlint = cfg.language_servers.iter().find(|s| s.name == "oxlint").unwrap();
             assert_eq!((oxlint.command.as_str(), oxlint.args.as_slice()), ("oxlint", ["--lsp".to_string()].as_slice()));
@@ -1074,9 +935,7 @@ mod tests {
             std::fs::create_dir_all(root.join(dir)).unwrap();
         }
         std::fs::write(root.join("apps/web/biome.jsonc"), "{}").unwrap();
-        for lang in
-            ["javascript", "javascriptreact", "typescript", "typescriptreact", "json", "jsonc", "css", "graphql"]
-        {
+        for lang in ["javascript", "javascriptreact", "typescript", "typescriptreact", "json", "jsonc", "css"] {
             let cfg = reg.get(&LanguageId::new(lang)).unwrap();
             let biome = cfg.language_servers.iter().find(|s| s.name == "biome").unwrap();
             assert_eq!(
@@ -1105,8 +964,7 @@ mod tests {
         std::fs::write(root.join("apps/admin/package.json"), r#"{"eslintConfig": {"root": true}}"#).unwrap();
         std::fs::write(root.join("apps/api/package.json"), r#"{"name": "api"}"#).unwrap();
         // HTML too: ESLint with a template parser lints Angular component templates (#10594).
-        for lang in ["html", "javascript", "javascriptreact", "typescript", "typescriptreact", "vue", "svelte", "astro"]
-        {
+        for lang in ["html", "javascript", "javascriptreact", "typescript", "typescriptreact", "vue"] {
             let cfg = reg.get(&LanguageId::new(lang)).unwrap();
             let eslint = cfg.language_servers.iter().find(|s| s.name == "eslint").unwrap();
             assert_eq!(eslint.command, "vscode-eslint-language-server", "{lang}");
@@ -1133,9 +991,7 @@ mod tests {
         std::fs::write(root.join("v3/tailwind.config.js"), "module.exports = {};").unwrap();
         std::fs::write(root.join("v4/package.json"), r#"{"devDependencies": {"tailwindcss": "^4.1.0"}}"#).unwrap();
         std::fs::write(root.join("plain/package.json"), r#"{"devDependencies": {"vite": "^7.0.0"}}"#).unwrap();
-        for lang in
-            ["html", "css", "javascript", "javascriptreact", "typescript", "typescriptreact", "vue", "svelte", "astro"]
-        {
+        for lang in ["html", "css", "javascript", "javascriptreact", "typescript", "typescriptreact", "vue"] {
             let cfg = reg.get(&LanguageId::new(lang)).unwrap();
             // Last: the language's own servers answer hover first.
             let tailwind = cfg.language_servers.last().unwrap();
@@ -1229,38 +1085,11 @@ mod tests {
     }
 
     #[test]
-    fn a_blade_view_is_served_by_the_php_servers_which_know_it_as_php() {
-        let reg = reg();
-        let (php, blade) = (LanguageId::new("php"), LanguageId::new("blade"));
-        let detect = |path: &str| reg.detect(Path::new(path), None);
-        assert_eq!(detect("resources/views/orders/show.blade.php"), blade);
-        assert_eq!(detect("resources/views/orders/SHOW.BLADE.PHP"), blade);
-        assert_eq!(detect("app/Models/Blade.php"), php);
-        // The same servers, defined the same way, so each runs once for both languages.
-        let strip = |language: &LanguageId| -> Vec<crate::LanguageServerConfig> {
-            let mut servers = reg.get(language).unwrap().language_servers;
-            for server in &mut servers {
-                server.language_id = None;
-                server.install_hint = None;
-            }
-            servers
-        };
-        assert_eq!(strip(&blade), strip(&php));
-        for server in reg.get(&blade).unwrap().language_servers {
-            // Phoxite has Blade support of its own; the others read the view as PHP, as before.
-            let told = if server.name == "phoxite" { "blade" } else { "php" };
-            assert_eq!(reg.server_language_id(&blade, &server.name), told, "{}", server.name);
-            assert_eq!(reg.server_language_id(&php, &server.name), "php", "{}", server.name);
-        }
-        assert_eq!(reg.server_language_id(&blade, "a-server-of-the-user"), "blade");
-    }
-
-    #[test]
     fn phoxite_reads_templates_env_and_translation_files_where_it_serves_php() {
         let reg = reg();
         let php = reg.get(&LanguageId::new("php")).unwrap();
         let of_php = php.language_servers.iter().find(|s| s.name == "phoxite").unwrap();
-        for (language, files) in [("twig", &[][..]), ("dotenv", &[][..]), ("json", &["**/lang/**/*.json"][..])] {
+        for (language, files) in [("dotenv", &[][..]), ("json", &["**/lang/**/*.json"][..])] {
             let cfg = reg.get(&LanguageId::new(language)).unwrap();
             let phoxite = cfg.language_servers.iter().find(|s| s.name == "phoxite").unwrap();
             assert_eq!(phoxite.joins.as_deref(), Some("php"), "{language}");
@@ -1292,7 +1121,7 @@ mod tests {
         assert_eq!(of_php.replaces, ["laravel-lsp"]);
         // Only the XML it reads: an SVG would be parsed as PHP.
         let xml = &["**/*.xml", "**/*.xlf", "**/*.xliff"][..];
-        for (language, files) in [("twig", &[][..]), ("yaml", &[][..]), ("xml", xml)] {
+        for (language, files) in [("yaml", &[][..]), ("xml", xml)] {
             let cfg = reg.get(&LanguageId::new(language)).unwrap();
             let phpantom = cfg.language_servers.iter().find(|s| s.name == "phpantom").unwrap();
             assert_eq!(phpantom.joins.as_deref(), Some("php"), "{language}");
@@ -1303,9 +1132,6 @@ mod tests {
                 "{language}"
             );
         }
-        let blade = reg.get(&LanguageId::new("blade")).unwrap();
-        let of_blade = blade.language_servers.iter().find(|s| s.name == "phpantom").unwrap();
-        assert_eq!((&of_blade.root_markers, &of_blade.replaces), (&of_php.root_markers, &of_php.replaces));
     }
 
     #[test]
@@ -1478,61 +1304,6 @@ mod tests {
     }
 
     #[test]
-    fn helm_charts_make_yaml_and_notes_in_templates_folders_helm_templates() {
-        let reg = reg();
-        let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path();
-        let detect = |file: &str| reg.detect(&root.join(file), None).as_str().to_owned();
-        std::fs::create_dir_all(root.join("charts/podinfo/templates/tests")).unwrap();
-        std::fs::create_dir_all(root.join("k8s/templates")).unwrap();
-        std::fs::write(root.join("charts/podinfo/Chart.yaml"), "apiVersion: v2\nname: podinfo\n").unwrap();
-        std::fs::write(root.join("manage.py"), "").unwrap();
-        for file in [
-            "deployment.yaml",
-            "tests/connection.yml",
-            "_helpers.tpl",
-            "NOTES.txt",
-            "dashboard.json",
-            "config.yaml.gotmpl",
-            "config.yaml.go.tmpl",
-            "tests/templates/check.YAML",
-        ] {
-            let path = format!("charts/podinfo/templates/{file}");
-            assert_eq!(detect(&path), "helm-template", "{path}");
-        }
-        for (path, language) in [
-            ("charts/podinfo/Chart.yaml", "yaml"),
-            ("charts/podinfo/values.yaml", "yaml"),
-            ("charts/podinfo/docs/templates/deployment.yaml", "yaml"),
-            ("charts/podinfo/docs/templates/_helpers.tpl", "plaintext"),
-            ("charts/podinfo/docs/templates/sample.tmpl", "gotmpl"),
-            ("charts/podinfo/docs/templates/notes.txt", "django-html"),
-            ("k8s/templates/deployment.yaml", "yaml"),
-            ("site/index.tpl", "plaintext"),
-        ] {
-            assert_eq!(detect(path), language, "{path}");
-        }
-        assert!(reg.is_framework_marker(&root.join("charts/podinfo/Chart.yaml")));
-        assert!(reg.is_framework_marker(&root.join("charts/podinfo/Chart.yml")));
-    }
-
-    #[test]
-    fn standalone_go_templates_are_detected_by_extension() {
-        let reg = reg();
-        for (path, language) in [
-            ("common.gotmpl", "gotmpl"),
-            ("email.tmpl", "gotmpl"),
-            ("config.go.tmpl", "gotmpl"),
-            ("config.GO.TMPL", "gotmpl"),
-            ("docker-stack.yaml.tmpl", "gotmpl"),
-            ("docker-stack.yaml", "yaml"),
-            ("main.go", "go"),
-        ] {
-            assert_eq!(reg.detect(Path::new(path), None).as_str(), language, "{path}");
-        }
-    }
-
-    #[test]
     fn the_django_fixture_has_templates_and_a_page() {
         let reg = reg();
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/django-app");
@@ -1688,7 +1459,6 @@ mod tests {
             ("lib.rs", "rust"),
             ("index.d.ts", "typescript"),
             ("App.tsx", "typescriptreact"),
-            ("Index.ets", "arkts"),
             ("a.mjs", "javascript"),
             ("Button.jsx", "javascriptreact"),
             ("stub.pyi", "python"),
@@ -1699,63 +1469,31 @@ mod tests {
             ("build.gradle.kts", "kotlin"),
             ("build.gradle", "groovy"),
             ("Jenkinsfile", "groovy"),
-            ("App.scala", "scala"),
-            ("build.sbt", "scala"),
             ("x.c", "c"),
             ("x.h", "c"),
             ("x.hpp", "cpp"),
             ("x.cc", "cpp"),
-            ("blink.ino", "arduino"),
             ("P.cs", "csharp"),
-            ("Views/Home/Index.cshtml", "razor"),
-            ("Components/Pages/Counter.razor", "razor"),
             ("V.swift", "swift"),
             ("AppDelegate.m", "objective-c"),
             ("App.entitlements", "xml"),
             ("PrivacyInfo.xcprivacy", "xml"),
             ("Localizable.xcstrings", "json"),
-            ("Debug.xcconfig", "xcconfig"),
-            ("en.lproj/Localizable.strings", "strings"),
             ("a.rb", "ruby"),
             ("Gemfile", "ruby"),
-            ("show.html.erb", "erb"),
-            ("Model.tt", "t4"),
-            ("Shared.ttinclude", "t4"),
-            ("index.ftl", "freemarker"),
-            ("page.ftlh", "freemarker"),
             ("index.php", "php"),
-            ("resources/views/welcome.blade.php", "blade"),
-            ("templates/base.html.twig", "twig"),
             ("init.lua", "lua"),
-            ("main.dart", "dart"),
-            ("build.zig", "zig"),
-            ("main.odin", "odin"),
-            ("mix.exs", "elixir"),
-            ("Main.hs", "haskell"),
-            ("a.ml", "ocaml"),
-            ("a.mli", "ocaml.interface"),
-            ("Program.fs", "fsharp"),
-            ("build.fsx", "fsharp"),
-            ("Library.fsi", "fsharp.signature"),
-            ("analysis.R", "r"),
-            ("a.jl", "julia"),
             ("deploy.sh", "shellscript"),
             (".zshrc", "shellscript"),
             ("Build.ps1", "powershell"),
             ("build.bat", "bat"),
             ("run.cmd", "bat"),
             ("schema.sql", "sql"),
-            ("api.http", "http"),
-            ("api.rest", "http"),
             ("index.html", "html"),
             ("a.css", "css"),
             ("a.scss", "scss"),
             ("a.less", "less"),
             ("App.vue", "vue"),
-            ("App.svelte", "svelte"),
-            ("index.jsp", "jsp"),
-            ("WEB-INF/tags/card.tag", "jsp"),
-            ("index.astro", "astro"),
             ("package.json", "json"),
             ("tsconfig.json", "jsonc"),
             ("tsconfig.app.json", "jsonc"),
@@ -1765,7 +1503,6 @@ mod tests {
             ("Cargo.toml", "toml"),
             ("Cargo.lock", "toml"),
             ("pom.xml", "xml"),
-            ("Views/MainWindow.axaml", "axaml"),
             ("MainWindow.xaml", "xml"),
             ("README.md", "markdown"),
             ("Intro.mdx", "mdx"),
@@ -1775,13 +1512,10 @@ mod tests {
             ("rules.mk", "makefile"),
             ("CMakeLists.txt", "cmake"),
             ("api.proto", "proto"),
-            ("schema.graphql", "graphql"),
-            ("checkout.feature", "gherkin"),
             ("schema.prisma", "prisma"),
             ("main.tf", "terraform"),
             ("prod.tfvars", "terraform-vars"),
             ("job.nomad", "hcl"),
-            ("flake.nix", "nix"),
             ("setup.cfg", "ini"),
             ("app.properties", "properties"),
             (".env", "dotenv"),
@@ -1790,61 +1524,11 @@ mod tests {
             (".worktreeinclude", "ignore"),
             (".gitattributes", "gitattributes"),
             ("server.log", "log"),
-            ("player.gd", "gdscript"),
-            ("main.tscn", "godot-resource"),
-            ("theme.tres", "godot-resource"),
-            ("project.godot", "godot-resource"),
-            ("icon.svg.import", "godot-resource"),
-            ("export_presets.cfg", "godot-resource"),
-            ("water.gdshader", "gdshader"),
-            ("Unlit.shader", "shaderlab"),
-            ("Lighting.hlsl", "hlsl"),
-            ("UnityCG.cginc", "hlsl"),
-            ("Blur.compute", "hlsl"),
-            ("Assets/Scenes/Main.unity", "unity-yaml"),
-            ("Assets/Data/Hero.asset", "unity-yaml"),
-            ("Assets/Prefabs/Player.prefab", "unity-yaml"),
-            ("Assets/UI/Theme.mat", "unity-yaml"),
-            ("Assets/Anim/Idle.anim", "unity-yaml"),
-            ("Assets/Anim/Idle.controller", "unity-yaml"),
-            ("Assets/Anim/Idle.overrideController", "unity-yaml"),
-            ("app-window.slint", "slint"),
             ("notes.txt", "plaintext"),
         ];
         for (path, id) in cases {
             assert_eq!(detect(&reg, path), id, "{path}");
         }
-    }
-
-    #[test]
-    fn avalonia_xaml_is_xml_with_its_own_server() {
-        let reg = reg();
-        let axaml = reg.get(&LanguageId::new("axaml")).unwrap();
-        assert_eq!(axaml.tree_sitter.as_deref(), Some("xml"));
-        assert_eq!(axaml.ui_mode.as_deref(), Some("XML"));
-        let servers: Vec<_> = axaml.language_servers.iter().map(|s| (s.name.as_str(), s.fallback)).collect();
-        assert_eq!(servers, [("axsg-lsp", false), ("lemminx", true)]);
-    }
-
-    #[test]
-    fn gdscript_definition() {
-        let reg = reg();
-        let gd = reg.get(&LanguageId::new("gdscript")).unwrap();
-        assert_eq!(gd.line_comment.as_deref(), Some("#"));
-        let indent = gd.indent.unwrap();
-        assert!(!indent.insert_spaces, "Godot indents with tabs");
-        assert_eq!(gd.tree_sitter.as_deref(), Some("gdscript"));
-        let ls = &gd.language_servers[0];
-        assert_eq!((ls.name.as_str(), ls.command.as_str()), ("godot", "godot"));
-        assert_eq!(ls.connect.as_deref(), Some("127.0.0.1:6005"));
-        assert_eq!(ls.root_markers, ["project.godot"]);
-        assert!(ls.args.iter().any(|a| a == "${port}") && ls.args.iter().any(|a| a == "${root}"));
-        let dbg = gd.debugger.as_ref().unwrap();
-        assert_eq!((dbg.adapter.as_str(), dbg.transport.as_str()), ("godot", "tcp"));
-        assert_eq!(dbg.connect.as_deref(), Some("127.0.0.1:6006"));
-        assert!(dbg.args.iter().any(|a| a == "--dap-port"));
-        let res = reg.get(&LanguageId::new("godot-resource")).unwrap();
-        assert_eq!(res.line_comment.as_deref(), Some(";"));
     }
 
     #[test]
@@ -1911,14 +1595,6 @@ mod tests {
     }
 
     #[test]
-    fn astro_server_leaves_typescript_sdk_resolution_to_the_launcher() {
-        let reg = reg();
-        let ls = &reg.get(&LanguageId::new("astro")).unwrap().language_servers[0];
-        let tsdk = ls.initialization_options.as_ref().and_then(|o| o.get("typescript")?.get("tsdk")?.as_str());
-        assert_eq!(tsdk, None);
-    }
-
-    #[test]
     fn detects_shebangs() {
         let reg = reg();
         let cases = [
@@ -1927,7 +1603,6 @@ mod tests {
             ("#!/bin/sh -e", "shellscript"),
             ("#!/usr/bin/env node", "javascript"),
             ("#!/usr/bin/env ruby", "ruby"),
-            ("#!/usr/bin/perl -w", "perl"),
             ("<?php", "php"),
             ("<?xml version=\"1.0\"?>", "xml"),
             ("<!DOCTYPE html>", "html"),

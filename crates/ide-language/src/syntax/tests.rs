@@ -86,7 +86,6 @@ fn builtin_outline_covers_shaderlab_and_hlsl() {
 #[test]
 fn builtin_outline_covers_ui_toolkit() {
     check_outline("uss", ".button {\n  color: red;\n}\n#panel {\n}\n", "Class .button\nClass #panel\n");
-    check_outline("uxml", "<ui:UXML>\n  <ui:Button name=\"go\" />\n</ui:UXML>\n", "Field ui:UXML\n  Field ui:Button\n");
 }
 
 #[test]
@@ -1189,16 +1188,6 @@ fn outline_more_languages() {
         Function go
         Module M
           Function inner
-        ",
-    );
-    check_outline(
-        "ocaml.interface",
-        "type t\nval go : int -> int\nmodule type S = sig val f : int -> int end\n",
-        "
-        TypeAlias t
-        Function go
-        Interface S
-          Method f
         ",
     );
     check_outline(
@@ -2594,62 +2583,6 @@ fn fsharp_outline_of_a_top_level_module_and_other_type_forms() {
     );
 }
 
-const FSHARP_SIGNATURE: &str = r#"namespace Company.Product
-
-module Math =
-    /// Adds.
-    val add: x: int -> y: int -> int
-    val mutable counter: int
-
-    type Shape =
-        | Circle of radius: float
-        | Square of float
-
-    type Point = { X: int; Y: int }
-
-    [<Sealed>]
-    type Calc =
-        new: seed: int -> Calc
-        member Add: int -> int
-        member Total: int
-        static member Zero: Calc
-
-    exception Bad of string
-
-    module Inner =
-        val pi: float
-"#;
-
-#[test]
-fn fsharp_signature_files_use_the_signature_grammar() {
-    check_outline(
-        "fsharp.signature",
-        FSHARP_SIGNATURE,
-        "
-        Namespace Company.Product
-          Module Math
-            Function add
-            Variable counter
-            Enum Shape
-              EnumMember Circle
-              EnumMember Square
-            Struct Point
-              Field X
-              Field Y
-            Class Calc
-              Constructor new
-              Method Add
-              Property Total
-              Property Zero
-            Class Bad
-            Module Inner
-              Variable pi
-        ",
-    );
-    let g = syntax().grammar(&lang("fsharp.signature")).unwrap();
-    assert!(!parse(&g.language, FSHARP_SIGNATURE, None).unwrap().root_node().has_error());
-}
-
 #[test]
 fn fsharp_scripts_with_directives_parse_cleanly() {
     let src = "#r \"nuget: Newtonsoft.Json, 13.0.3\"\n#load \"helpers.fsx\"\n#I \"lib\"\n\nopen Newtonsoft.Json\n\n\
@@ -2669,8 +2602,6 @@ fn fsharp_symbols_carry_their_container() {
     assert!(has_tag(&t, "Circle", SymbolKind::EnumMember, Some("Shape")), "{t:?}");
     // Locals are not symbols.
     assert!(!t.iter().any(|(n, ..)| n == "sum" || n == "data"), "{t:?}");
-    let t = tags("fsharp.signature", FSHARP_SIGNATURE);
-    assert!(has_tag(&t, "add", SymbolKind::Function, Some("Math")), "{t:?}");
 }
 
 #[test]
@@ -2684,18 +2615,12 @@ fn fsharp_folds_layout_blocks_computation_expressions_and_comments() {
     for start in [6, 7, 11, 12, 17, 18] {
         assert!(f.iter().any(|(s, ..)| *s == start), "no fold at line {start}: {f:?}");
     }
-    let f = folds("fsharp.signature", FSHARP_SIGNATURE);
-    for start in [2, 7, 13] {
-        assert!(f.iter().any(|(s, ..)| *s == start), "no fold at line {start}: {f:?}");
-    }
 }
 
 #[test]
 fn fsharp_highlights_declarations_in_sources_and_signatures() {
-    for (id, src) in [("fsharp", FSHARP), ("fsharp.signature", FSHARP_SIGNATURE)] {
-        let h = syntax().highlights(&lang(id), src).unwrap_or_else(|| panic!("no highlights for {id}"));
-        assert!(!h.data.is_empty(), "{id}");
-    }
+    let h = syntax().highlights(&lang("fsharp"), FSHARP).expect("no highlights for fsharp");
+    assert!(!h.data.is_empty(), "fsharp");
 }
 
 #[test]
