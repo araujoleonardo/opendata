@@ -1,7 +1,7 @@
 /**
  * Get from VCS: clone a repository into a new folder and open it as a project. In the desktop app
  * the dialog has its own native window (`clone-<parent>`, see `cloneWindow.tsx`), which hands the
- * cloned folder back to its project window to open; remote windows show it in the page.
+ * cloned folder back to its project window to open.
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Channel } from "@tauri-apps/api/core";
@@ -10,8 +10,6 @@ import { executeAction } from "@/platform/actions";
 import { logError } from "@/platform/errorLog";
 import { tx } from "@/platform/i18n";
 import { call, callDesktop, commands, isCancelled, isTauri, nextRequestId, onIdeEvent } from "@/platform/ipc";
-import { useRemote } from "@/platform/remote";
-import { commandSession } from "@/platform/hostCommands";
 import {
   Button,
   Checkbox,
@@ -26,7 +24,6 @@ import {
   type DialogButton,
 } from "@/ui";
 import { cloneSourceList, notifications, useCloneSources } from "@/workbench/contributions";
-import { openRemoteProject } from "@/workbench/projectWindow";
 import { windowBackgroundHex } from "@/workbench/theme";
 import { WindowDialogFrame } from "@/workbench/WindowDialogFrame";
 import { openDialog } from "./dialogs";
@@ -178,7 +175,7 @@ export function showCloneDialog(initialUrl = "", initialSystem?: "git" | "subver
   }
   const inPage = () =>
     openDialog((close) => <CloneDialog onClose={close} initialUrl={initialUrl} initialSystem={initialSystem} />);
-  if (commandSession() || initialSystem === "subversion") {
+  if (initialSystem === "subversion") {
     inPage();
     return;
   }
@@ -197,10 +194,9 @@ export function runSvnCheckout(plan: SvnCheckoutPlan) {
 }
 
 /**
- * Opens a cloned folder as File › Open does, following "Open project in". `remote`: the host it
- * was cloned on, from a remote window.
+ * Opens a cloned folder as File › Open does, following "Open project in".
  */
-async function openCloned(dir: string, remote = useRemote.getState().session?.target) {
+async function openCloned(dir: string) {
   const failed = (e: unknown) => {
     if (isCancelled(e)) return;
     notifications().notify({
@@ -211,8 +207,7 @@ async function openCloned(dir: string, remote = useRemote.getState().session?.ta
     });
   };
   try {
-    if (remote) await openRemoteProject(remote, dir);
-    else await executeAction("file.openProjectPath", { path: dir, onFailed: failed });
+    await executeAction("file.openProjectPath", { path: dir, onFailed: failed });
   } catch (e) {
     failed(e);
   }
@@ -233,8 +228,6 @@ export function installCloneFinishedEvents(): () => void {
       return;
     }
     writeParent(parentOf(dest));
-    // Where it was cloned, however the window has changed by the time Open is picked.
-    const remote = useRemote.getState().session?.target;
     notifications().notify({
       group: "vcs",
       level: "info",
@@ -244,7 +237,7 @@ export function installCloneFinishedEvents(): () => void {
         {
           label: tx("Open"),
           run: () => {
-            void openCloned(dest, remote);
+            void openCloned(dest);
           },
         },
       ],

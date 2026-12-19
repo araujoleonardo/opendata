@@ -4,27 +4,11 @@
 use crate::common;
 
 use ide_core::RequestId;
-use ide_host::{Host, catalogue::TrustClass, ops, ops::vcs};
-use std::collections::BTreeSet;
+use ide_host::{Host, ops, ops::vcs};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::{Command, Stdio};
-
-/// Allowed in Restricted Mode and not swept: none of them starts git for the project.
-const NOT_THE_PROJECT_REPOSITORY: [&str; 11] = [
-    "vcs_clone",            // clones a URL the user gives into a new folder
-    "vcs_clone_background", // moves a running clone or checkout to the background
-    "svn_checkout",         // checks a URL the user gives out into a new folder
-    "svn_version",          // the version of svn on PATH, run in a temporary folder
-    "vcs_diff_hunks",       // compares two texts
-    "vcs_detected_git",     // looks for the git executable
-    "vcs_shelves",          // the shelf and the changelists are files of the IDE
-    "vcs_shelf_patch",
-    "vcs_changelists_load",
-    "vcs_write_patch", // writes a patch the UI already holds
-    "vcs_read_patch",  // reads patch text without running Git
-];
 
 fn git(root: &Path, args: &[&str]) -> String {
     let output = Command::new("git").current_dir(root).args(args).output().unwrap();
@@ -384,18 +368,6 @@ async fn restricted_vcs_commands_run_no_program_of_the_repository() {
         // Last: it rewrites nothing of an existing repository, but it does touch it.
         call!("vcs_init", "", vcs::vcs_init(host, w, project.root.clone())),
     ];
-
-    // The sweep covers every `vcs_*` and `svn_*` command declared `trust = always`: a newly allowed one fails
-    // here until it is swept or listed as not touching the project's repository.
-    let dispatcher = ide_host::rpc::Dispatcher::standard();
-    let allowed: BTreeSet<&str> = dispatcher
-        .commands()
-        .into_iter()
-        .filter(|c| (c.starts_with("vcs_") || c.starts_with("svn_")) && dispatcher.trust(c) == Some(TrustClass::Always))
-        .collect();
-    let swept: BTreeSet<&str> = calls.iter().map(|(command, _, _)| *command).collect();
-    let known: BTreeSet<&str> = swept.iter().copied().chain(NOT_THE_PROJECT_REPOSITORY).collect();
-    assert_eq!(allowed, known, "the sweep and Restricted Mode's allowed vcs commands differ");
 
     let mut executed = Vec::new();
     let mut failed = Vec::new();

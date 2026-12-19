@@ -9,7 +9,6 @@ import type { PluginInfo } from "@/bindings";
 import { executeAction, registerActions } from "@/platform/actions";
 import { tx } from "@/platform/i18n";
 import type { RunConfig } from "@/platform/ipc";
-import { isRemoteWindow } from "@/platform/remote";
 import {
   notifications,
   registerRunExecutor,
@@ -81,7 +80,7 @@ function executor(e: PluginExecutor, debug: boolean): RunExecutorContribution {
     debug,
     checksTarget: true,
     // All three debug: Application / Spring Boot through the Java debugger, JAR Application through JDWP.
-    supports: (config) => KINDS.includes(config.kind) && !isRemoteWindow(),
+    supports: (config) => KINDS.includes(config.kind),
     prepare: async (config): Promise<ExecutorLaunch | null> => {
       const launch = executorLaunch(e, config);
       return launch ? { launch, finished: () => {} } : null;

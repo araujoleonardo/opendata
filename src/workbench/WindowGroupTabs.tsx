@@ -1,35 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { executeAction } from "@/platform/actions";
 import { useTx } from "@/platform/i18n";
-import type { RemoteTarget } from "@/platform/ipc";
 import { useProject } from "@/platform/project";
-import { parseRemoteLocation, recentRemotes, sameTarget, targetName } from "@/platform/remote";
 import { refreshWindowGroup, reorderedTabs, useWindowGroup } from "@/platform/windowGroups";
-import { dropIndex, Icon, IconButton, registerDropTarget, showContextMenu, startPointerDrag } from "@/ui";
+import { dropIndex, IconButton, registerDropTarget, showContextMenu, startPointerDrag } from "@/ui";
 import { notifications } from "./contributions";
 import styles from "./WindowGroupTabs.module.css";
-
-const REMOTE_KIND_LABEL: Record<RemoteTarget["kind"], string> = {
-  ssh: "SSH",
-  wsl: "WSL",
-  devContainer: "Dev Container",
-  iroh: "P2P",
-};
-
-function resolveTabRemote(root: string | null, remoteHost: string | null | undefined) {
-  const parsed = root ? parseRemoteLocation(root) : null;
-  if (!parsed) return null;
-  const host =
-    remoteHost ||
-    recentRemotes().find((x) => sameTarget(x.target, parsed.target) && x.path === parsed.path)?.host ||
-    targetName(parsed.target);
-  return {
-    kind: parsed.target.kind,
-    kindLabel: REMOTE_KIND_LABEL[parsed.target.kind],
-    host,
-    path: parsed.path,
-  };
-}
 
 const PROJECT_TAB_DRAG = "application/x-openidea-project-tab";
 
@@ -150,8 +126,6 @@ export function WindowGroupTabs() {
         data-dragging={dragging ? "" : undefined}
       >
         {tabs.map((tab, index) => {
-          const remote = resolveTabRemote(tab.root, tab.remoteHost);
-          const tabTitle = remote ? `${remote.kindLabel}: ${remote.host} — ${remote.path}` : (tab.root ?? tab.name);
           return (
             <div
               ref={(el) => {
@@ -221,7 +195,7 @@ export function WindowGroupTabs() {
                 role="tab"
                 aria-selected={tab.current}
                 tabIndex={tab.current ? 0 : -1}
-                title={tabTitle}
+                title={tab.root ?? tab.name}
                 onClick={(e) => {
                   // Mouse clicks leave focus on the clicked tab in the outgoing window, which would
                   // resurface its hover/focus controls when switching back later.
@@ -241,14 +215,6 @@ export function WindowGroupTabs() {
                 }}
               >
                 <span className={styles.name}>{tab.name}</span>
-                {remote && (
-                  <span className={styles.remoteChip} data-remote-kind={remote.kind}>
-                    <Icon name={remote.kind === "iroh" ? "p2p" : "remote"} size={12} />
-                    <span className={styles.remoteHost}>
-                      {remote.kindLabel} · {remote.host}
-                    </span>
-                  </span>
-                )}
               </button>
               <IconButton
                 icon="close"

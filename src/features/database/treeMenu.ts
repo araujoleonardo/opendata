@@ -26,7 +26,6 @@ import {
   useDatabase,
 } from "./store";
 import { readClipboardPlainText } from "@/platform/clipboard";
-import { commandSession } from "@/platform/hostCommands";
 import { projectRequest } from "./requests";
 import { dumpScope, mysqlDumpScope } from "./dumpTools";
 
@@ -133,10 +132,9 @@ function sqlScripts(n: DbNode, table: boolean): MenuItem {
   return { label: "SQL Scripts", submenu: [act("db.ddlToClipboard", n), act("db.ddlToConsole", n), sep, ...scripts] };
 }
 
-/** Export / Restore with the client tools of a PostgreSQL or MySQL node; they run on this machine, so not in remote windows. */
+/** Export / Restore with the client tools of a PostgreSQL or MySQL node; they run on this machine. */
 function dumpItems(n: DbNode, restore: boolean): MenuItem[] {
   const source = sourceById(nodeTarget(n));
-  if (commandSession()) return [];
   const [dump, load] = dumpScope(n, source)
     ? ["db.dumpWithPgDump", "db.restoreWithPgRestore"]
     : mysqlDumpScope(n, source)

@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as actions from "@/platform/actions";
 import * as ipc from "@/platform/ipc";
-import { disableRemote, enableRemote } from "@/platform/remote";
+import type { Settings } from "@/platform/ipc";
+import { useProject } from "@/platform/project";
 import { DEFAULT_SSH_CONFIG, type SshConfigValid } from "@/platform/remoteSettings";
 import * as contributions from "@/workbench/contributions";
 import * as dialogs from "@/workbench/inputDialogs";
@@ -208,18 +209,11 @@ describe("Start SSH Session connection", () => {
     await expect(openSshTerminal(config, null, 80, 24, output, changed)).rejects.toThrow("Unknown SSH host key b");
   });
 
-  it("starts a configuration saved only on the desktop in a remote window", async () => {
+  it("starts a saved configuration in a terminal tab opened by the desktop", async () => {
     const run = vi.spyOn(actions, "executeAction").mockResolvedValue(true);
-    vi.stubGlobal("__TAURI_INTERNALS__", {
-      invoke: async (cmd: string) =>
-        cmd === "settings_get_global" ? { ssh: { configs: [{ id: "work", name: "My host" }] } } : null,
-    });
-    enableRemote({
-      target: { kind: "ssh", config: "box" },
-      root: "/srv/app",
-      host: "box",
-      os: "linux",
-      commands: ["settings_get_global"],
+    const previous = useProject.getState().settings;
+    useProject.setState({
+      settings: { ssh: { configs: [{ ...DEFAULT_SSH_CONFIG, id: "work", name: "My host", host: "box" }] } } as Settings,
     });
     try {
       await startSshSession("work");
@@ -228,8 +222,7 @@ describe("Start SSH Session connection", () => {
         expect.objectContaining({ desktopPty: true, name: "My host", spawn: expect.any(Function) }),
       );
     } finally {
-      disableRemote();
-      vi.unstubAllGlobals();
+      useProject.setState({ settings: previous });
       run.mockRestore();
     }
   });
@@ -245,13 +238,6 @@ describe("Start SSH Session connection", () => {
     let answered = false;
     vi.stubGlobal("__TAURI_INTERNALS__", { transformCallback: () => 1, invoke });
     const prompt = vi.spyOn(dialogs, "promptInput").mockResolvedValue("example");
-    enableRemote({
-      target: { kind: "ssh", config: "box" },
-      root: "/srv/app",
-      host: "box",
-      os: "linux",
-      commands: ["ssh_set_secret"],
-    });
     try {
       await openSshTerminal({ ...config, saveSecret: false }, null, 80, 24, output);
       expect(invoke.mock.calls[1]?.[1]).toEqual({ id: config.id, secret: "example", save: false });
@@ -261,16 +247,14 @@ describe("Start SSH Session connection", () => {
         "ssh_open_terminal",
       ]);
     } finally {
-      disableRemote();
       vi.unstubAllGlobals();
       prompt.mockRestore();
     }
   });
 
-  // #9993: `ssh_open_terminal` is a desktop command, so the connection attempt — and the host
-  // key it left pending — lives in the desktop's SshManager, even in a remote window whose
-  // server also answers `ssh_trust_host`.
-  it("sends Trust and Connect to the desktop, not the remote server", async () => {
+  // `ssh_open_terminal` is a desktop command, so the connection attempt — and the host key it
+  // left pending — lives in the desktop's SshManager.
+  it("sends Trust and Connect to the desktop", async () => {
     let nextCallback = 1;
     const invokes: Array<{ command: string; args: Record<string, unknown> }> = [];
     vi.stubGlobal("__TAURI_INTERNALS__", {
@@ -284,25 +268,14 @@ describe("Start SSH Session connection", () => {
       },
     });
     const confirmSpy = vi.spyOn(messages, "confirm").mockResolvedValue(true);
-    enableRemote({
-      target: { kind: "ssh", config: "box" },
-      root: "/srv/app",
-      host: "box",
-      os: "linux",
-      commands: ["ssh_trust_host"],
-    });
     try {
       const keyPair = { ...DEFAULT_SSH_CONFIG, id: "box", host: "box", auth: "keyPair" } as SshConfigValid;
       const channel = {} as Parameters<typeof openSshTerminal>[4];
       await expect(openSshTerminal(keyPair, null, 80, 24, channel)).rejects.toThrow("Unknown SSH host key");
-      const trust = invokes.filter(
-        (i) => i.command === "ssh_trust_host" || (i.command === "remote_invoke" && i.args.cmd === "ssh_trust_host"),
-      );
-      expect(trust.map((i) => i.command)).toEqual(["ssh_trust_host"]);
+      const trust = invokes.filter((i) => i.command === "ssh_trust_host");
+      expect(trust).toHaveLength(1);
       expect(trust[0]!.args).toMatchObject({ id: "box" });
-      expect(invokes.some((i) => i.command === "remote_invoke" && i.args.cmd === "ssh_open_terminal")).toBe(false);
     } finally {
-      disableRemote();
       vi.unstubAllGlobals();
       confirmSpy.mockRestore();
     }

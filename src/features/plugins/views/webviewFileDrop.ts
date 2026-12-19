@@ -1,20 +1,14 @@
 /**
  * Opt-in file drag-and-drop delivery to sandboxed plugin web views and web tabs.
- * Accepts files from three sources without exposing host paths to the frame:
+ * Accepts files from two sources without exposing host paths to the frame:
  *
- * 1. OpenData Project view (`FILES_DRAG`, local or remote SSH/Iroh) and Commit
- *    Changes tree (`CHANGES_DRAG`);
- * 2. OpenData Remote Host tool window (`REMOTE_FILES_DRAG`);
- * 3. Native OS drops (`registerFileDropHandler` + Tauri `onDragDropEvent`),
- *    including macOS cross-window `dragOutRemote` file-promise drops.
+ * 1. OpenData Project view (`FILES_DRAG`) and Commit Changes tree (`CHANGES_DRAG`);
+ * 2. Native OS drops (`registerFileDropHandler` + Tauri `onDragDropEvent`).
  */
-import type { FileProbe } from "@/bindings";
 import { isDraggingOut } from "@/platform/dragOut";
-import { call, callDesktop, commands, isCancelled, isTauri } from "@/platform/ipc";
+import { call, commands, isCancelled, isTauri } from "@/platform/ipc";
 import { nativeDropPoint } from "@/platform/nativeDrop";
-import { isRemoteWindow } from "@/platform/remote";
-import { CHANGES_DRAG, FILES_DRAG, REMOTE_FILES_DRAG, registerDropTarget, type DragData } from "@/ui";
-import { maybeRemoteHostService } from "@/workbench/contributions";
+import { CHANGES_DRAG, FILES_DRAG, registerDropTarget, type DragData } from "@/ui";
 import { registerFileDropHandler } from "@/workbench/fileDrop";
 import { pluginsBackend } from "../backend";
 
@@ -24,9 +18,6 @@ export const MAX_DROPPED_FILES = 10;
 export const MAX_DROPPED_FILE_BYTES = 16 * 1024 * 1024;
 /** Hard cap on candidate paths inspected per drop (e.g., if many folders are dropped). */
 const MAX_INSPECTED_PATHS = 50;
-/** `fs_read_range` per-call cap (`ide_vfs::MAX_RANGE_LEN`, 1 MiB). */
-const RANGE_CHUNK_SIZE = 1024 * 1024;
-const RANGE_CONCURRENCY = 4;
 
 export interface DroppedWebFile {
   name: string;
@@ -38,8 +29,8 @@ function isWindowsPath(path: string): boolean {
   return /^([A-Za-z]:[\\/]|\\\\)/.test(path);
 }
 
-function droppedFileName(path: string, remote = false): string {
-  if (remote || !isWindowsPath(path)) {
+function droppedFileName(path: string): string {
+  if (!isWindowsPath(path)) {
     const trimmed = path.replace(/\/+$/, "");
     const idx = trimmed.lastIndexOf("/");
     return idx >= 0 ? trimmed.slice(idx + 1) : trimmed;
@@ -49,28 +40,12 @@ function droppedFileName(path: string, remote = false): string {
   return name || trimmed;
 }
 
-function extractDragFilePaths(data: DragData, remote = false): string[] {
+function extractDragFilePaths(data: DragData): string[] {
   if (!data.paths) return [];
   return data.paths.filter((entry) => {
     if (entry.length === 0 || entry.endsWith("/")) return false;
-    return remote || !isWindowsPath(entry) || !entry.endsWith("\\");
+    return !isWindowsPath(entry) || !entry.endsWith("\\");
   });
-}
-
-function parseRemoteDragPayload(payload: string): { server: string; paths: string[] } | null {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(payload);
-  } catch {
-    return null;
-  }
-  if (!parsed || typeof parsed !== "object") return null;
-  const { server, paths } = parsed as { server?: unknown; paths?: unknown };
-  if (typeof server !== "string" || !server || !Array.isArray(paths)) return null;
-  const valid = paths.filter(
-    (entry): entry is string => typeof entry === "string" && entry.length > 0 && !entry.endsWith("/"),
-  );
-  return valid.length ? { server, paths: valid } : null;
 }
 
 /** True when CSS-pixel point `(x, y)` lies directly on a visible, unobscured iframe. */
@@ -96,14 +71,10 @@ function isPointOverFrameHover(wrap: HTMLElement, frame: HTMLIFrameElement, x: n
   return hit === frame || hit === wrap;
 }
 
-function probeLocalFile(path: string): Promise<FileProbe> {
-  return isRemoteWindow() ? callDesktop<FileProbe>("fs_probe", { path }) : call(commands.fsProbe(path));
-}
-
 async function readLocalDroppedFile(path: string, name = droppedFileName(path)): Promise<DroppedWebFile | null> {
   try {
     if (isTauri()) {
-      const probe = await probeLocalFile(path);
+      const probe = await call(commands.fsProbe(path));
       if (probe.size > MAX_DROPPED_FILE_BYTES) return null;
     }
     const data = await pluginsBackend().readFileBytes(path);
@@ -112,39 +83,6 @@ async function readLocalDroppedFile(path: string, name = droppedFileName(path)):
   } catch {
     return null;
   }
-}
-
-async function readRemoteDroppedFile(path: string, name = droppedFileName(path, true)): Promise<DroppedWebFile | null> {
-  try {
-    const probe = await call(commands.fsProbe(path));
-    if (probe.size > MAX_DROPPED_FILE_BYTES) return null;
-    const total = probe.size;
-    if (total === 0) return { name, data: new Uint8Array(0) };
-    const offsets: number[] = [];
-    for (let off = 0; off < total; off += RANGE_CHUNK_SIZE) offsets.push(off);
-    const bytes = new Uint8Array(total);
-    let cursor = 0;
-    const workers = Array.from({ length: Math.min(RANGE_CONCURRENCY, offsets.length) }, async () => {
-      while (cursor < offsets.length) {
-        const off = offsets[cursor++]!;
-        const len = Math.min(RANGE_CHUNK_SIZE, total - off);
-        // oxlint-disable-next-line no-await-in-loop -- bounded worker pool reading 1 MiB range chunks
-        const { total: current, data } = await pluginsBackend().readFileRange(path, off, len);
-        if (current !== total || data.byteLength !== len) {
-          throw new Error(`${path} changed while reading`);
-        }
-        bytes.set(data, off);
-      }
-    });
-    await Promise.all(workers);
-    return { name, data: bytes };
-  } catch {
-    return null;
-  }
-}
-
-function readProjectDroppedFile(path: string, name?: string): Promise<DroppedWebFile | null> {
-  return isRemoteWindow() ? readRemoteDroppedFile(path, name) : readLocalDroppedFile(path, name);
 }
 
 async function collectDroppedFiles(
@@ -163,16 +101,6 @@ async function collectDroppedFiles(
     }
   }
   return out;
-}
-
-async function readRemoteHostDroppedFiles(server: string, paths: readonly string[]): Promise<DroppedWebFile[]> {
-  const service = maybeRemoteHostService();
-  if (!service) return [];
-  return collectDroppedFiles(paths, async (remotePath) => {
-    const data = await service.readRemoteFile(server, remotePath, MAX_DROPPED_FILE_BYTES);
-    if (!data || data.byteLength > MAX_DROPPED_FILE_BYTES) return null;
-    return { name: droppedFileName(remotePath, true), data };
-  });
 }
 
 function prepareTransferPayload(files: readonly DroppedWebFile[]): {
@@ -220,16 +148,11 @@ export function installWebViewFileDrop(
     });
   };
 
-  // 1 & 2. In-IDE pointer drags: Project view (local/remote), Commit Changes, and Remote Host.
+  // 1. In-IDE pointer drags: Project view and Commit Changes.
   const unregisterPointer = registerDropTarget(wrap, {
-    accepts: (type) => type === FILES_DRAG || type === REMOTE_FILES_DRAG || type === CHANGES_DRAG,
+    accepts: (type) => type === FILES_DRAG || type === CHANGES_DRAG,
     over: (data, x, y) => {
-      const droppable =
-        isPointOverFrameHover(wrap, frame, x, y) &&
-        (data.type === REMOTE_FILES_DRAG
-          ? parseRemoteDragPayload(data.payload) !== null
-          : extractDragFilePaths(data, isRemoteWindow()).length > 0);
-      setDragActive(droppable);
+      setDragActive(isPointOverFrameHover(wrap, frame, x, y) && extractDragFilePaths(data).length > 0);
     },
     leave: () => setDragActive(false),
     drop: (data, x, y) => {
@@ -237,17 +160,12 @@ export function installWebViewFileDrop(
       // `beginDrag`'s cleanup restores iframe pointer events before `session.drop`, so require
       // the iframe itself to be the hit (never sibling corner buttons inside `wrap`).
       if (!isPointOnFrame(frame, x, y)) return;
-      if (data.type === REMOTE_FILES_DRAG) {
-        const parsed = parseRemoteDragPayload(data.payload);
-        if (parsed) deliverFiles(readRemoteHostDroppedFiles(parsed.server, parsed.paths));
-        return;
-      }
-      const paths = extractDragFilePaths(data, isRemoteWindow());
-      if (paths.length) deliverFiles(collectDroppedFiles(paths, (p) => readProjectDroppedFile(p)));
+      const paths = extractDragFilePaths(data);
+      if (paths.length) deliverFiles(collectDroppedFiles(paths, (p) => readLocalDroppedFile(p)));
     },
   });
 
-  // 3. Native OS Finder / Explorer drops (and macOS cross-window file-promise drops).
+  // 2. Native OS Finder / Explorer drops (and macOS cross-window file-promise drops).
   const unregisterOsDrop = registerFileDropHandler((paths, x, y) => {
     if (!isPointOnFrame(frame, x, y)) return false;
     setDragActive(false);

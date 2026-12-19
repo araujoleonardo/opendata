@@ -11,7 +11,6 @@ import { appendLoginOutput, parseDeviceCodePrompt, type DeviceCodePrompt } from 
 import { tx } from "@/platform/i18n";
 import { call, commands } from "@/platform/ipc";
 import { openExternalUrl } from "@/platform/openUrl";
-import { isRemoteWindow } from "@/platform/remote";
 import { isWebMode } from "@/platform/webBridge";
 import { Button, Dialog, Spinner, T, copyText, selectableText } from "@/ui";
 import { embeddedTerminal, type EmbeddedTerminal } from "@/workbench/contributions";
@@ -280,7 +279,7 @@ export function CliSignInDialog({
     const { code, url, needsEnterToPoll } = devicePrompt;
     await copyText(code);
     markCopied(code);
-    if (needsEnterToPoll && (isRemoteWindow() || isWebMode()) && !sentEnterCodesRef.current.has(code)) {
+    if (needsEnterToPoll && isWebMode() && !sentEnterCodesRef.current.has(code)) {
       sentEnterCodesRef.current.add(code);
       enqueueWriteRef.current("\r");
     }

@@ -9,7 +9,6 @@ import { registerActions } from "@/platform/actions";
 import { onFileOperation } from "@/platform/fileOps";
 import { tx, useI18n } from "@/platform/i18n";
 import { emitLocalIdeEvent } from "@/platform/ipc";
-import { useRemote } from "@/platform/remote";
 import { registerMenuGroup, registerOverlay, registerProjectViewRoot } from "@/workbench/contributions";
 import { ScratchChooserHost } from "./ScratchChooser";
 import { openChooser } from "./store";
@@ -89,10 +88,6 @@ export function activate(): () => void {
     // The root's label is read once per registration: relabel it in the new language.
     useI18n.subscribe((state, previous) => {
       if (state.texts !== previous.texts && dir) showRoot(dir);
-    }),
-    // Attaching to (or leaving) a remote server moves the scratches to that host.
-    useRemote.subscribe((state, previous) => {
-      if (state.session !== previous.session && scratchesAvailable()) registerRoot();
     }),
     // The file watcher covers the project only: deleted scratches close their editors like watched files.
     onFileOperation((op) => {

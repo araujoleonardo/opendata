@@ -1,10 +1,8 @@
-/** Welcome › Projects: open a folder, clone a repository, connect remotely, or reopen a recent project. */
+/** Welcome › Projects: open a folder, clone a repository, or reopen a recent project. */
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import clsx from "clsx";
 import { executeAction, useActions } from "@/platform/actions";
 import { useProject } from "@/platform/project";
-import { useRemoteProgress } from "@/platform/remote";
-import { stageLabel } from "@/features/remote-dev/model";
 import {
   Button,
   HighlightedText,
@@ -20,7 +18,6 @@ import {
   T,
 } from "@/ui";
 import { askRemoveRecent, groupMenu, ProjectBadge, recentMenu, unavailableTitle } from "./RecentList";
-import { RemoteKindTag } from "@/workbench/ProjectBadge";
 import { openRecent, recentRows, setGroupExpanded, useRecent, type RecentMatch, type RecentRow } from "./recent";
 import { projectWindowOverride } from "@/workbench/projectWindow";
 import type { RecentProjectGroup } from "@/platform/ipc";
@@ -29,7 +26,6 @@ import { tx } from "@/platform/i18n";
 
 function HeaderButtons() {
   const canClone = useActions((s) => s.actions.has("vcs.clone"));
-  const canRemote = useActions((s) => s.actions.has("remote.connect"));
   const opening = useProject((s) => s.opening);
   const [moreOpen, setMoreOpen] = useState(false);
   const more = useRef<HTMLButtonElement>(null);
@@ -47,11 +43,7 @@ function HeaderButtons() {
     title?: string;
     available: boolean;
     disabled?: boolean;
-  }[] = [
-    open,
-    { id: "vcs.clone", label: "Clone Repository", icon: "branch", available: canClone },
-    { id: "remote.connect", label: "Remote Development", icon: "remote", available: canRemote, disabled: opening },
-  ];
+  }[] = [open, { id: "vcs.clone", label: "Clone Repository", icon: "branch", available: canClone }];
   const secondary: MenuItem[] = [
     { kind: "action", action: "file.newUntitled", label: "New File", disabled: opening },
     { kind: "action", action: "file.openFile", label: "Open File", disabled: opening },
@@ -204,11 +196,6 @@ function ProjectRow({
   onOpen: (e: MouseEvent<HTMLDivElement>) => void;
 }) {
   const opening = useRecent((s) => s.opening === m.project.path);
-  // Opening a remote project: which stage of connecting it is at.
-  const progress = useRemoteProgress((s) => (opening ? s.progress : null));
-  const stage = progress
-    ? tx(stageLabel(progress.stage)) + (progress.fraction == null ? "" : ` ${Math.round(progress.fraction * 100)}%`)
-    : null;
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (selected) ref.current?.scrollIntoView?.({ block: "nearest" });
@@ -219,7 +206,7 @@ function ProjectRow({
       id={id}
       role="option"
       aria-selected={selected}
-      title={unavailableTitle(m.project) ?? (m.remote ? `${m.remote.kindLabel}: ${m.displayPath}` : m.project.path)}
+      title={unavailableTitle(m.project) ?? m.project.path}
       className={clsx(styles.project, nested && styles.projectNested, selected && styles.projectSelected)}
       onMouseDown={(e) => e.preventDefault()}
       onClick={(e) => {
@@ -246,15 +233,8 @@ function ProjectRow({
             indices={m.nameMatch}
             tone="strong"
           />
-          {m.remote && <RemoteKindTag kind={m.remote.kind} label={m.remote.kindLabel} />}
         </span>
-        {stage ? (
-          <span className={styles.projectPath} role="status">
-            {stage}
-          </span>
-        ) : (
-          <HighlightedText className={styles.projectPath} text={m.displayPath} indices={m.pathMatch} />
-        )}
+        <HighlightedText className={styles.projectPath} text={m.displayPath} indices={m.pathMatch} />
         {m.project.branch && (
           <span className={styles.projectBranch}>
             <Icon name="branch" size={14} />

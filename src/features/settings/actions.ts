@@ -1,5 +1,4 @@
 import type { Action } from "@/platform/actions";
-import { call, commands, isTauri } from "@/platform/ipc";
 import { writeClipboardText } from "@/platform/clipboard";
 import { tx } from "@/platform/i18n";
 import { useSettingsPages } from "@/workbench/contributions";
@@ -65,28 +64,6 @@ export function settingsActions(open: (page?: string, newProjects?: boolean) => 
       icon: "sun",
       keywords: ["theme", "accent", "font size"],
       run: () => open("appearance"),
-    },
-    // Settings › Tools › Web Server's Start/Stop buttons run these. The browser workbench
-    // of `openidea-server --web` has no server of its own to start.
-    {
-      id: "webServer.start",
-      title: "Start Web Server",
-      category: "Tools",
-      keywords: ["web ide", "browser", "server"],
-      hidden: !isTauri(),
-      run: async () => {
-        await call(commands.webServerStart());
-      },
-    },
-    {
-      id: "webServer.stop",
-      title: "Stop Web Server",
-      category: "Tools",
-      keywords: ["web ide", "browser", "server"],
-      hidden: !isTauri(),
-      run: async () => {
-        await call(commands.webServerStop());
-      },
     },
   ];
 }

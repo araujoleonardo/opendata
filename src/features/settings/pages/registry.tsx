@@ -4,7 +4,6 @@ import { onLanguageListChanged } from "@/platform/languageList";
 import { registerSettingsPage, registerSettingsPages, type SettingsPageContribution } from "@/workbench/contributions";
 import { BEHAVIOR_PAGES } from "./behavior";
 import { BUILTIN_PAGES as CORE_PAGES } from "./builtins";
-import { DEPLOYMENT_PAGES } from "./deployment";
 import { EXECUTION_PAGES } from "./execution";
 import { LANGUAGE_PAGES } from "./languages";
 import { RUN_TARGET_PAGES } from "./runTargets";
@@ -12,8 +11,6 @@ import { EDITOR_PAGES, codeStyleLanguagePages } from "./editor";
 import { MCP_SERVER_PAGE } from "./mcpServer";
 import { preloadBuiltinPage } from "./lazyPage";
 import { OptionsPage } from "./OptionsPage";
-import { REMOTE_DEVELOPMENT_PAGE } from "./remoteDevelopment";
-import { WEB_SERVER_PAGE } from "./webServer";
 import { SCOPE_PAGES } from "./scopes";
 import { SETTINGS_SYNC_PAGE } from "./settingsSync";
 import { flattenOptions, specLabels, type PageSpec } from "./spec";
@@ -34,17 +31,10 @@ const BUILTIN_PAGES = [
   ...VCS_PAGES,
   ...TOOLS_PAGES,
   ...SSH_PAGES,
-  WEB_SERVER_PAGE,
 ];
 // Pages whose component another feature registers; listed here so their option labels stay searchable.
 const INDEXED_PAGES = [MCP_SERVER_PAGE];
-const DEVELOPMENT_PAGES = [
-  ...EXECUTION_PAGES,
-  ...DEPLOYMENT_PAGES,
-  ...RUN_TARGET_PAGES,
-  ...LANGUAGE_PAGES,
-  REMOTE_DEVELOPMENT_PAGE,
-];
+const DEVELOPMENT_PAGES = [...EXECUTION_PAGES, ...RUN_TARGET_PAGES, ...LANGUAGE_PAGES];
 const specs = new Map<string, PageSpec>(
   [...BUILTIN_PAGES, ...INDEXED_PAGES, ...DEVELOPMENT_PAGES].map((p) => [p.id, p]),
 );

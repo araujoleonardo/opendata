@@ -1,22 +1,13 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import type { ProjectInfo, RemoteSession, View } from "../src/bindings";
+import type { ProjectInfo, View } from "../src/bindings";
 import { createMemoryPluginsBackend, setPluginsBackend } from "../src/features/plugins/backend";
 import { PluginView } from "../src/features/plugins/views/PluginView";
 import { bumpView } from "../src/features/plugins/views/viewStore";
 import { useProject } from "../src/platform/project";
-import { useRemote } from "../src/platform/remote";
 import "../src/styles/tokens.css";
 
-const remote = (config: string): RemoteSession => ({
-  target: { kind: "ssh", config },
-  root: "/same",
-  host: config,
-  os: "linux",
-  commands: [],
-});
 useProject.setState({ project: { root: "/same" } as ProjectInfo });
-useRemote.setState({ session: remote("one") });
 
 let removed = false;
 let revision = 0;
@@ -61,20 +52,9 @@ setPluginsBackend({
 function Fixture() {
   const kind = new URLSearchParams(location.search).get("kind") === "tree" ? "tree" : "list";
   const [shown, setShown] = useState(true);
-  const [host, setHost] = useState("one");
   return (
     <>
       <button onClick={() => setShown((value) => !value)}>Toggle view</button>
-      <button
-        onClick={() => {
-          const next = host === "one" ? "two" : "one";
-          useRemote.setState({ session: remote(next) });
-          setHost(next);
-        }}
-      >
-        Switch remote host
-      </button>
-      <output aria-label="Remote host">{host}</output>
       <div style={{ height: 400, width: 900 }}>{shown && <PluginView pluginId="fixture" view={kind} detail />}</div>
     </>
   );

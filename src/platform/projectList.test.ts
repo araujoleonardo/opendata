@@ -1,20 +1,19 @@
 import { expect, it } from "vitest";
 import { groupProjects } from "./projectList";
 
-it("keeps open projects missing from history and groups by location across devices", () => {
-  const a = { name: "app", root: "/work/app", current: false, remote: null };
-  const remote = { ...a, remote: { kind: "ssh", config: "dev" } as const };
+it("keeps open projects missing from history and lists each open window once", () => {
+  const a = { name: "app", root: "/work/app", current: false };
   const local = { name: "my app", path: a.root, openedAtMs: 10, branch: "main" };
   const closed = { ...local, path: "/other/app" };
   const recent = [closed, local];
-  const groups = groupProjects(recent, [a, remote, { ...a, current: true }]);
-  expect(groups.open).toEqual([local, { path: "ssh://dev/work/app", name: "app", branch: null, openedAtMs: null }]);
+  const groups = groupProjects(recent, [a, { ...a, current: true }]);
+  expect(groups.open).toEqual([local]);
   expect(groups.recent).toEqual([closed]);
   expect(groupProjects(recent, []).recent).toEqual(recent);
 });
 
 it("matches open windows against recent history across Windows separator variants", () => {
-  const win = { name: "demo", root: "D:\\work\\demo", current: true, remote: null };
+  const win = { name: "demo", root: "D:\\work\\demo", current: true };
   const forward = { name: "demo", path: "D:/work/demo", openedAtMs: 10, branch: "main" };
   const backslash = { name: "demo", path: "D:\\work\\demo", openedAtMs: 11, branch: "main" };
 
@@ -35,15 +34,15 @@ it("keeps the newest recent-history entry when separators differ within history"
 });
 
 it("still treats differently-cased POSIX paths as distinct locations", () => {
-  const lower = { name: "demo", root: "/work/demo", current: true, remote: null };
+  const lower = { name: "demo", root: "/work/demo", current: true };
   const upper = { name: "demo", path: "/Work/Demo", openedAtMs: 10, branch: "main" };
   const groups = groupProjects([upper], [lower]);
   expect(groups.open).toEqual([{ path: "/work/demo", name: "demo", branch: null, openedAtMs: null }]);
   expect(groups.recent).toEqual([upper]);
 });
 
-it("keeps literal backslashes distinct in POSIX and remote paths", () => {
-  const rows = ["/work/a\\b", "/work/a/b", "ssh://dev/work/a\\b", "ssh://dev/work/a/b"].map((path) => ({
+it("keeps literal backslashes distinct in POSIX paths", () => {
+  const rows = ["/work/a\\b", "/work/a/b"].map((path) => ({
     path,
     name: "demo",
     openedAtMs: null,
@@ -57,7 +56,6 @@ it("folds drive letters and UNC separators when deduplicating windows", () => {
     root,
     name: "demo",
     current: false,
-    remote: null,
   }));
   expect(groupProjects([], windows).open.map((p) => p.path)).toEqual([windows[0]!.root, windows[2]!.root]);
 });

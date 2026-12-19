@@ -102,10 +102,6 @@ impl Permissions {
     }
 }
 
-pub(super) fn valid_forwarded_review(session: &str, diff: &FileDiff, path: &str, review: &DiffReview) -> bool {
-    Uuid::try_parse(session).is_ok() && Permissions::for_diff(diff, path, review).is_ok()
-}
-
 impl Shared {
     pub(super) fn register_diff_review(
         &self,

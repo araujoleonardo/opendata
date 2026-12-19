@@ -4,7 +4,6 @@ import type { ProjectInfo, ServiceTab, View } from "@/bindings";
 import { createMemoryPluginsBackend, setPluginsBackend } from "../backend";
 import { ToolWindowShownProvider, useContributions } from "@/workbench/contributions";
 import { useProject } from "@/platform/project";
-import { useRemote } from "@/platform/remote";
 import { PluginView } from "../views/PluginView";
 import { ServicePane } from "../views/ServicePane";
 import { defineBuiltinUiPoints } from "../points";
@@ -12,12 +11,10 @@ import { clearUiContributions, syncUiContributions } from "../projection";
 import { bumpView } from "../views/viewStore";
 
 const originalProject = useProject.getState().project;
-const originalRemote = useRemote.getState().session;
 afterEach(() => {
   setPluginsBackend(null);
   act(() => {
     useProject.setState({ project: originalProject });
-    useRemote.setState({ session: originalRemote });
   });
 });
 const select = (key: string) => {
@@ -265,26 +262,4 @@ it("drops queued events when their project/view has been left", async () => {
   await act(async () => finish());
   expect(b.viewEvent).toHaveBeenCalledOnce();
   expect(b.serviceDetail).not.toHaveBeenCalled();
-});
-
-it("clears detail when remote hosts use the same project path", async () => {
-  setup("list");
-  const session = (config: string) => ({
-    target: { kind: "ssh" as const, config },
-    root: "/same",
-    host: config,
-    os: "linux",
-    commands: [],
-  });
-  act(() => {
-    useProject.setState({ project: { root: "/same" } as ProjectInfo });
-    useRemote.setState({ session: session("one") });
-  });
-  render(<PluginView pluginId="p" view="list" detail />);
-  await screen.findByText("a");
-  select("a");
-  await screen.findByRole("document");
-  act(() => useRemote.setState({ session: session("two") }));
-  expect(await screen.findByText("Select an item to view details")).toBeTruthy();
-  expect(screen.queryByRole("document")).toBeNull();
 });

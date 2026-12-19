@@ -33,10 +33,7 @@ pub mod window_group;
 pub mod workspace;
 pub mod wsl;
 
-use crate::mobile;
-use crate::remote_dev;
-use crate::remote_iroh;
-use ide_host::catalogue::{Command, Placement, TrustClass};
+use ide_host::catalogue::{Command, TrustClass};
 use std::sync::LazyLock;
 
 // Desktop bodies of project-host commands (`#[command(desktop_body = …)]`), which their derived
@@ -202,13 +199,10 @@ fn catalogue() -> (tauri_specta::Commands<tauri::Wry>, Vec<Command>) {
         desktop http;
         desktop input_method;
         desktop lsp;
-        desktop mobile;
         desktop nav;
         desktop notification;
         desktop perf;
         desktop plugin;
-        desktop remote_dev;
-        desktop remote_iroh;
         desktop ssh;
         desktop vcs;
         desktop web;
@@ -239,8 +233,8 @@ macro_rules! command_names {
 }
 pub(crate) use command_names;
 
-/// Domains of the application development tools the desktop no longer offers. `openidea-server`
-/// still serves them; T6 of the reduction plan removes them.
+/// Domains of the application development tools the desktop no longer offers. T6 of the
+/// reduction plan removes them.
 const RETIRED_DOMAINS: &[&[&str]] = &[
     ide_host::__domain_assembly!(@names [crate::commands::command_names] {}),
     ide_host::__domain_build!(@names [crate::commands::command_names] {}),
@@ -258,30 +252,16 @@ const RETIRED_DOMAINS: &[&[&str]] = &[
     ide_host::__domain_xcode_files!(@names [crate::commands::command_names] {}),
     android::__desktop_domain!(@names [crate::commands::command_names] {}),
     http::__desktop_domain!(@names [crate::commands::command_names] {}),
-    mobile::__desktop_domain!(@names [crate::commands::command_names] {}),
     nav::__desktop_domain!(@names [crate::commands::command_names] {}),
-    remote_dev::__desktop_domain!(@names [crate::commands::command_names] {}),
-    remote_iroh::__desktop_domain!(@names [crate::commands::command_names] {}),
 ];
 
-/// Shared commands still used by the project tree, workspace dialog, terminal, GraphQL,
-/// HTTP proxy settings, SSH folder picker and the desktop startup probe.
-const RETAINED: &[&str] = &[
-    "android_modules",
-    "build_model",
-    "http_execute",
-    "proxy_check_connection",
-    "remote_current",
-    "remote_list",
-    "run_configs",
-    "run_system_env",
-    "scaffold_free_name",
-];
+/// Shared commands still used by GraphQL, HTTP proxy settings and the SSH folder picker. T6.4
+/// moves the first two out; `remote_list` waits for the decision on Agents › Swarm machines.
+const RETAINED: &[&str] = &["http_execute", "proxy_check_connection", "remote_list"];
 
 /// Whether the desktop refuses `command` because its tool was retired.
 pub fn retired(command: &str) -> bool {
-    command == "window_open_remote"
-        || (!RETAINED.contains(&command) && RETIRED_DOMAINS.iter().any(|domain| domain.contains(&command)))
+    !RETAINED.contains(&command) && RETIRED_DOMAINS.iter().any(|domain| domain.contains(&command))
 }
 
 /// The trust class `command` declares; `None` for a name no command has.
@@ -290,51 +270,30 @@ pub fn trust_of(command: &str) -> Option<TrustClass> {
     declarations.binary_search_by_key(&command, |c| c.name).ok().map(|i| declarations[i].trust)
 }
 
-/// The commands a remote window routes to its server: this build's project-host commands, fixed
-/// here rather than taken from the server, so a server cannot move a command to this machine.
-pub fn routed() -> Vec<&'static str> {
-    declarations().iter().filter(|c| c.placement == Placement::ProjectHost).map(|c| c.name).collect()
-}
-
 #[cfg(test)]
 mod tests {
-    /// A domain missing from `catalogue()` would run on this machine in a remote window.
-    #[test]
-    fn routes_exactly_the_commands_a_server_of_this_build_declares() {
-        let mut served = ide_host::rpc::Dispatcher::standard().commands();
-        served.sort_unstable();
-        assert_eq!(super::routed(), served);
-    }
-
     /// The database client refuses the retired tools and keeps what its views call.
     #[test]
     fn retires_application_development_commands_only() {
         for name in [
+            "android_modules",
+            "build_model",
             "build_run",
             "deploy_sync",
             "docker_snapshot",
             "http_history",
-            "iroh_pair_host",
-            "mobile_pair",
-            "remote_connect",
-            "remote_invoke",
+            "run_configs",
             "run_start",
             "scaffold_create",
-            "window_open_remote",
         ] {
             assert!(super::trust_of(name).is_some() && super::retired(name), "{name}");
         }
         for name in [
-            "android_modules",
-            "build_model",
-            "run_configs",
-            "run_system_env",
+            "fs_free_name",
+            "term_system_env",
             "http_execute",
             "proxy_check_connection",
-            "remote_current",
             "remote_list",
-            "scaffold_free_name",
-            "wsl_resolve",
             "db_sources",
             "db_execute",
             "db_test_external_tunnel",
@@ -363,24 +322,5 @@ mod tests {
         for name in ["plugin_secrets", "plugin_set_secret"] {
             assert_eq!(super::trust_of(name), Some(super::TrustClass::OutsideRestricted), "{name}");
         }
-    }
-
-    /// `openidea-server --web` serves the desktop's shell commands itself: each must be one the
-    /// desktop declares, with the same trust class, so a browser window is gated like a desktop one.
-    #[test]
-    fn web_shell_commands_match_the_desktop_declarations() {
-        let home = tempfile::tempdir().unwrap();
-        let standard = ide_host::rpc::Dispatcher::standard();
-        let mut web = ide_host::rpc::Dispatcher::standard();
-        let shell = ide_host::web_server::commands::WebShellState::new(home.path(), None, false);
-        ide_host::web_server::commands::register(&mut web, std::sync::Arc::new(shell));
-        let mismatched: Vec<_> = web
-            .commands()
-            .into_iter()
-            .filter(|name| standard.trust(name).is_none())
-            .filter(|name| super::trust_of(name) != web.trust(name))
-            .map(|name| (name, web.trust(name), super::trust_of(name)))
-            .collect();
-        assert!(mismatched.is_empty(), "(command, web, desktop): {mismatched:?}");
     }
 }

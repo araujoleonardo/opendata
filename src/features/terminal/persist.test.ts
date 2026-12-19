@@ -20,7 +20,12 @@ vi.mock("./session", () => ({
     key: string;
     state: { cwd: string; status: string; terminalId?: number | null };
     command:
-      | { program: string; args: string[]; shell?: boolean; onExit?: (code: number | null, closed: boolean) => void }
+      | {
+          program: string;
+          args: string[];
+          shell?: boolean;
+          onExit?: (code: number | null, closed: boolean) => void;
+        }
       | undefined;
     fallbackRoot: string | undefined;
     attachTerminalId: number | null | undefined;
@@ -38,7 +43,11 @@ vi.mock("./session", () => ({
       attachTerminalId?: number | null;
     }) {
       this.key = opts.key;
-      this.state = { cwd: opts.cwd, status: "idle", terminalId: opts.attachTerminalId ?? null };
+      this.state = {
+        cwd: opts.cwd,
+        status: "idle",
+        terminalId: opts.attachTerminalId ?? null,
+      };
       this.command = opts.command;
       this.fallbackRoot = opts.fallbackRoot;
       this.attachTerminalId = opts.attachTerminalId;
@@ -62,7 +71,11 @@ const state = () => useTerminals.getState();
 const names = () => state().tabs.map((t) => t.customName ?? t.name);
 const sessionOf = (key: string) =>
   getSession(key) as
-    | { state: { cwd: string }; command?: { program: string; args: string[]; shell?: boolean }; fallbackRoot?: string }
+    | {
+        state: { cwd: string };
+        command?: { program: string; args: string[]; shell?: boolean };
+        fallbackRoot?: string;
+      }
     | undefined;
 
 beforeEach(() => {
@@ -98,7 +111,9 @@ describe("terminal tab memory", () => {
   it("rejects a stored value that is not this version", () => {
     expect(decode(null)).toBeNull();
     expect(decode({ v: 2, tabs: [], layout: "g" })).toBeNull();
-    expect(decode({ v: 1, tabs: [{}], layout: "g" })).toMatchObject({ tabs: [] });
+    expect(decode({ v: 1, tabs: [{}], layout: "g" })).toMatchObject({
+      tabs: [],
+    });
     expect(decode({ v: 1, tabs: "nope", layout: "g" })).toBeNull();
   });
 
@@ -111,7 +126,13 @@ describe("terminal tab memory", () => {
     expect(state().activeTab).toBe(side);
     getSession(logs.session)!.state.cwd = "/repo/logs/today";
     useTerminals.setState((s) => ({
-      sessions: { ...s.sessions, [logs.session]: { ...s.sessions[logs.session]!, cwd: "/repo/logs/today" } },
+      sessions: {
+        ...s.sessions,
+        [logs.session]: {
+          ...s.sessions[logs.session]!,
+          cwd: "/repo/logs/today",
+        },
+      },
     }));
 
     syncTerminalProject("/other");
@@ -176,7 +197,11 @@ describe("terminal tab memory", () => {
     const [shell, command] = state().tabs;
     const started = (key: string) =>
       getSession(key) as { command?: { program: string; args: string[]; shell?: boolean } } | undefined;
-    expect(started(shell!.session)?.command).toEqual({ program: "/bin/zsh", args: [], shell: true });
+    expect(started(shell!.session)?.command).toEqual({
+      program: "/bin/zsh",
+      args: [],
+      shell: true,
+    });
     expect(started(command!.session)?.command).toBeUndefined();
     expect(getSession(command!.session)?.state.cwd).toBe("/repo/app");
     expect(command!.name).toBe("build");
@@ -214,7 +239,10 @@ describe("terminal tab memory", () => {
     const tab = newTab("/repo");
     getSession(tab.session)!.state.cwd = "/repo/gone";
     useTerminals.setState((s) => ({
-      sessions: { ...s.sessions, [tab.session]: { ...s.sessions[tab.session]!, cwd: "/repo/gone" } },
+      sessions: {
+        ...s.sessions,
+        [tab.session]: { ...s.sessions[tab.session]!, cwd: "/repo/gone" },
+      },
     }));
 
     syncTerminalProject(null);
@@ -227,7 +255,9 @@ describe("terminal tab memory", () => {
   it("releases a local project's terminals on leaving, for the project's other windows", () => {
     syncTerminalProject("/repo");
     const tab = newTab("/repo");
-    const session = getSession(tab.session) as unknown as { disposedWithKill?: unknown };
+    const session = getSession(tab.session) as unknown as {
+      disposedWithKill?: unknown;
+    };
     syncTerminalProject("/other");
     expect(session.disposedWithKill).toBe("release");
   });
@@ -238,47 +268,12 @@ describe("terminal tab memory", () => {
     adoptTerminal(7, "Local");
     adoptTerminal(7, "Local");
     expect(state().tabs).toHaveLength(2);
-    const adopted = getSession(state().tabs[1]!.session) as unknown as { attachTerminalId?: number | null };
+    const adopted = getSession(state().tabs[1]!.session) as unknown as {
+      attachTerminalId?: number | null;
+    };
     expect(adopted.attachTerminalId).toBe(7);
     syncTerminalProject(null);
     adoptTerminal(8, "Local");
     expect(state().tabs).toEqual([]);
-  });
-
-  it("reattaches live remote terminal ids without killing them on unbind and keeps two remote hosts apart", () => {
-    const scopeA = "ssh://devbox-a/home/coder/repo";
-    const scopeB = "ssh://devbox-b/home/coder/repo";
-
-    syncTerminalProject("/home/coder/repo", scopeA);
-    const tabA = newTab("/home/coder/repo");
-    renameTab(tabA.id, "watch date");
-    const sessionA = getSession(tabA.session) as unknown as {
-      state: { cwd: string; terminalId: number | null };
-      disposedWithKill?: boolean;
-    };
-    sessionA.state.terminalId = 41;
-    useTerminals.setState((s) => ({
-      sessions: { ...s.sessions, [tabA.session]: { ...s.sessions[tabA.session]!, terminalId: 41 } },
-    }));
-
-    // Leaving a remote project detaches without killing the remote PTY.
-    unbindTerminals();
-    expect(sessionA.disposedWithKill).toBe(false);
-
-    // Another remote host with the same `/home/coder/repo` path has its own tab layout.
-    syncTerminalProject("/home/coder/repo", scopeB);
-    expect(state().tabs).toEqual([]);
-    const tabB = newTab("/home/coder/repo");
-    renameTab(tabB.id, "docker compose");
-
-    // Reopening `devbox-a` restores `watch date` and reattaches to PTY 41.
-    syncTerminalProject("/home/coder/repo", scopeA);
-    expect(names()).toEqual(["watch date"]);
-    const restoredA = getSession(state().tabs[0]!.session) as unknown as {
-      attachTerminalId?: number | null;
-      state: { status: string };
-    };
-    expect(restoredA.attachTerminalId).toBe(41);
-    expect(restoredA.state.status).toBe("running");
   });
 });

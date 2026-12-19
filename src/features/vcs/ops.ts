@@ -21,7 +21,7 @@ import { cancelTask, upsertTaskSoon, useTasks } from "@/workbench/tasks";
 import { progressFraction } from "./model";
 import { saveDiffWindows } from "./diffWindowSave";
 import { flushChangelists } from "./changelists";
-import { pushHistoryRepo, rememberPushTarget } from "./pushHistory";
+import { rememberPushTarget } from "./pushHistory";
 import { describePush, formatPushOutcomes, partialPushReport, pushedCommits, type RepoPushOutcome } from "./pushReport";
 import { cancelIncomingCheck } from "./incomingRequest";
 import { githubHttpsFailureHelp } from "./githubHttpsFailure";
@@ -402,19 +402,17 @@ export async function runRemoteRound<Op extends RemoteOp>(
         continue;
       }
       const pushedTarget = root ? pushedBranch(op) : null;
-      const historyRepo = pushedTarget && root ? pushHistoryRepo(root) : null;
       const rememberTarget = async () => {
-        if (!pushedTarget || !historyRepo || !root || useProject.getState().project !== project) return;
+        if (!pushedTarget || !root || useProject.getState().project !== project) return;
         // Setting the upstream can make this destination the default during the push.
         await call(commands.vcsDefaultPushTarget(root, pushedTarget.source))
           .then((destination) => {
             const selection = destination?.selection;
             if (
               useProject.getState().project === project &&
-              pushHistoryRepo(root) === historyRepo &&
               (selection?.remote !== pushedTarget.remote || selection.target !== pushedTarget.target)
             ) {
-              rememberPushTarget(historyRepo, pushedTarget);
+              rememberPushTarget(root, pushedTarget);
             }
           })
           .catch(() => undefined);

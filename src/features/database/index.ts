@@ -21,7 +21,6 @@ import {
   type TableCommandTarget,
 } from "./tableEditorFocus";
 import { useProject } from "@/platform/project";
-import { projectLocation, useRemote } from "@/platform/remote";
 import {
   editorService,
   registerEditorDropHandler,
@@ -174,9 +173,6 @@ export function activate(): () => void {
   };
   registerConsolesRoot();
   const disposers = [
-    useRemote.subscribe((state, previous) => {
-      if (state.session !== previous.session) registerConsolesRoot();
-    }),
     onFileOperation((op) => {
       const removed =
         consolesDir && op.kind === "deleted"
@@ -350,9 +346,9 @@ export function activate(): () => void {
         keywords: ["cross-database", "join", "workspace"],
         when: "projectOpen",
         run: async ({ arg }) => {
-          const location = projectLocation(useProject.getState().project?.root);
-          if (!location) return;
-          const key = "db-workspace:" + location;
+          const root = useProject.getState().project?.root;
+          if (!root) return;
+          const key = "db-workspace:" + root;
           const current = projectRequest();
           await editorService().openInput({ kind: "db-workspace", key }, { focus: true });
           if (arg === "configure" && current()) useDatabase.setState({ workspaceSettingsRequest: key });

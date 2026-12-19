@@ -8,6 +8,12 @@ mod images;
 
 const MAX_IMAGE_BYTES: usize = 20 * 1024 * 1024;
 
+/// The environment a terminal's shell inherits: `$HOME` (else `%USERPROFILE%`) resolves `~` in links.
+#[command(trust = always)]
+pub fn term_system_env() -> std::collections::BTreeMap<String, String> {
+    ide_run::system_env()
+}
+
 #[command(trust = always)]
 pub async fn term_store_image(host: &Host, id: TerminalId, data: IpcBytes, mime: String) -> IdeResult<String> {
     if data.len() > MAX_IMAGE_BYTES {
@@ -315,5 +321,6 @@ ide_command::domain!(
     term_resize,
     term_spawn,
     term_store_image,
+    term_system_env,
     term_write,
 );

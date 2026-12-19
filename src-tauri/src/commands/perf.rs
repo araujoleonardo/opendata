@@ -160,11 +160,9 @@ fn openidea_root(pid: u32, label: String, detail: Option<String>) -> MemoryRoot 
 }
 
 #[cfg(any(target_os = "macos", test))]
-fn webview_detail(label: &str, remote: Option<(&str, &str)>, local: Option<&std::path::Path>) -> String {
+fn webview_detail(label: &str, local: Option<&std::path::Path>) -> String {
     if label.starts_with("settings") {
         "Settings".to_owned()
-    } else if let Some((name, host)) = remote {
-        format!("{name} [{host}]")
     } else {
         local.map(project_name).unwrap_or_else(|| "Welcome".to_owned())
     }
@@ -194,13 +192,8 @@ async fn webview_processes(app: &AppHandle, state: &AppState) -> Vec<MemoryRoot>
     for (label, rx) in pending {
         let Ok(Ok(pids)) = tokio::time::timeout(Duration::from_millis(500), rx).await else { continue };
         if pids.web_content != 0 {
-            let remote = state.remote_dev.get(AppState::owner_window(&label));
             let local = state.project(&label).ok();
-            let window = webview_detail(
-                &label,
-                remote.as_ref().map(|c| (c.display_name.as_str(), c.host.as_str())),
-                local.as_ref().map(|p| p.root.as_path()),
-            );
+            let window = webview_detail(&label, local.as_ref().map(|p| p.root.as_path()));
             content.entry(pids.web_content).or_default().push(window);
         }
         if pids.gpu != 0 {
@@ -273,12 +266,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn remote_webview_uses_the_project_and_host_without_a_local_project() {
-        let remote = Some(("idea", "dev@box"));
-        assert_eq!(webview_detail("project-1", remote, None), "idea [dev@box]");
-        assert_eq!(webview_detail("settings-project-1", remote, None), "Settings");
-        assert_eq!(webview_detail("main", None, Some(std::path::Path::new("/repo/idea"))), "idea");
-        assert_eq!(webview_detail("main", None, None), "Welcome");
+    fn webview_detail_names_the_settings_or_the_local_project() {
+        assert_eq!(webview_detail("settings-project-1", None), "Settings");
+        assert_eq!(webview_detail("main", Some(std::path::Path::new("/repo/idea"))), "idea");
+        assert_eq!(webview_detail("main", None), "Welcome");
     }
 
     /// Language server rows are named by the server's own workspace root, not

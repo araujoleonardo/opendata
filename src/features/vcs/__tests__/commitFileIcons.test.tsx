@@ -4,7 +4,6 @@ import type { Commit, FileStatus } from "@/bindings";
 
 const mocks = vi.hoisted(() => ({
   presentations: vi.fn(),
-  buildModel: vi.fn(),
 }));
 
 vi.mock("@/platform/ipc", async (original) => {
@@ -15,7 +14,6 @@ vi.mock("@/platform/ipc", async (original) => {
     commands: {
       ...real.commands,
       jvmFilePresentations: mocks.presentations,
-      buildModel: mocks.buildModel,
     },
   };
 });
@@ -74,7 +72,6 @@ describe("Commit changes tree file icons", () => {
   beforeEach(() => {
     localStorage.clear();
     mocks.presentations.mockReset().mockResolvedValue({ status: "ok", data: [] });
-    mocks.buildModel.mockReset().mockResolvedValue({ status: "ok", data: { maven: null, gradle: [] } });
     useProject.setState({
       project: { name: "p", root: ROOT, trusted: true, isGit: true, settings: {} } as never,
       settings: {} as never,
@@ -224,54 +221,7 @@ describe("Commit changes tree file icons", () => {
   });
 
   it("shows Project-tree directory, package, module, and excluded folder icons when grouped by directory", async () => {
-    mocks.buildModel.mockResolvedValue({
-      status: "ok",
-      data: {
-        maven: {
-          projects: [
-            {
-              dir: "",
-              pom: "pom.xml",
-              groupId: "com.acme",
-              artifactId: "root",
-              displayName: "root",
-              version: "1.0",
-              packaging: "pom",
-              parent: null,
-              modules: ["app/pom.xml"],
-              aggregated: false,
-              plugins: [],
-              dependencies: [],
-              profiles: [],
-              javaVersion: 21,
-              sourceEncoding: null,
-            },
-            {
-              dir: "app",
-              pom: "app/pom.xml",
-              groupId: "com.acme",
-              artifactId: "app",
-              displayName: "app",
-              version: "1.0",
-              packaging: "jar",
-              parent: null,
-              modules: [],
-              aggregated: true,
-              plugins: [],
-              dependencies: [],
-              profiles: [],
-              javaVersion: 21,
-              sourceEncoding: null,
-            },
-          ],
-          profiles: [],
-          syncedAt: null,
-          stale: false,
-          syncError: null,
-        },
-        gradle: [],
-      },
-    });
+    useBuildPresentation.setState({ modules: new Map([["app", "maven"]]), spring: false });
     useProjectRoots.setState({
       root: ROOT,
       detected: [

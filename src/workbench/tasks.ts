@@ -4,7 +4,6 @@ import { create } from "zustand";
 import { commands, IpcError, isTauri, onIdeEvent } from "@/platform/ipc";
 import { tx } from "@/platform/i18n";
 import { useProject } from "@/platform/project";
-import { useRemote } from "@/platform/remote";
 import { progressFraction, type ProgressSnapshot } from "./contributions/tasks";
 
 export interface BackgroundTask {
@@ -322,29 +321,6 @@ export function installTaskEvents(): () => void {
       indexing: null,
     }));
   });
-  const offRemote = useRemote.subscribe((state, previous) => {
-    const changedSession = state.session !== previous.session;
-    const lostConnection = state.lost !== null && previous.lost === null;
-    if (!previous.session || (!changedSession && !lostConnection)) return;
-
-    // The previous backend can no longer send completion events for its numeric or plugin task IDs.
-    indexBackendTask = null;
-    for (const [id, timer] of pending) {
-      if (typeof id !== "number") continue;
-      clearTimeout(timer);
-      pending.delete(id);
-      latest.delete(id);
-    }
-    useTasks.setState((s) => ({
-      tasks: s.tasks.filter(
-        (t) =>
-          typeof t.id !== "number" &&
-          t.id !== INDEX_TASK_ID &&
-          !(typeof t.id === "string" && t.id.startsWith("plugin:")),
-      ),
-      indexing: null,
-    }));
-  });
   return () => {
     disposed = true;
     indexBackendTask = null;
@@ -354,6 +330,5 @@ export function installTaskEvents(): () => void {
     a();
     b();
     offProject();
-    offRemote();
   };
 }

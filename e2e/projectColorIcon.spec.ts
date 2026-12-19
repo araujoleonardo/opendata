@@ -14,7 +14,7 @@ test("a project's own icon replaces its initials; any project's colour changes f
     const handlers = window.__ipc.handlers;
     handlers.recent_projects = () => [{ name: "billing", path: "/dev/billing", branch: null, openedAtMs: 1 }];
     handlers.recent_project_groups = () => [];
-    handlers.window_open_projects = () => [{ name: "acme-api", root: "/dev/acme-api", remote: null }];
+    handlers.window_open_projects = () => [{ name: "acme-api", root: "/dev/acme-api" }];
     // An IntelliJ project with `.idea/icon.svg`.
     handlers.fs_read_image = (args) => {
       if ((args as { path: string }).path === "/dev/billing/.idea/icon.svg") return icon;
@@ -43,71 +43,4 @@ test("a project's own icon replaces its initials; any project's colour changes f
   await expect(picker).toBeHidden();
   await expect.poll(color).not.toBe(before);
   expect(await page.evaluate(() => localStorage.getItem("openidea.tabColor.v1:/dev/acme-api"))).toBe("7");
-});
-
-test("changing a remote project's colour updates its frame and avatar while preserving tab selection", async ({
-  workbench: page,
-}) => {
-  await stubDesktop(page);
-  await page.evaluate(async () => {
-    const remoteMod = "/src/platform/remote.ts";
-    const windowGroupsMod = "/src/platform/windowGroups.ts";
-    const projectMod = "/src/platform/project.ts";
-    const { enableRemote, remoteLocation } = await import(/* @vite-ignore */ remoteMod);
-    const { useWindowGroup } = await import(/* @vite-ignore */ windowGroupsMod);
-    const { useProject } = await import(/* @vite-ignore */ projectMod);
-
-    const target = { kind: "ssh" as const, config: "coder" };
-    const remoteRoot = "/home/coder/git/acme-api";
-    const cur = useProject.getState().project;
-    if (cur) {
-      useProject.setState({ project: { ...cur, name: "acme-api", displayName: "acme-api", root: remoteRoot } });
-    }
-    enableRemote({
-      target,
-      root: remoteRoot,
-      host: "dengliu@deng-devbox.coder:22",
-      os: "linux",
-      commands: [],
-      idlePolicy: null,
-      takenOver: false,
-    });
-    useWindowGroup.setState({
-      tabs: [
-        { label: "local", name: "acme-api", root: "/Users/deng/acme-api", current: false },
-        {
-          label: "main",
-          name: "acme-api [dengliu@deng-devbox.coder:22]",
-          root: remoteLocation(target, remoteRoot),
-          current: true,
-        },
-      ],
-    });
-  });
-
-  const widget = page.getByRole("button", { name: "acme-api", exact: true });
-  const avatar = widget.locator("span[aria-hidden]").first();
-  const avatarBg = () => avatar.evaluate((el) => getComputedStyle(el).backgroundImage);
-  const beforeAvatar = await avatarBg();
-
-  const remoteTab = page.locator('[data-project-tab="main"]');
-  await expect(remoteTab).toBeVisible();
-  const tabBg = await remoteTab.evaluate((el) => getComputedStyle(el).backgroundColor);
-
-  await remoteTab.click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Change Project Color…" }).click();
-  const picker = page.getByRole("dialog", { name: "Project Color" });
-  await expect(picker).toBeVisible();
-  await picker.getByRole("radio", { name: "Rose" }).click();
-  await expect(picker).toBeHidden();
-
-  await expect.poll(avatarBg).not.toBe(beforeAvatar);
-  await expect(page.locator("[data-project-frame]")).toHaveCSS(
-    "--project-color",
-    await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--project-color-6").trim()),
-  );
-  await expect(remoteTab).toHaveCSS("background-color", tabBg);
-  expect(
-    await page.evaluate(() => localStorage.getItem("openidea.tabColor.v1:ssh://coder/home/coder/git/acme-api")),
-  ).toBe("6");
 });

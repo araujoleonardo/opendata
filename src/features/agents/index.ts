@@ -6,7 +6,6 @@
 import { createElement } from "react";
 import { registerActions } from "@/platform/actions";
 import { useProject } from "@/platform/project";
-import { projectLocation, useRemote } from "@/platform/remote";
 import { tx } from "@/platform/i18n";
 import { clearContext, setContext } from "@/platform/context";
 import { onWorkflowSettingsChange, workflowSettings } from "@/platform/workflowSettings";
@@ -144,8 +143,7 @@ export function activate(): () => void {
     if (root) void connect().catch((e: unknown) => console.warn("agents unavailable", e));
     void refreshAutomations();
   };
-  let prevLocation = projectLocation(useProject.getState().project?.root);
-  let prevSession = useRemote.getState().session;
+  let prevRoot = useProject.getState().project?.root;
   sync(useProject.getState().project?.root);
   const disposers = [
     activateTaskWindows(),
@@ -188,16 +186,13 @@ export function activate(): () => void {
       : () => {},
     useProject.subscribe((s, prev) => {
       if (s.project !== prev.project) {
-        const nextLocation = projectLocation(s.project?.root);
-        const nextSession = useRemote.getState().session;
-        const locationChanged = nextLocation !== prevLocation;
-        const sessionChanged = nextSession !== prevSession;
-        prevLocation = nextLocation;
-        prevSession = nextSession;
-        if (locationChanged && useAutomations.getState().promptEditor !== "inline") {
+        const nextRoot = s.project?.root;
+        const rootChanged = nextRoot !== prevRoot;
+        prevRoot = nextRoot;
+        if (rootChanged && useAutomations.getState().promptEditor !== "inline") {
           closeAutomationDialog();
         }
-        if (locationChanged || sessionChanged || s.project?.trusted !== prev.project?.trusted) {
+        if (rootChanged || s.project?.trusted !== prev.project?.trusted) {
           sync(s.project?.root);
           return;
         }
@@ -653,7 +648,7 @@ export function activate(): () => void {
       {
         id: "agents.automations",
         title: "Agent Automations",
-        description: "Open the Agent Automations dashboard to manage recurring local and remote schedules.",
+        description: "Open the Agent Automations dashboard to manage recurring schedules.",
         category: "Agents",
         icon: "clock",
         keywords: ["automations", "cron", "schedule", "loop", "send later", "background"],

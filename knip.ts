@@ -13,13 +13,11 @@ const config: KnipConfig = {
     "!src/editor/core/cm/freemarker/parser.terms.ts",
     "scripts/**/*.ts",
     "perf/**/*.ts",
-    "evals/**/*.ts",
     "e2e/**/*.ts",
-    "smoke/**/*.ts",
   ],
   ignoreExportsUsedInFile: true,
-  // System tools used by formatting and language smoke fixtures.
-  ignoreBinaries: ["rustfmt", "rustup", "composer", "make", "svn", "svnadmin", "p4"],
+  // System tools used by formatting scripts.
+  ignoreBinaries: ["rustfmt"],
   // Referenced from src/styles/fonts.css by @font-face url(), which the CSS compiler below
   // does not see.
   ignoreDependencies: ["@fontsource-variable/inter", "@fontsource-variable/jetbrains-mono"],

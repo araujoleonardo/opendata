@@ -1,17 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, renderHook, waitFor } from "@testing-library/react";
-import type { ProjectInfo, View, ViewEvent, ViewTreeItem } from "@/bindings";
+import type { View, ViewEvent, ViewTreeItem } from "@/bindings";
 import { serviceProviders, type ServiceTreeItem } from "@/workbench/contributions";
 import { createMemoryPluginsBackend, setPluginsBackend, type PluginsBackend } from "../backend";
 import { defineBuiltinUiPoints } from "../points";
 import { clearUiContributions, syncUiContributions } from "../projection";
 import { useProject } from "@/platform/project";
-import { useRemote } from "@/platform/remote";
 import { pluginServiceProvider } from "../views/serviceProvider";
 
 let undefinePoints: () => void = () => {};
 const originalProject = useProject.getState().project;
-const originalRemote = useRemote.getState().session;
 
 beforeEach(() => {
   undefinePoints = defineBuiltinUiPoints();
@@ -23,7 +21,6 @@ afterEach(() => {
   setPluginsBackend(null);
   act(() => {
     useProject.setState({ project: originalProject });
-    useRemote.setState({ session: originalRemote });
   });
 });
 
@@ -148,51 +145,6 @@ describe("plugin service providers", () => {
     syncUiContributions([], [plugin]);
     expect(serviceProviders().map((p) => p.id)).not.toContain("plugin.p.kube");
   });
-});
-
-const remote = (config: string) => ({
-  target: { kind: "ssh" as const, config },
-  root: "/same",
-  host: config,
-  os: "linux",
-  commands: [],
-});
-
-it("reloads Services roots when remote hosts share a project path", async () => {
-  const { b } = backend();
-  act(() => {
-    useProject.setState({ project: { root: "/same" } as ProjectInfo });
-    useRemote.setState({ session: remote("one") });
-  });
-  const provider = pluginServiceProvider("p", decl, "plugin", noMenu);
-  renderHook(() => provider.useRoots());
-  await waitFor(() => expect(b.renderView).toHaveBeenCalledTimes(1));
-  act(() => useRemote.setState({ session: remote("two") }));
-  await waitFor(() => expect(b.renderView).toHaveBeenCalledTimes(2));
-});
-
-it("drops queued Services selections after a remote host switch", async () => {
-  const { b } = backend();
-  let finish = () => {};
-  const viewEvent = vi.fn<PluginsBackend["viewEvent"]>(
-    () =>
-      new Promise<void>((resolve) => {
-        finish = resolve;
-      }),
-  );
-  setPluginsBackend({ ...b, viewEvent });
-  act(() => {
-    useProject.setState({ project: { root: "/same" } as ProjectInfo });
-    useRemote.setState({ session: remote("one") });
-  });
-  const provider = pluginServiceProvider("p", decl, "plugin", noMenu);
-  provider.select?.({ key: "plugin:p/kube/a", label: "a", icon: "folder" });
-  await waitFor(() => expect(viewEvent).toHaveBeenCalledOnce());
-  provider.select?.({ key: "plugin:p/kube/b", label: "b", icon: "folder" });
-  act(() => useRemote.setState({ session: remote("two") }));
-  finish();
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  expect(viewEvent).toHaveBeenCalledOnce();
 });
 
 it("waits for the Services selection handler before requesting its detail", async () => {

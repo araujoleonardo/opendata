@@ -23,11 +23,11 @@ import {
   useProject,
 } from "@/platform/project";
 import { confirmProjectTrust } from "@/platform/projectTrust";
+import { isRemoteLocation } from "@/platform/projectList";
 import { ask, confirm } from "@/workbench/messages";
-import { connectRemote, isRemoteWindow, parseRemoteLocation } from "@/platform/remote";
 import { holdSplash } from "@/platform/splash";
 import { editorService, maybeEditorService, notifications } from "@/workbench/contributions";
-import { chooseProjectWindow, openRemoteProject, type ProjectWindowOverride } from "@/workbench/projectWindow";
+import { chooseProjectWindow, type ProjectWindowOverride } from "@/workbench/projectWindow";
 import { openTabColorPicker } from "@/workbench/TabColorPicker";
 import { cycleWindowTab, useWindowGroup } from "@/platform/windowGroups";
 import { editorSwitching } from "@/editor/api";
@@ -58,20 +58,17 @@ function openFailed(path: string, e: unknown) {
 
 /** Opens project `path` in this window; true once it is this window's project. */
 async function openHere(path: string, failed = openFailed): Promise<boolean> {
-  if (!isRemoteWindow() && useProject.getState().project?.root === path) return true;
-  // A folder of a WSL distro runs there, not as a network folder; the window then drops untitled buffers.
-  const wsl = await commands.wslResolve(path).catch(() => null);
+  if (useProject.getState().project?.root === path) return true;
   try {
     // Asked before leaving, so Don't Open keeps the current project and its processes running.
-    if (!wsl) await confirmProjectTrust(path, "local");
+    await confirmProjectTrust(path, "local");
   } catch (e) {
     failed(path, e);
     return false;
   }
-  if (!(await confirmLeaveProject(!wsl))) return false;
+  if (!(await confirmLeaveProject(true))) return false;
   try {
-    if (wsl) await connectRemote(wsl.target, wsl.path);
-    else await openProject(path);
+    await openProject(path);
     return true;
   } catch (e) {
     maybeEditorService()?.cancelClose?.();
@@ -113,12 +110,12 @@ async function openFilesHere(files: readonly string[], positions: Positions = []
 /**
  * Opens loose `files`: in this window's local project; else a file inside a project open in
  * another window opens there and the rest in LightEdit (this window's session, the LightEdit
- * window, or this window turns into one; a remote project window gets a new one).
+ * window, or this window turns into one).
  */
 export async function openFiles(files: readonly string[]): Promise<void> {
   if (!files.length) return;
   const s = useProject.getState();
-  if (s.project && !isRemoteWindow()) return openInEditor(files);
+  if (s.project) return openInEditor(files);
   if (desktopOnly()) return;
   try {
     const here = await call(commands.windowOpenFiles([...files]));
@@ -150,11 +147,10 @@ export async function openPaths(
 /**
  * `window_open_project`. When that may create a window, the trust question is asked here
  * first (IntelliJ IDEA asks before the project frame opens): the new window would otherwise
- * show its Welcome screen under the question. A WSL folder opens as a remote project, whose
- * window asks about the distribution's folder itself.
+ * show its Welcome screen under the question.
  */
 async function openProjectWindow(path: string, newWindow: boolean, files: readonly string[] = [], inTab = false) {
-  if (newWindow && !(await commands.wslResolve(path).catch(() => null))) await confirmProjectTrust(path, "local");
+  if (newWindow) await confirmProjectTrust(path, "local");
   return call(commands.windowOpenProject(path, newWindow, [...files], inTab));
 }
 
@@ -201,8 +197,8 @@ export async function openProjectWithPolicy(
   if (desktopOnly()) return;
   const { project: current, lightEdit } = useProject.getState();
   if (!current && !lightEdit) return openProjectInWindow(path, override === "new", files, failed);
-  if (!isRemoteWindow() && current?.root === path) return openInEditor(files);
-  if (!isRemoteWindow() && current?.workspace?.projects.includes(path)) {
+  if (current?.root === path) return openInEditor(files);
+  if (current?.workspace?.projects.includes(path)) {
     await executeAction("project.reveal", path);
     return openInEditor(files);
   }
@@ -365,10 +361,6 @@ async function consumePendingLaunch(): Promise<void> {
     if (launch.project) {
       await openInEditor(files, positions);
     } else if (files.length) await openFilesHere(files, positions);
-    else if (launch.remote) {
-      const { target, path } = launch.remote;
-      await connectRemote(target, path).catch((e) => openFailed(path, e));
-    }
     if (launch.diff && !launch.diffBeforeFiles) await openCliDiff(launch.diff);
   } finally {
     await call(commands.windowCompleteLaunch());
@@ -549,12 +541,10 @@ export function windowActions(): Action[] {
         const label = typeof arg === "string" ? arg : tabs.find((tab) => tab.current)?.label;
         const tab = tabs.find((t) => t.label === label);
         if (!tab?.root) return;
-        const remote = parseRemoteLocation(tab.root);
-        const colorName = remote ? basename(remote.path) || tab.name : tab.name;
         const rect = document.querySelector(`[data-project-tab="${CSS.escape(tab.label)}"]`)?.getBoundingClientRect();
         openTabColorPicker({
           root: tab.root,
-          name: colorName,
+          name: tab.name,
           x: rect ? rect.left : window.innerWidth / 2 - 110,
           y: rect ? rect.bottom : 64,
         });
@@ -695,14 +685,17 @@ export function windowActions(): Action[] {
       run: async (c) => {
         const recent = recentProjectArg(c.arg);
         if (!recent) return;
-        // Open Recent lists Remote Development projects by their location (`ssh://host/path`).
-        const remote = parseRemoteLocation(recent.path);
-        if (!remote) return openProjectWithPolicy(recent.path, [], recent.window);
-        try {
-          await openRemoteProject(remote.target, remote.path, undefined, recent.window);
-        } catch (e) {
-          openFailed(remote.path, e);
+        // Remote Development entries (`ssh://host/path`) stay listed but cannot open here.
+        if (isRemoteLocation(recent.path)) {
+          notifications().notify({
+            level: "warning",
+            title: tx`Cannot open ${basename(recent.path)}`,
+            body: "Remote Development is not available in this app. The project stays in Recent Projects.",
+            key: `app.open:${recent.path}`,
+          });
+          return;
         }
+        return openProjectWithPolicy(recent.path, [], recent.window);
       },
     },
     {

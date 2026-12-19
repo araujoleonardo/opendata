@@ -8,7 +8,6 @@ import { executeAction } from "@/platform/actions";
 import { call, commands, isTauri } from "@/platform/ipc";
 import { isDraggingOut } from "@/platform/dragOut";
 import { useProject } from "@/platform/project";
-import { isRemoteWindow } from "@/platform/remote";
 import { nativeDropPoint } from "@/platform/nativeDrop";
 import { ipcPath } from "@/platform/paths";
 import { editorService, OWNS_FILE_DROP } from "./contributions";
@@ -69,7 +68,7 @@ export function handleFileDrop(
   if (isDraggingOut()) return Promise.resolve();
   for (const handler of fileDropHandlers) if (paths.length && handler(paths, x, y)) return Promise.resolve();
   const { project, lightEdit } = useProject.getState();
-  if (!paths.length || !(project || lightEdit) || isRemoteWindow() || dropOwnedAt(x, y)) return null;
+  if (!paths.length || !(project || lightEdit) || dropOwnedAt(x, y)) return null;
   return openDropped(paths, deps);
 }
 

@@ -2,7 +2,7 @@
  * Shared JetBrains Islands Master-Detail shell for Agents settings pages
  * (Agent Plugins, Skills, Rules & Memory, MCP External Servers).
  */
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { useContext, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import clsx from "clsx";
 import type { McpScope } from "@/bindings";
@@ -10,9 +10,7 @@ import { closeSettings, pendingChanges, useSettingsDialog } from "@/features/set
 import { settingsWindowParent } from "@/features/settings/window/bridge";
 import { executeAction, getAction } from "@/platform/actions";
 import { useProject } from "@/platform/project";
-import { Icon, SplitGroup, SplitHandle, SplitPanel, useSheetNav } from "@/ui";
-import { useFormFactor } from "@/platform/formFactor";
-import { PhoneStack } from "@/ui/PhoneStack";
+import { Icon, SplitGroup, SplitHandle, SplitPanel } from "@/ui";
 import { SettingsFormContext, editorService, useSettingsHeaderSlot } from "@/workbench/contributions";
 import styles from "./AgentMasterDetail.module.css";
 
@@ -55,9 +53,6 @@ export function SettingsHeaderPortal({ children }: { children: ReactNode }) {
   return <div className={styles.inlineTopBar}>{children}</div>;
 }
 
-type OpenedRow = { title: string; trigger: HTMLButtonElement };
-const OpenDetail = createContext<((detail: OpenedRow) => void) | null>(null);
-
 export function AgentMasterDetailShell({
   id,
   headerControls,
@@ -85,23 +80,6 @@ export function AgentMasterDetailShell({
   listMaxSize?: string;
   testId?: string;
 }) {
-  const phone = useFormFactor((s) => s.formFactor === "phone");
-  const [opened, setOpened] = useState<OpenedRow | null>(null);
-  const nav = useMemo(
-    () =>
-      phone && opened
-        ? {
-            title: opened.title,
-            backLabel: "Back",
-            back: () => {
-              setOpened(null);
-              requestAnimationFrame(() => opened.trigger.focus({ preventScroll: true }));
-            },
-          }
-        : null,
-    [phone, opened],
-  );
-  useSheetNav(nav);
   const list = (
     <div className={styles.listPane}>
       <div className={styles.listToolbar}>{listToolbar}</div>
@@ -120,21 +98,15 @@ export function AgentMasterDetailShell({
         </div>
       )}
       <div className={styles.splitWrap}>
-        {phone ? (
-          <PhoneStack detail={nav ? detail : null}>
-            <OpenDetail.Provider value={setOpened}>{list}</OpenDetail.Provider>
-          </PhoneStack>
-        ) : (
-          <SplitGroup id={id} orientation="horizontal" storageKey={`openidea.settings.${id}`}>
-            <SplitPanel id={`${id}-list`} defaultSize={listDefaultSize} minSize={listMinSize} maxSize={listMaxSize}>
-              {list}
-            </SplitPanel>
-            <SplitHandle aria-label={id} />
-            <SplitPanel id={`${id}-detail`} minSize="35%">
-              {detail}
-            </SplitPanel>
-          </SplitGroup>
-        )}
+        <SplitGroup id={id} orientation="horizontal" storageKey={`openidea.settings.${id}`}>
+          <SplitPanel id={`${id}-list`} defaultSize={listDefaultSize} minSize={listMinSize} maxSize={listMaxSize}>
+            {list}
+          </SplitPanel>
+          <SplitHandle aria-label={id} />
+          <SplitPanel id={`${id}-detail`} minSize="35%">
+            {detail}
+          </SplitPanel>
+        </SplitGroup>
       </div>
       {footerNote && (
         <div className={styles.footerNote}>
@@ -203,17 +175,13 @@ export function MasterRow({
   trailing?: ReactNode;
   onSelect: () => void;
 }) {
-  const openDetail = useContext(OpenDetail);
   return (
     <div role="listitem">
       <button
         type="button"
         className={clsx(styles.row, selected && styles.rowSelected, disabled && styles.rowDisabled)}
         aria-current={selected ? "true" : undefined}
-        onClick={(event) => {
-          onSelect();
-          openDetail?.({ title, trigger: event.currentTarget });
-        }}
+        onClick={onSelect}
       >
         {icon && <span className={styles.rowIcon}>{icon}</span>}
         <span className={styles.rowMain}>
@@ -230,7 +198,6 @@ export function MasterRow({
           )}
         </span>
         {trailing && <span className={styles.rowTrailing}>{trailing}</span>}
-        {openDetail && <Icon name="chevron-right" size={16} />}
       </button>
     </div>
   );

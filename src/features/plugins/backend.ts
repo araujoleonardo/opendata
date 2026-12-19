@@ -47,7 +47,6 @@ import type {
 import { fromBase64, toBase64 } from "@/platform/base64";
 import { choosePath } from "@/platform/choosePath";
 import { tx } from "@/platform/i18n";
-import { useRemote } from "@/platform/remote";
 import { call, commands, IpcError, isCancelled, isTauri, nextRequestId } from "@/platform/ipc";
 import type { GitActionContext } from "@/workbench/gitActions";
 import type { ProjectViewNativeNode, ProjectViewProjectionNode } from "@/workbench/projectViewPanes";
@@ -261,14 +260,7 @@ export const tauriPluginsBackend: PluginsBackend = {
   previewInstall: (path) => call(commands.pluginPreviewInstall(path)),
   installDir: (path, consent) => call(commands.pluginInstallDir(path, consent)),
   grant: (id, consent) => call(commands.pluginGrant(id, consent)),
-  chooseProgram: async (id, cap, scope, path) => {
-    const remote = !!useRemote.getState().session;
-    if (remote && path !== null) await call(commands.pluginSetCapability(id, cap, true));
-    const chosen = await call(commands.pluginChooseProgram(id, cap, scope, path));
-    if (remote && !chosen.capabilities.some((c) => c.id === cap && c.granted))
-      await call(commands.pluginSetCapability(id, cap, false));
-    return chosen;
-  },
+  chooseProgram: (id, cap, scope, path) => call(commands.pluginChooseProgram(id, cap, scope, path)),
   program: (id, program, scope) => call(commands.pluginProgram(id, program, scope)),
   pickProgram: () => choosePath({ directory: false, title: tx("Choose plugin executable") }),
   setCapability: (id, capability, granted) => call(commands.pluginSetCapability(id, capability, granted)),

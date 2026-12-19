@@ -100,10 +100,6 @@ export const commands = {
 	 *  and serialised.
 	 */
 	agentEntries: (task: string, subagent: string | null) => typedError<AgentEntry[], IdeError>(__TAURI_INVOKE("agent_entries", { task, subagent })),
-	/**  Read backwards from an exclusive entry index. An explicit start is for Find or a turn jump. */
-	agentEntriesMobile: (task: string, subagent: string | null, before: number | null, from: number | null) => typedError<MobileConversation, IdeError>(__TAURI_INVOKE("agent_entries_mobile", { task, subagent, before, from })),
-	/**  Look up the attachment in the same authorized timeline, even for a subagent or automation. */
-	agentEntryImage: (task: string, subagent: string | null, image: MobileImageRef, thumbnail: boolean) => typedError<string, IdeError>(__TAURI_INVOKE("agent_entry_image", { task, subagent, image, thumbnail })),
 	/**
 	 *  The installs agent `id`'s Executable setting can choose, with their versions, and the
 	 *  executable used for sign-in. Probes each install's `--version`.
@@ -366,11 +362,6 @@ export const commands = {
 	 *  host sees them all as one `window`); returns every task.
 	 */
 	agentSubscribe: (onEvent: Channel<AgentEvent_Deserialize>, subscriber: string) => typedError<AgentTask_Serialize[], IdeError>(__TAURI_INVOKE("agent_subscribe", { onEvent, subscriber })),
-	/**
-	 *  [`agent_subscribe`] for a phone link: `[tasks, commands, indices]` as gzip-compressed JSON, each
-	 *  distinct slash command sent once and `indices[i]` naming task `i`'s.
-	 */
-	agentSubscribeMobile: (onEvent: Channel<AgentEvent_Deserialize>, subscriber: string) => typedError<string, IdeError>(__TAURI_INVOKE("agent_subscribe_mobile", { onEvent, subscriber })),
 	/**  Swaps accepted changes in the local checkout from `from_task` to `to_task`. */
 	agentSwapAcceptedChanges: (fromTask: string, toTask: string, paths: string[] | null) => typedError<AgentAcceptOutcome, IdeError>(__TAURI_INVOKE("agent_swap_accepted_changes", { fromTask, toTask, paths })),
 	/**  Whether the project can start a Swarm. */
@@ -979,6 +970,8 @@ export const commands = {
 	 */
 	fsDeleteWithUndo: (path: string, permanently: boolean | null) => typedError<DeletionUndo, IdeError>(__TAURI_INVOKE("fs_delete_with_undo", { path, permanently })),
 	fsEntryKind: (path: string) => typedError<EntryKind, IdeError>(__TAURI_INVOKE("fs_entry_kind", { path })),
+	/**  The first of `base`, `base1`, `base2`, … that names nothing in `location` yet. */
+	fsFreeName: (location: string, base: string) => typedError<string, IdeError>(__TAURI_INVOKE("fs_free_name", { location, base })),
 	/**  Whether this host, where the window's file commands run, has a Trash for [`fs_delete`]. */
 	fsHasTrash: () => __TAURI_INVOKE<boolean>("fs_has_trash"),
 	/**
@@ -1141,28 +1134,6 @@ export const commands = {
 	 *  the chooser opens: `simctl` has no change feed, and one listing takes a fraction of a second.
 	 */
 	iosSimulators: () => typedError<IosSimulator[] | null, IdeError>(__TAURI_INVOKE("ios_simulators")),
-	/**  Lists a directory on a paired P2P host before opening a project window. */
-	irohBootstrapList: (hostId: string, path: string) => typedError<RemoteEntry[], IdeError>(__TAURI_INVOKE("iroh_bootstrap_list", { hostId, path })),
-	/**  Forgets a paired remote P2P host and drops its pooled QUIC connection. */
-	irohForgetHost: (hostId: string) => typedError<boolean, IdeError>(__TAURI_INVOKE("iroh_forget_host", { hostId })),
-	/**  Lists all remote `openidea-server` hosts paired with this desktop over iroh P2P. */
-	irohHosts: () => __TAURI_INVOKE<IrohHostInfo_Serialize[]>("iroh_hosts"),
-	/**  Associates (or clears) a local SSH configuration ID on a paired P2P host for 1-click SSH ↔ P2P switching. */
-	irohLinkSsh: (hostId: string, sshConfig: string | null) => typedError<IrohHostInfo_Serialize, IdeError>(__TAURI_INVOKE("iroh_link_ssh", { hostId, sshConfig })),
-	/**  Returns live transport details (direct P2P vs relay + RTT) if this window is on an `iroh://` remote. */
-	irohLinkStatus: () => __TAURI_INVOKE<{
-	hostId: string,
-	direct: boolean,
-	rttMs: number | null,
-	/**  True when `OPENIDEA_IROH_RELAY_URL` is configured instead of n0's rate-limited public relay. */
-	customRelay: boolean,
-} | null>("iroh_link_status"),
-	/**  Pairs the remote host of the currently active SSH window for iroh P2P in one click (no manual ticket copy). */
-	irohPairCurrentSsh: () => typedError<IrohHostInfo_Serialize, IdeError>(__TAURI_INVOKE("iroh_pair_current_ssh")),
-	/**  Pairs this desktop with a remote `openidea-server` host using a one-time `openidea-pair:…` ticket. */
-	irohPairHost: (ticket: string) => typedError<IrohHostInfo_Serialize, IdeError>(__TAURI_INVOKE("iroh_pair_host", { ticket })),
-	/**  Probes whether `host_id` can reach direct UDP P2P or falls back to a relay before switching from SSH. */
-	irohProbeHost: (hostId: string) => typedError<IrohLinkInfo, IdeError>(__TAURI_INVOKE("iroh_probe_host", { hostId })),
 	/**  Incremental build of the jdtls workspace serving `module` (e.g. before HotSwap). */
 	javaBuildWorkspace: (module: string, request: number | null) => typedError<JavaBuildStatus, IdeError>(__TAURI_INVOKE("java_build_workspace", { module, request })),
 	/**
@@ -1602,14 +1573,6 @@ export const commands = {
 	menuSetDisabled: (ids: string[]) => __TAURI_INVOKE<void>("menu_set_disabled", { ids }),
 	/**  The Remote Development projects of the frontend's recent list, for Open Recent. */
 	menuSetRemoteRecent: (projects: RemoteRecent[]) => __TAURI_INVOKE<void>("menu_set_remote_recent", { projects }),
-	/**  Stops the current pairing code from pairing anything. */
-	mobileCancelPairing: () => typedError<null, IdeError>(__TAURI_INVOKE("mobile_cancel_pairing")),
-	/**  Forgets a paired phone and drops its connection; it has to pair again. */
-	mobileDeviceRemove: (id: string) => typedError<null, IdeError>(__TAURI_INVOKE("mobile_device_remove", { id })),
-	/**  The paired phones, each with whether it is connected now. */
-	mobileDevices: () => typedError<MobileDevice[], IdeError>(__TAURI_INVOKE("mobile_devices")),
-	/**  Starts accepting phones and gives the pairing code: the current one while it works, else a new one. */
-	mobilePair: () => typedError<MobilePairing, IdeError>(__TAURI_INVOKE("mobile_pair")),
 	/**
 	 *  The file whose folder a path typed in `doc` resolves against.
 	 * 
@@ -2141,85 +2104,13 @@ export const commands = {
 	refactorPythonMentionEdits: (request: RequestId, oldName: string, newName: string, edit: WorkspaceEdit) => typedError<PythonMentionEdits, IdeError>(__TAURI_INVOKE("refactor_python_mention_edits", { request, oldName, newName, edit })),
 	/**  Undoes a file move: moves back and reverts the reference updates. */
 	refactorUndoFileMove: (id: number) => typedError<UndoOutcome, IdeError>(__TAURI_INVOKE("refactor_undo_file_move", { id })),
-	/**  Browse before connecting, using the desktop's SSH configuration even in a remote window. */
-	remoteBootstrapList: (ssh: string, path: string) => typedError<RemoteEntry[], IdeError>(__TAURI_INVOKE("remote_bootstrap_list", { ssh, path })),
-	/**  Cancels an in-flight `remote_connect` attempt without dropping an already-active remote session. */
-	remoteCancelConnect: () => __TAURI_INVOKE<void>("remote_cancel_connect"),
-	/**
-	 *  File › Remote Development: opens `path` on `target` (an SSH host, a WSL distribution, or a
-	 *  dev container, whose project folder is the container's own) in this window (installs /
-	 *  starts the server as needed).
-	 */
-	remoteConnect: (target: RemoteTarget, path: string, replace: boolean, switching: boolean, onProgress: Channel<RemoteProgress>) => typedError<RemoteProject_Serialize, IdeError>(__TAURI_INVOKE("remote_connect", { target, path, replace, switching, onProgress })),
-	/**  The remote session of this window (a settings window: its parent's), if any. */
-	remoteCurrent: () => __TAURI_INVOKE<{
-	target: RemoteTarget,
-	root: string,
-	host: string,
-	/**  `linux`, `macos` or `windows`: the OS the project's commands run on. */
-	os: string,
-	commands: string[],
-	idlePolicy?: RemoteIdlePolicy | null,
-	takenOver?: boolean,
-} | null>("remote_current"),
 	remoteDelete: (connection: FsConnection, path: string) => typedError<null, IdeError>(__TAURI_INVOKE("remote_delete", { connection, path })),
-	/**
-	 *  Compares `hostRequirements` (`cpus`, `memory`, `storage`) in a local folder's `devcontainer.json`
-	 *  with this machine and the local Docker VM before building or starting the container.
-	 */
-	remoteDevcontainerCheckRequirements: (folder: string, config: string) => typedError<HostRequirementsCheck, IdeError>(__TAURI_INVOKE("remote_devcontainer_check_requirements", { folder, config })),
-	/**
-	 *  Live limits, `docker stats` usage, configured limits, local override, pending limit removals,
-	 *  and OOM state for a dev container window. Runs on the desktop where the local Docker daemon
-	 *  lives; returns `None` for SSH / WSL windows.
-	 */
-	remoteDevcontainerResources: () => typedError<{
-	configPath: string | null,
-	container: DevContainerContainerSummary | null,
-	limits: DockerContainerLimits,
-	configuredLimits: ConfiguredResourceLimits | null,
-	/**  Active per-project, per-machine override saved by OpenIDEA, if any. */
-	localOverride: LocalResourceOverride | null,
-	/**  Applied container limits that are no longer wanted and will clear on the next Rebuild Container. */
-	pendingLimitRemoval: PendingLimitRemoval | null,
-	usage: DockerContainerStats | null,
-	oom: DevContainerOomReport | null,
-	hostRequirements: HostRequirementsCheck,
-} | null, IdeError>(__TAURI_INVOKE("remote_devcontainer_resources")),
-	/**
-	 *  Saves (or clears, when both are `None`) the per-project, per-machine local resource limit
-	 *  override and applies any positive limit changes live via `docker update` without touching
-	 *  `devcontainer.json` or Docker Compose files.
-	 */
-	remoteDevcontainerSetLimits: (cpus: number | null, memoryBytes: number | null) => typedError<DevContainerResourceStatus, IdeError>(__TAURI_INVOKE("remote_devcontainer_set_limits", { cpus, memoryBytes })),
-	remoteDisconnect: () => __TAURI_INVOKE<void>("remote_disconnect"),
 	remoteDownloadInto: (connection: FsConnection, paths: string[], target: IpcPath, request: RequestId) => typedError<TransferReport, IdeError>(__TAURI_INVOKE("remote_download_into", { connection, paths, target, request })),
-	/**
-	 *  The project view's Download to…: remote files and folders of this window's project into the
-	 *  local folder `target`, each under its own name. Like Remote Host › Download to…, nothing is
-	 *  written outside `target`, even through a local symlink inside it.
-	 */
-	remoteDownloadLocal: (paths: string[], target: string, request: RequestId, onProgress: Channel<DownloadProgress>) => typedError<TransferReport, IdeError>(__TAURI_INVOKE("remote_download_local", { paths, target, request, onProgress })),
-	/**
-	 *  Forwards `localhost:<remote_port>` of the remote host to the same port here when it is free,
-	 *  else to a free one. Nothing needs to listen there yet; connections are opened per use.
-	 */
-	remoteForwardPort: (remotePort: number) => typedError<ForwardedPort, IdeError>(__TAURI_INVOKE("remote_forward_port", { remotePort })),
-	/**  The remote ports this window forwards to this machine. */
-	remoteForwardedPorts: () => __TAURI_INVOKE<ForwardedPort[]>("remote_forwarded_ports"),
 	/**
 	 *  Read the same host-wide value for the close dialog and the idle timer: another project's
 	 *  daemon may have edited the file since this host loaded its settings.
 	 */
 	remoteIdleTimeoutMinutes: () => typedError<number, IdeError>(__TAURI_INVOKE("remote_idle_timeout_minutes")),
-	/**  A client OS file belongs to this machine even when its destination is remote. */
-	remoteImportLocal: (from: string, to: string, request: RequestId) => typedError<string[], IdeError>(__TAURI_INVOKE("remote_import_local", { from, to, request })),
-	/**
-	 *  Runs a command on the window's remote server; `args` and the result are JSON
-	 *  text. Streaming arguments are `{ "$channel": id }`; their values arrive on
-	 *  `on_channel` tagged with the id.
-	 */
-	remoteInvoke: (cmd: string, args: string, onChannel: Channel<ChannelFrame>) => typedError<string, IdeError>(__TAURI_INVOKE("remote_invoke", { cmd, args, onChannel })),
 	remoteList: (connection: FsConnection, path: string) => typedError<RemoteEntry[], IdeError>(__TAURI_INVOKE("remote_list", { connection, path })),
 	remoteMkdir: (connection: FsConnection, path: string) => typedError<null, IdeError>(__TAURI_INVOKE("remote_mkdir", { connection, path })),
 	remoteOf: (path: IpcPath) => __TAURI_INVOKE<[FsConnection, string] | null>("remote_of", { path }),
@@ -2227,23 +2118,6 @@ export const commands = {
 	remoteReadBytes: (connection: FsConnection, path: string, maxBytes: number) => typedError<string, IdeError>(__TAURI_INVOKE("remote_read_bytes", { connection, path, maxBytes })),
 	remoteRename: (connection: FsConnection, from: string, to: string) => typedError<null, IdeError>(__TAURI_INVOKE("remote_rename", { connection, from, to })),
 	remoteResolveRoot: (connection: FsConnection, path: string) => typedError<string, IdeError>(__TAURI_INVOKE("remote_resolve_root", { connection, path })),
-	/**
-	 *  Stops this window's remote project on its `openidea-server`, terminating its terminals, runs,
-	 *  language servers and agent sessions, then disconnects. The server exits when it has nothing
-	 *  else to serve: no other window's project, and no paired phone it lets in.
-	 * 
-	 *  Returns once the daemon accepts the request: from then on it refuses every command and
-	 *  finishes stopping its processes on its own, which can take longer than the window should wait.
-	 */
-	remoteStopBackend: () => typedError<null, IdeError>(__TAURI_INVOKE("remote_stop_backend")),
-	/**  Stops forwarding `remote_port` of `host` (`None`: the remote host itself). */
-	remoteStopForwarding: (remotePort: number, host: string | null) => typedError<null, IdeError>(__TAURI_INVOKE("remote_stop_forwarding", { remotePort, host })),
-	/**  Forgets a trusted folder of the window's remote host on this machine. */
-	remoteTrustRemoveLocation: (folder: string) => typedError<null, IdeError>(__TAURI_INVOKE("remote_trust_remove_location", { folder })),
-	/**  Records the user's trust decision for the window's remote project on this machine. */
-	remoteTrustSet: (trusted: boolean, folder: boolean) => typedError<null, IdeError>(__TAURI_INVOKE("remote_trust_set", { trusted, folder })),
-	/**  This machine's trust decision for the window's remote project (see [`Connection::authorize`]). */
-	remoteTrustStatus: () => typedError<TrustStatus, IdeError>(__TAURI_INVOKE("remote_trust_status")),
 	remoteUploadInto: (connection: FsConnection, paths: IpcPath[], target: string, replace: boolean, request: RequestId) => typedError<TransferReport, IdeError>(__TAURI_INVOKE("remote_upload_into", { connection, paths, target, replace, request })),
 	removeRecent: (path: string) => typedError<null, IdeError>(__TAURI_INVOKE("remove_recent", { path })),
 	removeRecentProject: (path: string) => typedError<null, IdeError>(__TAURI_INVOKE("remove_recent_project", { path })),
@@ -2330,8 +2204,6 @@ export const commands = {
 	runStart: (config: RunConfig_Deserialize, onOutput: Channel<OutputChunk>, request: number | null) => typedError<RunInfo, IdeError>(__TAURI_INVOKE("run_start", { config, onOutput, request })),
 	runStdin: (id: RunId, data: string) => typedError<null, IdeError>(__TAURI_INVOKE("run_stdin", { id, data })),
 	runStop: (id: RunId) => typedError<null, IdeError>(__TAURI_INVOKE("run_stop", { id })),
-	/**  The environment runs inherit when "Include system environment variables" is on. */
-	runSystemEnv: () => __TAURI_INVOKE<{ [key in string]: string }>("run_system_env"),
 	/**  Configuration templates: per-type defaults applied to new configurations. */
 	runTemplates: () => typedError<RunConfig_Serialize[], IdeError>(__TAURI_INVOKE("run_templates")),
 	/**
@@ -2386,8 +2258,6 @@ export const commands = {
 	 *  trusted. Cancellable with `cancel_request(request)`; a failed or cancelled run leaves nothing.
 	 */
 	scaffoldCreate: (req: CreateRequest, request: RequestId, onEvent: Channel<ScaffoldEvent>) => typedError<IpcPath, IdeError>(__TAURI_INVOKE("scaffold_create", { req, request, onEvent })),
-	/**  The first of `base`, `base1`, `base2`, … that names nothing in `location` yet. */
-	scaffoldFreeName: (location: string, base: string) => typedError<string, IdeError>(__TAURI_INVOKE("scaffold_free_name", { location, base })),
 	/**
 	 *  The fields a generator's project service adds for `values`; cancellable with
 	 *  `cancel_request(request)`.
@@ -2869,6 +2739,8 @@ export const commands = {
 	 */
 	termSpawn: (options: TerminalOptions, onOutput: Channel<string>) => typedError<TerminalInfo, IdeError>(__TAURI_INVOKE("term_spawn", { options, onOutput })),
 	termStoreImage: (id: TerminalId, data: IpcBytes, mime: string) => typedError<string, IdeError>(__TAURI_INVOKE("term_store_image", { id, data, mime })),
+	/**  The environment a terminal's shell inherits: `$HOME` (else `%USERPROFILE%`) resolves `~` in links. */
+	termSystemEnv: () => __TAURI_INVOKE<{ [key in string]: string }>("term_system_env"),
 	termWrite: (id: TerminalId, data: string) => typedError<null, IdeError>(__TAURI_INVOKE("term_write", { id, data })),
 	/**
 	 *  Settings › Toolchains: which executable each tool of `toolchain` resolves to, and its version.
@@ -3273,8 +3145,6 @@ export const commands = {
 	 *  other stylesheets (from the index, so kept up to date as files change).
 	 */
 	webCssVariables: (doc: DocId) => typedError<CssVariable[], IdeError>(__TAURI_INVOKE("web_css_variables", { doc })),
-	/**  Answers an `IdeEvent::FileApiConfirm` prompt (`allowed`: true to open, false to cancel). */
-	webFileApiConfirm: (id: number, allowed: boolean) => __TAURI_INVOKE<void>("web_file_api_confirm", { id, allowed }),
 	/**  The web reference at `pos` of `doc` and its targets; `None` when there is no reference. */
 	webGoto: (doc: DocId, pos: Pos) => typedError<{
 	reference: WebReference,
@@ -3282,17 +3152,6 @@ export const commands = {
 } | null, IdeError>(__TAURI_INVOKE("web_goto", { doc, pos })),
 	/**  Opens `url` in `browser` (an id from `web_browsers`), or the default browser. */
 	webOpen: (url: string, browser: string | null) => typedError<null, IdeError>(__TAURI_INVOKE("web_open", { url, browser })),
-	/**  Opens the running web IDE server in a browser, signed in with this run's access token. */
-	webServerOpen: (browser: string | null) => typedError<null, IdeError>(__TAURI_INVOKE("web_server_open", { browser })),
-	/**
-	 *  Starts the web IDE server (Settings › Tools › Web Server) with a profile of its own in
-	 *  this app's data directory.
-	 */
-	webServerStart: () => typedError<WebServerStatus, IdeError>(__TAURI_INVOKE("web_server_start")),
-	/**  Whether the web IDE server the app started runs, and where. */
-	webServerStatus: () => typedError<WebServerStatus, IdeError>(__TAURI_INVOKE("web_server_status")),
-	/**  Stops the web IDE server. */
-	webServerStop: () => typedError<null, IdeError>(__TAURI_INVOKE("web_server_stop")),
 	/**  Whether `url` (a server on this machine) answers with an HTML document, i.e. has a page to open. */
 	webServesPage: (url: string) => typedError<boolean, IdeError>(__TAURI_INVOKE("web_serves_page", { url })),
 	/**  Paths in an HTML document or stylesheet that name no existing file. */
@@ -3318,12 +3177,6 @@ export const commands = {
 	 *  with whether a target took the files.
 	 */
 	windowDragFiles: (paths: string[]) => typedError<boolean, IdeError>(__TAURI_INVOKE("window_drag_files", { paths })),
-	/**
-	 *  Drags remote files and folders out of `window` as OS file promises (`NSFilePromiseProvider` on
-	 *  macOS). Resolves as soon as the drag gesture ends; when accepted by Finder or another app,
-	 *  promised items download asynchronously over SFTP with cancellable status-bar progress.
-	 */
-	windowDragRemoteFiles: (source: RemoteDragSource, items: RemoteDragItem[]) => typedError<boolean, IdeError>(__TAURI_INVOKE("window_drag_remote_files", { source, items })),
 	/**  Releases the interactive prompt turn held by this window. */
 	windowEndPrompt: () => __TAURI_INVOKE<void>("window_end_prompt"),
 	/**
@@ -3338,7 +3191,7 @@ export const commands = {
 	windowGroupClose: (label: string) => typedError<null, IdeError>(__TAURI_INVOKE("window_group_close", { label })),
 	/**  Closes several project tabs one by one (each asks about its own unsaved changes), then selects `keep`. */
 	windowGroupCloseTabs: (keep: string, labels: string[]) => typedError<null, IdeError>(__TAURI_INVOKE("window_group_close_tabs", { keep, labels })),
-	windowGroupCurrent: () => typedError<WindowTab_Serialize[], IdeError>(__TAURI_INVOKE("window_group_current")),
+	windowGroupCurrent: () => typedError<WindowTab[], IdeError>(__TAURI_INVOKE("window_group_current")),
 	windowGroupDetach: (label: string) => typedError<null, IdeError>(__TAURI_INVOKE("window_group_detach", { label })),
 	/**
 	 *  Adds window `label` to this window's group as a new project tab and selects it. Unlike
@@ -3364,16 +3217,6 @@ export const commands = {
 	 */
 	windowOpenComparison: (comparison: ComparisonLaunch, background: string | null) => typedError<null, IdeError>(__TAURI_INVOKE("window_open_comparison", { comparison, background })),
 	/**
-	 *  Opens this window's Remote Development window (or focuses it). `background` (`#rrggbb`)
-	 *  paints a new window until its page has loaded.
-	 */
-	windowOpenConnect: (background: string | null) => typedError<null, IdeError>(__TAURI_INVOKE("window_open_connect", { background })),
-	/**
-	 *  Opens this window's Sync with Deployed window comparing `paths` with `server` (or hands them
-	 *  to the open one). `background` (`#rrggbb`) paints a new window until its page has loaded.
-	 */
-	windowOpenDeployment: (server: string, paths: string[], background: string | null) => typedError<null, IdeError>(__TAURI_INVOKE("window_open_deployment", { server, paths, background })),
-	/**
 	 *  Opens a window showing `diff` next to this window ("Show Diff in New Window").
 	 *  `background` (`#rrggbb`) paints it until its page has loaded.
 	 */
@@ -3392,7 +3235,7 @@ export const commands = {
 	/**
 	 *  Loose `files` opened from a window without a local project: a file inside a local project
 	 *  open in some window goes to that window, the others to the LightEdit window (this one,
-	 *  another, or a new one from a remote project window). Returns the files this window opens
+	 *  another, or a new one). Returns the files this window opens
 	 *  itself, in LightEdit.
 	 */
 	windowOpenFiles: (files: string[]) => typedError<IpcPath[], IdeError>(__TAURI_INVOKE("window_open_files", { files })),
@@ -3411,11 +3254,6 @@ export const commands = {
 	windowOpenProject: (path: string, newWindow: boolean, files: string[], inTab: boolean) => typedError<OpenOutcome, IdeError>(__TAURI_INVOKE("window_open_project", { path, newWindow, files, inTab })),
 	/**  Projects open in project windows, in window order (title bar project widget). */
 	windowOpenProjects: () => typedError<OpenProject[], IdeError>(__TAURI_INVOKE("window_open_projects")),
-	/**
-	 *  [`window_open_project`] for folder `path` of `target` (an SSH host or a WSL distribution;
-	 *  Remote Development); a new window connects itself.
-	 */
-	windowOpenRemote: (target: RemoteTarget, path: string, newWindow: boolean, inTab: boolean) => typedError<OpenOutcome, IdeError>(__TAURI_INVOKE("window_open_remote", { target, path, newWindow, inTab })),
 	/**
 	 *  Opens this window's Settings window on `page` (or focuses it and navigates);
 	 *  `new_projects` edits the global layer only ("Settings for New Projects").
@@ -3456,8 +3294,6 @@ export const commands = {
 	 *  window's project or (without one) in LightEdit.
 	 */
 	files: IpcPath[],
-	/**  Remote project to open (Remote Development). */
-	remote: RemoteLaunch | null,
 	/**  Settings windows: the page to show. */
 	settingsPage: string | null,
 	/**  Settings windows: edit the global layer only ("Settings for New Projects"). */
@@ -3472,8 +3308,6 @@ export const commands = {
 	diff: DiffFilesLaunch | null,
 	/**  Files requested after the pending diff take focus after it opens. */
 	diffBeforeFiles: boolean,
-	/**  Deployment windows: the server and local selection to compare. */
-	deployment: DeploymentLaunch | null,
 	/**  Editor windows: the file to show (Open in New Window → lightweight aux editor). */
 	editor: EditorLaunch_Serialize | null,
 	/**  Get from VCS windows: the repository URL to fill in. */
@@ -3507,14 +3341,6 @@ export const commands = {
 	 *  service starts, so the wait is bounded.
 	 */
 	wslDistros: () => typedError<string[], IdeError>(__TAURI_INVOKE("wsl_distros")),
-	/**
-	 *  The WSL project a `\\wsl.localhost\<distro>\…` folder stands for, so the frontend opens it
-	 *  through the distro and not as a network folder. `None` for any other path.
-	 */
-	wslResolve: (path: string) => __TAURI_INVOKE<{
-	target: RemoteTarget,
-	path: string,
-} | null>("wsl_resolve", { path }),
 	/**
 	 *  The active Xcode's app icon as a PNG `data:` URL (macOS), for the New Project wizard's Xcode
 	 *  Project entry; `None` without Xcode or elsewhere, and the wizard draws its own glyph.
@@ -7394,12 +7220,6 @@ export type ChangelistState = {
 	files?: { [key in string]: string },
 };
 
-/**  A value for one streaming argument of a remote command (`data`: JSON text). */
-export type ChannelFrame = {
-	id: number,
-	data: string,
-};
-
 /**
  *  How Checkout treats local changes that the switch would overwrite (IDEA's Smart
  *  Checkout dialog).
@@ -9498,13 +9318,6 @@ export type DeploymentGroup = {
 	servers?: string[],
 };
 
-/**  Local files to compare with a deployment server (Sync with Deployed). */
-export type DeploymentLaunch = {
-	/**  Deployment server id. */
-	server: string,
-	paths: IpcPath[],
-};
-
 export type DeploymentMapping = {
 	/**  Project-relative folder, or absolute inside the project; empty = the project root. */
 	local?: string,
@@ -10191,13 +10004,6 @@ export type DotnetTestDiscovery = {
 	/**  The build's errors when the project does not build; its tests are not listed then. */
 	error: string | null,
 	tests: DiscoveredTest[],
-};
-
-/**  One file of a [`remote_download_local`] transfer starting: `done` of `total` files are finished. */
-export type DownloadProgress = {
-	path: string,
-	done: number,
-	total: number,
 };
 
 /**  An item of a frontend-listed menu slot. */
@@ -11329,17 +11135,6 @@ export type FormatterChoice = {
 	id: string,
 	name: string,
 	languages: string[],
-};
-
-/**  A port of the remote host reachable on this machine at `localhost:local_port`. */
-export type ForwardedPort = {
-	remotePort: number,
-	localPort: number,
-	/**
-	 *  The host the port belongs to, as a dev container reaches it (a Compose service from
-	 *  `forwardPorts`); `None` for the remote host itself.
-	 */
-	host: string | null,
 };
 
 export type FsConnection = { kind: "sftp"; ssh: string } | 
@@ -13055,34 +12850,6 @@ export type IpcBytes = string;
 /**  A path field of an IPC type. */
 export type IpcPath = string;
 
-/**  Summary of a paired P2P remote host exposed to the frontend. */
-export type IrohHostInfo = IrohHostInfo_Serialize | IrohHostInfo_Deserialize;
-
-/**  Summary of a paired P2P remote host exposed to the frontend. */
-export type IrohHostInfo_Deserialize = {
-	id: string,
-	name: string,
-	pairedAt: number,
-	sshConfig?: string | null,
-};
-
-/**  Summary of a paired P2P remote host exposed to the frontend. */
-export type IrohHostInfo_Serialize = {
-	id: string,
-	name: string,
-	pairedAt: number,
-	sshConfig?: string | null,
-};
-
-/**  Live transport diagnostics for an active or probed `iroh://` remote host. */
-export type IrohLinkInfo = {
-	hostId: string,
-	direct: boolean,
-	rttMs: number | null,
-	/**  True when `OPENIDEA_IROH_RELAY_URL` is configured instead of n0's rate-limited public relay. */
-	customRelay: boolean,
-};
-
 export type Isolation = 
 /**  A new git worktree on its own branch. */
 "worktree" | 
@@ -13651,8 +13418,6 @@ export type Launch_Deserialize = {
 	 *  window's project or (without one) in LightEdit.
 	 */
 	files: IpcPath[],
-	/**  Remote project to open (Remote Development). */
-	remote: RemoteLaunch | null,
 	/**  Settings windows: the page to show. */
 	settingsPage: string | null,
 	/**  Settings windows: edit the global layer only ("Settings for New Projects"). */
@@ -13667,8 +13432,6 @@ export type Launch_Deserialize = {
 	diff?: DiffFilesLaunch | null,
 	/**  Files requested after the pending diff take focus after it opens. */
 	diffBeforeFiles?: boolean,
-	/**  Deployment windows: the server and local selection to compare. */
-	deployment?: DeploymentLaunch | null,
 	/**  Editor windows: the file to show (Open in New Window → lightweight aux editor). */
 	editor?: EditorLaunch_Deserialize | null,
 	/**  Get from VCS windows: the repository URL to fill in. */
@@ -13684,8 +13447,6 @@ export type Launch_Serialize = {
 	 *  window's project or (without one) in LightEdit.
 	 */
 	files: IpcPath[],
-	/**  Remote project to open (Remote Development). */
-	remote: RemoteLaunch | null,
 	/**  Settings windows: the page to show. */
 	settingsPage: string | null,
 	/**  Settings windows: edit the global layer only ("Settings for New Projects"). */
@@ -13700,8 +13461,6 @@ export type Launch_Serialize = {
 	diff: DiffFilesLaunch | null,
 	/**  Files requested after the pending diff take focus after it opens. */
 	diffBeforeFiles: boolean,
-	/**  Deployment windows: the server and local selection to compare. */
-	deployment: DeploymentLaunch | null,
 	/**  Editor windows: the file to show (Open in New Window → lightweight aux editor). */
 	editor: EditorLaunch_Serialize | null,
 	/**  Get from VCS windows: the repository URL to fill in. */
@@ -14998,42 +14757,6 @@ export type MethodSignature = {
 	delegateSupported?: boolean,
 };
 
-export type MobileConversation = {
-	/**  Absolute index of the first entry in the compressed page. */
-	start: number,
-	entries: string,
-	images: MobileImageRef[],
-	/**  Earlier turn markers for navigation, sent only on opening the conversation. */
-	earlier: ([number, string])[],
-};
-
-export type MobileDevice = {
-	id: string,
-	name: string,
-	/**  Milliseconds since the Unix epoch. */
-	pairedAtMs: number | null,
-	online: boolean,
-};
-
-export type MobileImageRef = {
-	entry: number,
-	index: number,
-	hash: string,
-	width: number,
-	height: number,
-};
-
-/**  A pairing code to show as a QR code. */
-export type MobilePairing = {
-	/**  What the QR code holds (`openidea-pair:…`). */
-	ticket: string,
-	/**  The QR code as an SVG document. */
-	qrSvg: string,
-	expiresInSecs: number,
-	/**  This desktop's name, as the phone shows it. */
-	desktop: string,
-};
-
 /**  Tools › Mobile Pairing: how phones pair with this machine (`[mobile]`). */
 export type MobileSettings = {
 	/**
@@ -15374,8 +15097,6 @@ export type OpenProject = {
 	root: string,
 	/**  Open in the calling window. */
 	current: boolean,
-	/**  Where the project lives when the window is connected to a remote host (`root` is then a path there). */
-	remote: RemoteTarget | null,
 };
 
 /**  A file opened in the workspace (`p4 opened`, with its resolve state). */
@@ -17310,20 +17031,6 @@ export type RemoteDevelopmentSettings = {
 	idleTimeoutMinutes?: number,
 };
 
-/**  One remote file or folder offered to another app as a file promise. */
-export type RemoteDragItem = {
-	path: string,
-	name: string,
-	isDir: boolean,
-};
-
-/**  Where promised remote drag-out files are downloaded from. */
-export type RemoteDragSource = 
-/**  Active SSH remote development project of this window. */
-{ kind: "remoteProject" } | 
-/**  Desktop-managed filesystem connection (Remote Host: Deployment server or SSH configuration). */
-{ kind: "connection"; connection: FsConnection };
-
 /**  Manage Remotes edits. */
 export type RemoteEdit = { op: "add"; name: string; url: string } | { op: "remove"; name: string } | 
 /**  Renames `name` to `new_name` (when different) and sets its URL. */
@@ -17341,17 +17048,6 @@ export type RemoteEntry = {
 	mtime: number | null,
 	/**  `rwxr-xr-x`. */
 	permissions: string,
-};
-
-/**  Advertised only by a persistent backend with an editable idle timeout. */
-export type RemoteIdlePolicy = {
-	overrideSeconds: number | null,
-};
-
-/**  A project folder on an SSH host, in a WSL distribution or in a dev container. */
-export type RemoteLaunch = {
-	target: RemoteTarget,
-	path: string,
 };
 
 export type RemoteOp = { op: "fetch"; 
@@ -17397,39 +17093,6 @@ rebase: boolean | null; options: MergeOptions };
 
 export type RemoteOpReport = PushReport | FetchReport | UpdateReport;
 
-export type RemoteProgress = {
-	stage: RemoteStage,
-	fraction: number | null,
-};
-
-export type RemoteProject = RemoteProject_Serialize | RemoteProject_Deserialize;
-
-export type RemoteProject_Deserialize = {
-	target: RemoteTarget,
-	root: string,
-	/**  `user@host:port` of the SSH configuration; the distribution name for WSL. */
-	host: string,
-	serverVersion: string,
-	os: string,
-	idlePolicy?: RemoteIdlePolicy | null,
-	/**  Commands routed to the server (the rest run locally). */
-	commands: string[],
-	project: ProjectInfo_Deserialize,
-};
-
-export type RemoteProject_Serialize = {
-	target: RemoteTarget,
-	root: string,
-	/**  `user@host:port` of the SSH configuration; the distribution name for WSL. */
-	host: string,
-	serverVersion: string,
-	os: string,
-	idlePolicy?: RemoteIdlePolicy | null,
-	/**  Commands routed to the server (the rest run locally). */
-	commands: string[],
-	project: ProjectInfo_Serialize,
-};
-
 /**
  *  A recent Remote Development project (SSH, WSL, Dev Container), kept by the frontend: Open
  *  Recent lists it among the local projects, as Manage Projects does.
@@ -17441,30 +17104,6 @@ export type RemoteRecent = {
 	/**  Where it lives, as shown after the name (`me@host:/srv/app`). */
 	detail: string,
 	openedAtMs: number | null,
-};
-
-export type RemoteSession = RemoteSession_Serialize | RemoteSession_Deserialize;
-
-export type RemoteSession_Deserialize = {
-	target: RemoteTarget,
-	root: string,
-	host: string,
-	/**  `linux`, `macos` or `windows`: the OS the project's commands run on. */
-	os: string,
-	commands: string[],
-	idlePolicy?: RemoteIdlePolicy | null,
-	takenOver?: boolean,
-};
-
-export type RemoteSession_Serialize = {
-	target: RemoteTarget,
-	root: string,
-	host: string,
-	/**  `linux`, `macos` or `windows`: the OS the project's commands run on. */
-	os: string,
-	commands: string[],
-	idlePolicy?: RemoteIdlePolicy | null,
-	takenOver?: boolean,
 };
 
 export type RemoteSkillBrowseResult = {
@@ -17507,25 +17146,6 @@ export type RemoteSkillPreview = {
 	alreadyInstalledUser: boolean,
 	alreadyInstalledWorkspace: boolean,
 };
-
-/**  Where [`remote_connect`] is (`fraction`: 0..1 of a download / upload). */
-export type RemoteStage = "connecting" | 
-/**  `devcontainer up`: building or starting the container. */
-"container" | "checking" | "downloading" | "uploading" | "starting" | "opening";
-
-/**  Where a remote project lives and how the server there is reached. */
-export type RemoteTarget = 
-/**  The host of SSH configuration `config`. */
-{ kind: "ssh"; config: string } | 
-/**  A WSL distribution on this machine. */
-{ kind: "wsl"; distro: string } | 
-/**
- *  The dev container of local folder `folder`, built and started with the Dev Containers CLI;
- *  `config` is its `devcontainer.json`, relative to the folder (empty = the default one).
- */
-{ kind: "devContainer"; folder: string; config: string } | 
-/**  A paired remote `openidea-server` host reachable over iroh P2P (`host`: its EndpointId). */
-{ kind: "iroh"; host: string };
 
 export type Renamed = {
 	/**  Indexed names always require preview, including a single-file rename. */
@@ -18699,7 +18319,6 @@ export type SettingsWindowInit = SettingsWindowInit_Serialize | SettingsWindowIn
 
 export type SettingsWindowInit_Deserialize = {
 	launch: Launch_Deserialize | null,
-	remote: RemoteSession_Deserialize | null,
 	project: ProjectInfo_Deserialize | null,
 	globalSettings: Settings_Deserialize,
 	updates: boolean,
@@ -18707,7 +18326,6 @@ export type SettingsWindowInit_Deserialize = {
 
 export type SettingsWindowInit_Serialize = {
 	launch: Launch_Serialize | null,
-	remote: RemoteSession_Serialize | null,
 	project: ProjectInfo_Serialize | null,
 	globalSettings: Settings_Serialize,
 	updates: boolean,
@@ -21256,15 +20874,6 @@ export type WebServerSettings = {
 	host?: string | null,
 };
 
-/**  Whether the web server the desktop app started runs, and where it listens. */
-export type WebServerStatus = {
-	running: boolean,
-	/**  Browser URL of the running server (without the access token). */
-	url: string | null,
-	/**  The last start failure. */
-	error: string | null,
-};
-
 /**  A plugin-owned web editor tab (`views.open-web-tab`, API 1.23). */
 export type WebTab = {
 	tabId: string,
@@ -21347,22 +20956,11 @@ export type WindowRequest_Serialize =
 /**  Run, debug, or save a Maven goal configuration in the invoking window (API 1.23). */
 ({ kind: "mavenRun"; pom: string; goals: string[]; debug: boolean; name: string | null; saveConfiguration: boolean }) & { args?: never; comparison?: never; config?: never; configId?: never; cwd?: never; draft?: never; env?: never; id?: never; key?: never; operation?: never; program?: never; project?: never; tab?: never; title?: never };
 
-export type WindowTab = WindowTab_Serialize | WindowTab_Deserialize;
-
-export type WindowTab_Deserialize = {
+export type WindowTab = {
 	label: string,
 	name: string,
 	root: IpcPath | null,
 	current: boolean,
-	remoteHost?: string | null,
-};
-
-export type WindowTab_Serialize = {
-	label: string,
-	name: string,
-	root: IpcPath | null,
-	current: boolean,
-	remoteHost?: string | null,
 };
 
 /**  A workbench event delivered to plugins. */

@@ -116,7 +116,7 @@ vi.mock("@/platform/ipc", async (original) => {
       scaffoldOptions: mocks.options,
       sdkDetect: mocks.detect,
       scaffoldRequirements: mocks.requirements,
-      scaffoldFreeName: mocks.freeName,
+      fsFreeName: mocks.freeName,
       scaffoldTargetTaken: mocks.taken,
       scaffoldCreate: mocks.create,
       xcodeAppIcon: mocks.xcodeIcon,

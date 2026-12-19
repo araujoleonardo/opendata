@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { AiModel, AiService, AiProtocol, AiSelection } from "@/bindings";
 import { tx } from "@/platform/i18n";
-import { Button, Checkbox, Dialog, EditableCombo, EmptyState, IconButton, Input, SearchField, Select, T } from "@/ui";
+import { Button, Checkbox, Dialog, EditableCombo, IconButton, Input, SearchField, Select, T } from "@/ui";
 import { useSettingsPageFocus } from "@/workbench/contributions";
 import { confirm } from "@/workbench/messages";
 import { modelServices, protocolLabels, useModelServices } from "@/workbench/modelServices";
@@ -10,7 +10,10 @@ import { tauriCommands } from "./registry";
 import { newService, parseNewApi, presets, validEndpoint } from "./servicePresets";
 import styles from "./ModelServicesPage.module.css";
 
-const protocols = Object.entries(protocolLabels).map(([value, label]) => ({ value: value as AiProtocol, label }));
+const protocols = Object.entries(protocolLabels).map(([value, label]) => ({
+  value: value as AiProtocol,
+  label,
+}));
 function hasName(services: AiService[], name: string) {
   return services.some((s) => s.name.trim().toLowerCase() === name.trim().toLowerCase());
 }
@@ -56,7 +59,10 @@ function AddService({
           <Select
             aria-label="Preset"
             value={preset}
-            options={Object.entries(presets).map(([value, p]) => ({ value, label: p.brand }))}
+            options={Object.entries(presets).map(([value, p]) => ({
+              value,
+              label: p.brand,
+            }))}
             onChange={(value) => {
               setPreset(value);
               setText("");
@@ -124,16 +130,6 @@ export function ModelServicesPage() {
       () => {},
     );
   }, [field.available]);
-  if (field.unsupported)
-    return (
-      <EmptyState>
-        {field.unsupported === "desktop" ? (
-          <T>Update OpenData on the paired computer to manage providers.</T>
-        ) : (
-          <T>Update the remote OpenData server to manage providers.</T>
-        )}
-      </EmptyState>
-    );
   if (field.error)
     return (
       <p role="alert">
@@ -171,7 +167,11 @@ export function ModelServicesPage() {
       return;
     const next = { ...bindings };
     for (const [id] of linked) delete next[id];
-    field.set({ ...data, services: services.filter((s) => s.id !== service.id), bindings: next });
+    field.set({
+      ...data,
+      services: services.filter((s) => s.id !== service.id),
+      bindings: next,
+    });
   };
   return (
     <>
@@ -221,7 +221,10 @@ export function ModelServicesPage() {
               selections={linked.flatMap(([, s]) => (s ? [s] : []))}
               saving={field.saving}
               update={(value) =>
-                field.set({ ...data, services: services.map((s) => (s.id === current.id ? value : s)) })
+                field.set({
+                  ...data,
+                  services: services.map((s) => (s.id === current.id ? value : s)),
+                })
               }
               remove={() => void remove(current)}
               duplicate={() =>
@@ -475,7 +478,11 @@ function ServiceEditor({
             value={input}
             disabled={disabled}
             onChange={setInput}
-            options={ids.map((value) => ({ value, label: value, verbatim: true }))}
+            options={ids.map((value) => ({
+              value,
+              label: value,
+              verbatim: true,
+            }))}
           />
           <Button
             disabled={disabled || !canAdd}
@@ -500,7 +507,9 @@ function ServiceEditor({
             (s) => s.protocol === m.protocol && (s.model === m.id || Object.values(s.overrides).includes(m.id)),
           );
           const edit = (changes: Partial<AiModel>) =>
-            patch({ models: models.map((other) => (other === m ? { ...m, ...changes } : other)) });
+            patch({
+              models: models.map((other) => (other === m ? { ...m, ...changes } : other)),
+            });
           return (
             <div className={styles.model} key={m.protocol + ":" + m.id}>
               <Checkbox

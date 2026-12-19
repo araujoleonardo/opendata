@@ -37,7 +37,6 @@ import { activate as whatsNew } from "./whats-new";
 
 export type Activate = () => void | (() => void);
 
-// Entries without a desktop activation keep their original position for the phone workbench.
 const features: Array<[string, Activate?]> = [
   ["project-trust", projectTrust],
   ["editor", editor],
@@ -67,12 +66,10 @@ const features: Array<[string, Activate?]> = [
   ["github", github],
   ["database", database],
   ["graphql", graphql],
-  ["deployment"],
   ["agents", agents],
   ["vim", vim],
   ["ssh", ssh],
   ["lsp-messages", lspMessages],
-  ["remote-dev"],
 ];
 
 export function activateAll(what: string, list: Array<[string, Activate]>): () => void {

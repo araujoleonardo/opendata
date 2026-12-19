@@ -7,7 +7,6 @@
 #![recursion_limit = "1024"]
 
 mod application_focus;
-mod built_in_server;
 mod cli;
 mod commands;
 #[cfg(debug_assertions)]
@@ -23,16 +22,11 @@ mod logging;
 #[cfg(target_os = "macos")]
 mod macos;
 mod menu;
-mod mobile;
 #[cfg(target_os = "macos")]
 mod page_swipe;
 mod plugin_web;
 #[cfg(target_os = "macos")]
 mod relaunch;
-mod remote_container;
-mod remote_dev;
-mod remote_iroh;
-mod remote_wsl;
 mod system_notifications;
 
 mod state;
@@ -41,7 +35,6 @@ mod theme_frame;
 mod titlebar;
 mod tray;
 mod updates;
-mod web_server;
 #[cfg(any(windows, test))]
 mod window_display;
 mod window_groups;
@@ -201,16 +194,12 @@ pub fn run() {
     app.invoke_handler(move |request| {
         let webview = request.message.webview_ref();
         if let Some(state) = webview.try_state::<AppState>() {
-            let label = AppState::owner_window(webview.label());
             let command = request.message.command();
             let authorized = match commands::trust_of(command) {
                 Some(_) if commands::retired(command) => {
                     Err(ide_core::IdeError::not_found(format!("{command} is not available in OpenData")))
                 }
-                Some(trust) => match state.remote_dev.get(label) {
-                    Some(connection) => connection.authorize(&state.host.trust, trust),
-                    None => state.host.authorize(webview.label(), trust),
-                },
+                Some(trust) => state.host.authorize(webview.label(), trust),
                 // Tauri's own commands (events, channels, windows, the plugins `lib.rs` adds).
                 None if command.starts_with("plugin:") => Ok(()),
                 None => Err(ide_core::IdeError::not_found(format!("no command {command}"))),
@@ -265,8 +254,6 @@ pub fn run() {
         {
             let state = app.state::<AppState>();
             state.host.mcp.apply(&state.host);
-            let port = state.host.global_settings.effective().debugger.built_in_server_port;
-            state.built_in_server.apply(app.handle().clone(), state.host.clone(), port);
         }
         #[cfg(windows)]
         if let Err(error) = windows::allow_external_launches(app.handle()) {
@@ -352,13 +339,9 @@ pub fn run() {
                     if let Some(w) = window.try_state::<WindowsState>() {
                         let settings = ide_host::ops::project::settings_get(&state.host, window.label());
                         let keep_for_automations = state.host.automations.keeps_local_host_alive(&state.host);
-                        let keep_for_web = state.web_server.is_running();
                         // Only macOS apps live on without windows by `closeWithoutWelcome` (the Dock).
                         let keep_for_dock = cfg!(target_os = "macos") && settings.general.close_without_welcome;
-                        w.keep_alive.store(
-                            keep_for_dock || keep_for_automations || keep_for_web,
-                            std::sync::atomic::Ordering::SeqCst,
-                        );
+                        w.keep_alive.store(keep_for_dock || keep_for_automations, std::sync::atomic::Ordering::SeqCst);
                     }
                     let reason = match window.try_state::<WindowsState>() {
                         Some(w) if w.restart_requested() => ide_agent::AgentShutdownReason::Restart,
@@ -424,7 +407,6 @@ pub fn run() {
                     ide_agent::AgentShutdownReason::Quit
                 };
                 ide_db::stop_external_tunnels_on_exit();
-                state.web_server.stop_within(&state.host.runtime, std::time::Duration::from_secs(3));
                 state.host.stop_processes_on_exit();
                 state.host.mcp.stop(&state.host);
                 state.host.clear_workspace_edit_history_on_exit();

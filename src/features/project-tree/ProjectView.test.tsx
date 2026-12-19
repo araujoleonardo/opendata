@@ -32,7 +32,6 @@ import { clearLineTokens } from "@/editor/lineTokens";
 import { ProjectHeaderActions, useProjectHeaderMenu, useProjectTitleMenu } from "./HeaderActions";
 import { executeAction, getAction, registerAction } from "@/platform/actions";
 import { useProject } from "@/platform/project";
-import { useRemote } from "@/platform/remote";
 import { useBuildPresentation } from "@/platform/projectPresentation";
 import { iconResolver } from "@/features/plugins/iconThemeResolver";
 import { FILES_DRAG, registerDropTarget, setFileIconTheme, type MenuItem } from "@/ui";
@@ -52,9 +51,7 @@ vi.mock("@/bindings", async (orig) => {
 });
 const dragOut = vi.hoisted(() => ({
   canDragOut: vi.fn(() => false),
-  canDragOutRemote: vi.fn(() => false),
   dragOut: vi.fn(async (_paths: readonly string[]) => true),
-  dragOutRemote: vi.fn(async () => true),
   isDraggingOut: vi.fn(() => false),
 }));
 vi.mock("@/platform/dragOut", () => dragOut);
@@ -412,21 +409,9 @@ describe("ProjectView", () => {
     cleanup();
     setup();
     expect(screen.queryByRole("button", { name: "Add Package" })).toBeNull();
-    const previous = useRemote.getState().session;
-    try {
-      act(() =>
-        useRemote.setState({
-          session: { root: ROOT, target: { kind: "ssh", config: "other" } } as NonNullable<typeof previous>,
-        }),
-      );
-      open();
-      expect(screen.getByRole("button", { name: "Add Package" })).toBeInTheDocument();
-    } finally {
-      act(() => useRemote.setState({ session: previous }));
-      localStorage.clear();
-      dispose();
-      useProject.setState({ project: null });
-    }
+    localStorage.clear();
+    dispose();
+    useProject.setState({ project: null });
   });
 
   it("shows the root with its path and loads children lazily", async () => {
@@ -1324,7 +1309,7 @@ describe("ProjectView", () => {
       });
     const release = () => act(() => void window.dispatchEvent(new MouseEvent("pointerup", { bubbles: true })));
     try {
-      // Where files can't leave (a remote project, the browser), the drag stays in the window.
+      // Where files can't leave (the browser), the drag stays in the window.
       press();
       move(40);
       move(-5);
@@ -1344,24 +1329,9 @@ describe("ProjectView", () => {
       move(-5);
       release();
       expect(dragOut.dragOut).toHaveBeenCalledOnce();
-
-      // Remote SSH window on macOS hands the selected entries to OS file-promise drag-out.
-      dragOut.canDragOut.mockReturnValue(false);
-      dragOut.canDragOutRemote.mockReturnValue(true);
-      press();
-      move(40);
-      move(window.innerWidth + 5);
-      expect(dragOut.dragOutRemote).toHaveBeenCalledExactlyOnceWith({ kind: "remoteProject" }, [
-        { path: `${ROOT}/README.md`, name: "README.md", isDir: false },
-        { path: `${ROOT}/src`, name: "src", isDir: true },
-      ]);
-      expect(ghost()).toBeNull();
-      release();
     } finally {
       dragOut.canDragOut.mockReturnValue(false);
-      dragOut.canDragOutRemote.mockReturnValue(false);
       dragOut.dragOut.mockClear();
-      dragOut.dragOutRemote.mockClear();
     }
   });
 

@@ -14,11 +14,7 @@ impl IdeError {
 
 pub struct Host;
 
-impl Host {
-    pub fn plugin_host(&self) -> Option<std::sync::Arc<plugins::PluginHost>> {
-        None
-    }
-}
+impl Host {}
 
 pub mod plugins {
     pub struct PluginHost;
@@ -55,38 +51,4 @@ pub mod catalogue {
 pub mod ops {
     pub struct Channel<T>(pub std::marker::PhantomData<T>);
     pub type Emit<T> = std::sync::Arc<dyn Fn(T) + Send + Sync>;
-}
-
-pub mod rpc {
-    use crate::catalogue::TrustClass;
-    use crate::{IdeResult, ops::Channel};
-
-    pub struct Call {
-        pub host: std::sync::Arc<crate::Host>,
-        pub window: String,
-    }
-
-    impl Call {
-        pub fn arg<T: Default>(&self, _name: &str) -> IdeResult<T> {
-            Ok(T::default())
-        }
-        pub fn sender<T>(&self, _name: &str) -> IdeResult<Channel<T>> {
-            Ok(Channel(std::marker::PhantomData))
-        }
-    }
-
-    #[derive(Default)]
-    pub struct Dispatcher(pub Vec<(&'static str, TrustClass)>);
-
-    impl Dispatcher {
-        pub fn add<F, Fut, T>(&mut self, name: &'static str, trust: TrustClass, _f: F) -> &mut Self
-        where
-            F: Fn(Call) -> Fut + Send + Sync + 'static,
-            Fut: Future<Output = IdeResult<T>> + Send + 'static,
-            T: serde::Serialize,
-        {
-            self.0.push((name, trust));
-            self
-        }
-    }
 }

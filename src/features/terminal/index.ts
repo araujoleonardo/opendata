@@ -7,7 +7,6 @@ import { createElement } from "react";
 import { registerActions } from "@/platform/actions";
 import { commands, isTauri, onIdeEvent } from "@/platform/ipc";
 import { useProject } from "@/platform/project";
-import { isRemoteWindow, parseRemoteLocation, projectLocation } from "@/platform/remote";
 import { useSystemFontStore } from "@/platform/systemFonts";
 import { onWorkflowSettingsChange } from "@/platform/workflowSettings";
 import { useContributedSchemes } from "@/platform/themes";
@@ -42,16 +41,15 @@ import { notifyTerminalVisibility } from "./outputGate";
 import type { SessionOptions } from "./session";
 
 /**
- * Loads the terminal when project `root` has live PTYs to show: a remote daemon's, or those the
- * project's other windows opened (a paired phone shares the desktop's project).
+ * Loads the terminal when project `root` has live PTYs to show: those the project's other
+ * windows opened.
  */
 function loadForLiveTerminals(root: string) {
   if (!isTauri()) return;
-  const remote = isRemoteWindow();
   void commands
     .termList()
     .then(async (list) => {
-      if (list.some((s) => remote || !s.shown) && useProject.getState().project?.root === root) {
+      if (list.some((s) => !s.shown) && useProject.getState().project?.root === root) {
         await loadTerminalRuntime();
       }
     })
@@ -518,7 +516,7 @@ export function activate(): () => void {
       if (!rt) return;
       for (const desktop of [false, true]) {
         const session = rt.sessionForTerminalId(e.terminal, desktop) ?? rt.cliSessionForTerminalId(e.terminal, desktop);
-        void session?.exited(e.code);
+        session?.exited(e.code);
       }
     }),
     (() => {
@@ -531,19 +529,17 @@ export function activate(): () => void {
     (() => {
       const root = useProject.getState().project?.root;
       if (root && !terminalRuntime()) loadForLiveTerminals(root);
-      let prevLocation = projectLocation(useProject.getState().project?.root);
+      let prevRoot = useProject.getState().project?.root;
       return useProject.subscribe((s) => {
-        const nextLocation = projectLocation(s.project?.root);
-        if (nextLocation === prevLocation) return;
-        const wasRemote = !!prevLocation && parseRemoteLocation(prevLocation) !== null;
-        prevLocation = nextLocation;
+        const nextRoot = s.project?.root;
+        if (nextRoot === prevRoot) return;
+        prevRoot = nextRoot;
         const rt = terminalRuntime();
         if (rt) {
           if (rt.useTerminalFind.getState().open) rt.closeTerminalFind();
-          rt.syncTerminalProject(s.project?.root ?? null, nextLocation);
-          // The editor drops the old project's tabs without `onClose`; their CLIs end with it locally,
-          // or detach without killing the remote daemon's PTYs.
-          rt.disposeAllClis(!wasRemote);
+          rt.syncTerminalProject(s.project?.root ?? null);
+          // The editor drops the old project's tabs without `onClose`; their CLIs end with it.
+          rt.disposeAllClis();
         } else if (s.project?.root) {
           loadForLiveTerminals(s.project.root);
         }

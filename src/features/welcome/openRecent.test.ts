@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const openProject = vi.fn();
-const openRemoteProject = vi.fn();
 const openPaired = vi.fn();
 const openWindow = vi.fn();
+const notify = vi.fn();
 const UNC = String.raw`\\wsl.localhost\Ubuntu\home\me\app`;
 
 vi.mock("@/platform/ipc", async (orig) => {
@@ -16,8 +16,6 @@ vi.mock("@/platform/ipc", async (orig) => {
       closeProject: vi.fn(async () => {}),
       openProject: (path: string) => openPaired(path),
       windowOpenProject: (...args: unknown[]) => openWindow(...args),
-      wslResolve: async (p: string) =>
-        p === UNC ? { target: { kind: "wsl", distro: "Ubuntu" }, path: "/home/me/app" } : null,
     },
   };
 });
@@ -25,22 +23,14 @@ vi.mock("@/platform/project", async (orig) => {
   const real = await orig<typeof import("@/platform/project")>();
   return { ...real, openProject: (p: string) => openProject(p) };
 });
-vi.mock("@/workbench/projectWindow", () => ({
-  openRemoteProject: (...a: unknown[]) => openRemoteProject(...a),
-}));
 const executeAction = vi.fn(async (_id: string, _arg?: unknown) => true);
-let remoteDevelopment = true;
 vi.mock("@/platform/actions", async (orig) => {
   const real = await orig<typeof import("@/platform/actions")>();
   return {
     ...real,
-    // The app and remote development features are not loaded here: stand in for their actions.
+    // The app feature is not loaded here: stand in for its action.
     getAction: (id: string) =>
-      id === "file.openRecentProject"
-        ? (real.getAction("file.openRecentProject") ?? {})
-        : id === "remote.connect"
-          ? remoteDevelopment && {}
-          : real.getAction(id),
+      id === "file.openRecentProject" ? (real.getAction("file.openRecentProject") ?? {}) : real.getAction(id),
     executeAction: (id: string, arg?: unknown) =>
       id === "file.openRecentProject" ? executeAction(id, arg) : real.executeAction(id, arg),
   };
@@ -48,40 +38,37 @@ vi.mock("@/platform/actions", async (orig) => {
 
 const { openRecent } = await import("./recent");
 const { useProject } = await import("@/platform/project");
+const { provideNotificationService } = await import("@/workbench/contributions");
 
 beforeEach(() => {
+  notify.mockReset();
+  provideNotificationService({ notify: (n) => notify(n) });
   openProject.mockReset();
   openWindow.mockReset().mockResolvedValue({ status: "ok", data: { kind: "current" } });
   executeAction.mockClear();
-  openRemoteProject.mockReset().mockResolvedValue(true);
   useProject.setState({ project: null, lightEdit: false });
-  remoteDevelopment = true;
 });
 
 describe("openRecent", () => {
-  it("keeps a remote recent without connecting when remote development is unavailable", async () => {
-    remoteDevelopment = false;
-    expect(await openRecent({ path: "ssh://box/srv/app", name: "app" })).toBe(false);
-    expect(await openRecent({ path: UNC, name: "app" })).toBe(false);
-    expect(openRemoteProject).not.toHaveBeenCalled();
-    expect(openWindow).not.toHaveBeenCalled();
-    expect(openProject).not.toHaveBeenCalled();
-  });
-
-  it("opens a legacy WSL UNC recent through the distro, not as a local folder", async () => {
-    expect(await openRecent({ path: UNC, name: "app" })).toBe(true);
-    expect(openRemoteProject).toHaveBeenCalledWith(
-      { kind: "wsl", distro: "Ubuntu" },
-      "/home/me/app",
-      expect.any(Function),
-    );
-    expect(openProject).not.toHaveBeenCalled();
-  });
+  it.each(["ssh://box/srv/app", UNC])(
+    "keeps the remote recent %s listed with a notice instead of opening it",
+    async (path) => {
+      expect(await openRecent({ path, name: "app" })).toBe(false);
+      expect(notify).toHaveBeenCalledWith(
+        expect.objectContaining({
+          level: "warning",
+          body: "Remote Development is not available in this app. The project stays in Recent Projects.",
+          actions: [expect.objectContaining({ label: "Remove from Recent Projects" })],
+        }),
+      );
+      expect(openWindow).not.toHaveBeenCalled();
+      expect(openProject).not.toHaveBeenCalled();
+    },
+  );
 
   it("still opens a plain local recent locally", async () => {
     await openRecent({ path: "/p/local", name: "local" });
     expect(openProject).toHaveBeenCalledWith("/p/local");
-    expect(openRemoteProject).not.toHaveBeenCalled();
   });
 
   it("focuses an already-open local recent from LightEdit", async () => {
@@ -91,18 +78,6 @@ describe("openRecent", () => {
     expect(openWindow).toHaveBeenCalledWith("/p/local", false, [], false);
     expect(openProject).not.toHaveBeenCalled();
     expect(useProject.getState().lightEdit).toBe(true);
-  });
-
-  it("joins a remote open that is still connecting instead of connecting twice", async () => {
-    let finish!: (ok: boolean) => void;
-    openRemoteProject.mockReturnValue(new Promise<boolean>((resolve) => (finish = resolve)));
-    const first = openRecent({ path: UNC, name: "app" });
-    const second = openRecent({ path: UNC, name: "app" });
-    finish(true);
-    expect(await Promise.all([first, second])).toEqual([true, true]);
-    expect(openRemoteProject).toHaveBeenCalledTimes(1);
-    await openRecent({ path: UNC, name: "app" });
-    expect(openRemoteProject).toHaveBeenCalledTimes(2);
   });
 
   it("hands the window chosen with a modifier key to the Open Recent action, project open or not", async () => {
@@ -120,15 +95,5 @@ describe("openRecent", () => {
     await openRecent(local);
     expect(openProject).toHaveBeenCalledWith("/p/local");
     expect(executeAction).toHaveBeenCalledTimes(2);
-  });
-
-  it("opens a remote recent in the window chosen with a modifier key", async () => {
-    expect(await openRecent({ path: UNC, name: "app" }, "new")).toBe(true);
-    expect(openRemoteProject).toHaveBeenCalledWith(
-      { kind: "wsl", distro: "Ubuntu" },
-      "/home/me/app",
-      expect.any(Function),
-      "new",
-    );
   });
 });

@@ -12,7 +12,6 @@
  * `file.newProjectsSettings` (IDEA's Settings for New Projects) edits the
  * global layer only, which new projects inherit.
  */
-import { hasMachineRoute } from "@/platform/tauriCore";
 import { registerActions } from "@/platform/actions";
 import { call, commands, isTauri } from "@/platform/ipc";
 import { isWebMode } from "@/platform/webBridge";
@@ -56,7 +55,7 @@ const separateWindow = () => useProject.getState().settings?.appearance?.setting
 
 /** The native Settings window when it is enabled and the backend can make one, else the dialog. */
 async function showSettings(page?: string, newProjects = false, development = false) {
-  if (isTauri() && !isWebMode() && !hasMachineRoute() && separateWindow()) {
+  if (isTauri() && !isWebMode() && separateWindow()) {
     try {
       await call(commands.windowOpenSettings(page ?? null, newProjects, windowBackgroundHex()));
       return;

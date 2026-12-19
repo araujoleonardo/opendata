@@ -60,7 +60,9 @@ it("removes the tab row when the group dissolves", () => {
 });
 
 it("hides the tab row when Show project window tabs is off", () => {
-  useProject.setState({ settings: { appearance: { showProjectTabs: false } } as unknown as Settings });
+  useProject.setState({
+    settings: { appearance: { showProjectTabs: false } } as unknown as Settings,
+  });
   render(<WindowGroupTabs />);
   expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
 });
@@ -78,7 +80,10 @@ it("offers closing the other tabs and those on either side of the clicked tab", 
     fireEvent.contextMenu(screen.getByRole("tab", { name }));
     const items = useContextMenuStore.getState().menu!.items;
     return (label: string) =>
-      items.find((i) => "label" in i && i.label === label) as { disabled?: boolean; run?: () => unknown };
+      items.find((i) => "label" in i && i.label === label) as {
+        disabled?: boolean;
+        run?: () => unknown;
+      };
   };
   const first = menuFor("Frontend");
   expect(first("Close Tabs to the Left").disabled).toBe(true);
@@ -124,30 +129,6 @@ it("offers Change Project Color… in the context menu", () => {
   expect(executeAction).toHaveBeenLastCalledWith("window.setTabColor", "project-1");
 });
 
-it("renders a flat remote host label on remote project tabs and leaves local tabs plain", () => {
-  useWindowGroup.setState({
-    tabs: [
-      { label: "main", name: "openidea_all", root: "/Users/me/openidea_all", current: false },
-      {
-        label: "project-1",
-        name: "openidea_all",
-        root: "ssh://thinkpad/home/deng/openidea_all",
-        remoteHost: "deng@deng-thinkpad.local",
-        current: true,
-      },
-    ],
-  });
-  render(<WindowGroupTabs />);
-  const localItem = document.querySelector('[data-project-tab="main"]')!;
-  const remoteItem = document.querySelector('[data-project-tab="project-1"]')!;
-  expect(localItem.querySelector("[data-remote-kind]")).toBeNull();
-  const chip = remoteItem.querySelector('[data-remote-kind="ssh"]');
-  expect(chip?.textContent).toContain("SSH · deng@deng-thinkpad.local");
-  expect(remoteItem.querySelector('[role="tab"]')?.getAttribute("title")).toBe(
-    "SSH: deng@deng-thinkpad.local — /home/deng/openidea_all",
-  );
-});
-
 describe("WindowGroupTabs drag reordering", () => {
   let hit: Element | null;
   const pointer = (el: Element | Window, type: string, x: number, y = 15, extra: MouseEventInit = {}) =>
@@ -165,7 +146,10 @@ describe("WindowGroupTabs drag reordering", () => {
 
   beforeEach(() => {
     hit = null;
-    Object.defineProperty(document, "elementFromPoint", { configurable: true, value: () => hit });
+    Object.defineProperty(document, "elementFromPoint", {
+      configurable: true,
+      value: () => hit,
+    });
     setDragRequiresAlt(() => false);
     useWindowGroup.setState({
       tabs: [

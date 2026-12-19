@@ -173,12 +173,6 @@ pub async fn run_import_configs(
     crate::ops::blocking(move || ide_run::import_configs(&root, source, &existing)).await
 }
 
-/// The environment runs inherit when "Include system environment variables" is on.
-#[command(trust = always)]
-pub fn run_system_env() -> std::collections::BTreeMap<String, String> {
-    ide_run::system_env()
-}
-
 /// Variables of the `.env` files a debug launch names, for the debugger to start with.
 #[command(trust = trusted)]
 pub async fn run_env_files(files: Vec<std::path::PathBuf>) -> IdeResult<std::collections::BTreeMap<String, String>> {
@@ -638,7 +632,6 @@ ide_command::domain!(
     run_import_configs,
     run_import_sources,
     run_save_templates,
-    run_system_env,
     run_templates,
     run_test_reports,
     run_tomcat_artifacts,

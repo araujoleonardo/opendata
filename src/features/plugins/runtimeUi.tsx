@@ -51,10 +51,9 @@ import { executeAction, executeActionOrThrow, getAction, onActionExecuted } from
 import { clearContext, setContext, type ContextValue } from "@/platform/context";
 import { isTauri, onIdeEvent } from "@/platform/ipc";
 import { onLocalDiagnostics } from "@/platform/localDiagnostics";
-import { isOpenable, openExternalUrl } from "@/platform/openUrl";
+import { openExternalUrl } from "@/platform/openUrl";
 import { tx, VerbatimTextContext } from "@/platform/i18n";
 import { useProject } from "@/platform/project";
-import { isRemoteWindow } from "@/platform/remote";
 import { ipcPath } from "@/platform/paths";
 import { shortcutLabel } from "@/platform/keymap";
 import { BarButton } from "@/ui/BarButton";
@@ -74,7 +73,6 @@ import { removeTask, upsertTask, useTasks } from "@/workbench/tasks";
 import { editorContext } from "./editorContext";
 import { pluginsBackend } from "./backend";
 import { askNetPermission } from "./netAsk";
-import { confirmRemoteClipboardRead, confirmRemoteCopy, confirmRemoteOpen } from "./remoteAsk";
 import { usePluginT } from "./pluginText";
 import { setPluginOutput } from "./views/outputStore";
 import { PLUGIN_LOG_EDITOR_KIND } from "./views/logEditor";
@@ -741,31 +739,22 @@ async function answerCommit(requestId: string, request: CommitRequest) {
 }
 
 /**
- * Reads this machine's clipboard for a plugin command the user ran (`ui.read-clipboard`). A remote
- * window's plugin runs on its server, so the user confirms first. A read that fails is reported, not
- * sent as an empty clipboard.
+ * Reads this machine's clipboard for a plugin command the user ran (`ui.read-clipboard`). A read that
+ * fails is reported, not sent as an empty clipboard.
  */
-async function answerClipboard(requestId: string, pluginId: string) {
-  const controller = new AbortController();
-  openPrompts.set(requestId, controller);
+async function answerClipboard(requestId: string) {
   let answer: ClipboardAnswer;
   try {
-    if (isRemoteWindow() && !(await confirmRemoteClipboardRead(pluginId, controller.signal))) {
-      answer = { kind: "refused" };
-    } else {
-      const [text, png] = await Promise.allSettled([readClipboardPlainText(), readClipboardPng()]);
-      const plain = (text.status === "fulfilled" && text.value) || null;
-      const image = png.status === "fulfilled" ? png.value : null;
-      // Either kind read is an answer; nothing read and a failure is not an empty clipboard.
-      if (text.status === "rejected" && !image) throw text.reason;
-      if (png.status === "rejected" && !plain) throw png.reason;
-      answer = { kind: "content", text: plain, png: image };
-    }
+    const [text, png] = await Promise.allSettled([readClipboardPlainText(), readClipboardPng()]);
+    const plain = (text.status === "fulfilled" && text.value) || null;
+    const image = png.status === "fulfilled" ? png.value : null;
+    // Either kind read is an answer; nothing read and a failure is not an empty clipboard.
+    if (text.status === "rejected" && !image) throw text.reason;
+    if (png.status === "rejected" && !plain) throw png.reason;
+    answer = { kind: "content", text: plain, png: image };
   } catch (error) {
     answer = { kind: "failed", message: error instanceof Error ? error.message : String(error) };
   }
-  openPrompts.delete(requestId);
-  if (controller.signal.aborted) return;
   await pluginsBackend()
     .answerClipboard(requestId, answer)
     .catch(() => {});
@@ -1069,15 +1058,13 @@ export function handleRuntimeEvent(e: PluginEvent): boolean {
       void maybeEditorService()?.openFile(e.path, { selection: { line: e.line, col: e.column }, focus: true });
       return true;
     case "copyToClipboard":
-      if (isRemoteWindow()) void copyRemoteText(e.pluginId, e.text);
-      else void writeClipboardText(e.text);
+      void writeClipboardText(e.text);
       return true;
     case "openProject":
       void executeAction("file.openProjectPath", { path: e.path, newWindow: e.newWindow });
       return true;
     case "openUrl":
-      if (isRemoteWindow()) void openRemoteUrl(e.pluginId, e.url);
-      else void openExternalUrl(e.url);
+      void openExternalUrl(e.url);
       return true;
     case "promptRequested":
       void answerPrompt(e.promptId, e.prompt, e.pluginId);
@@ -1093,7 +1080,7 @@ export function handleRuntimeEvent(e: PluginEvent): boolean {
       void answerCommit(e.requestId, e.request);
       return true;
     case "clipboardRequested":
-      void answerClipboard(e.requestId, e.pluginId);
+      void answerClipboard(e.requestId);
       return true;
     case "revealView":
       if (
@@ -1113,16 +1100,6 @@ export function handleRuntimeEvent(e: PluginEvent): boolean {
     default:
       return false;
   }
-}
-
-/** A remote window's plugin code runs on its server: what it opens here, the user confirms first. */
-async function openRemoteUrl(pluginId: string, url: string) {
-  if (isOpenable(url) && (await confirmRemoteOpen(pluginId, url))) await openExternalUrl(url);
-}
-
-/** A remote window's plugin code runs on its server: what it copies here, the user confirms first. */
-async function copyRemoteText(pluginId: string, text: string) {
-  if (await confirmRemoteCopy(pluginId, text)) await writeClipboardText(text).catch(() => {});
 }
 
 /** Another window ran a command of a plugin whose prompt is open here: show this window. */

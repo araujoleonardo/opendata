@@ -460,8 +460,8 @@ pub async fn db_explain(
     id: String,
     statement: String,
     schema: Option<String>,
-    #[default] console: Option<String>,
-    #[default] console_manual: Option<bool>,
+    console: Option<String>,
+    console_manual: Option<bool>,
 ) -> IdeResult<Vec<PlanNode>> {
     // Explain Plan: the execution plan of `statement` on `id`, without running it.
     let db = host.project(window)?.db.clone();
@@ -519,13 +519,13 @@ pub async fn db_execute(
     id: String,
     statements: Vec<SqlStatement>,
     // Clients before pagination send no `skip`.
-    #[default] skip: u32,
+    skip: u32,
     max_rows: u32,
     schema: Option<String>,
     // Cells longer than this many UTF-16 units come back cut (`truncated` lists them); none: whole.
-    #[default] cell_limit: Option<u32>,
-    #[default] console: Option<String>,
-    #[default] console_manual: Option<bool>,
+    cell_limit: Option<u32>,
+    console: Option<String>,
+    console_manual: Option<bool>,
 ) -> IdeResult<Vec<StatementOutcome>> {
     let mut outcomes = Vec::new();
     let limits = Limits { skip, max_rows, cell_limit };
@@ -562,8 +562,8 @@ pub async fn db_result_row(
     statement: SqlStatement,
     row: u32,
     schema: Option<String>,
-    #[default] console: Option<String>,
-    #[default] console_manual: Option<bool>,
+    console: Option<String>,
+    console_manual: Option<bool>,
 ) -> IdeResult<QueryResult> {
     let db = host.project(window)?.db.clone();
     let (cancel, console) = console_request(host, window, request, console.as_deref(), console_manual)?;
@@ -580,7 +580,7 @@ pub fn db_release_result(
     id: String,
     statement: String,
     schema: Option<String>,
-    #[default] console: Option<String>,
+    console: Option<String>,
 ) -> IdeResult<()> {
     let console = console.as_deref().map(|path| ConsoleId::new(window, path));
     host.project(window)?.db.release_console_result(&id, &statement, schema.as_deref(), console);
@@ -588,12 +588,7 @@ pub fn db_release_result(
 }
 
 #[command(trust = trusted)]
-pub async fn db_release_console(
-    host: &Host,
-    window: &str,
-    console: String,
-    #[default] id: Option<String>,
-) -> IdeResult<()> {
+pub async fn db_release_console(host: &Host, window: &str, console: String, id: Option<String>) -> IdeResult<()> {
     host.project(window)?.db.release_target_console(ConsoleId::new(window, &console), id.as_deref()).await
 }
 
@@ -607,10 +602,10 @@ pub async fn db_execute_stream(
     statements: Vec<SqlStatement>,
     max_rows: u32,
     schema: Option<String>,
-    #[default] cell_limit: Option<u32>,
+    cell_limit: Option<u32>,
     on_progress: Channel<ExecutionEvent>,
-    #[default] console: Option<String>,
-    #[default] console_manual: Option<bool>,
+    console: Option<String>,
+    console_manual: Option<bool>,
 ) -> IdeResult<()> {
     let limits = Limits { skip: 0, max_rows, cell_limit };
     let result = execute_statements(

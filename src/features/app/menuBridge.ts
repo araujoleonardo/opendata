@@ -7,7 +7,6 @@
  * native accelerator of every keymap binding, which the macOS menu shows as a key
  * equivalent while the JS keymap stays the only dispatcher (see src-tauri/src/menu.rs).
  */
-import { hasMachineRoute } from "@/platform/tauriCore";
 import { executeActionFrom, getAction, isActionEnabled, useActions } from "@/platform/actions";
 import { getContext, useContextKeys } from "@/platform/context";
 import { keysWithPrefix, t, tx, useI18n } from "@/platform/i18n";
@@ -24,7 +23,6 @@ import { auxiliaryWindow } from "@/platform/auxWindow";
 import { useProject } from "@/platform/project";
 import { desktopHiddenMenuEntries, onWorkflowSettingsChange } from "@/platform/workflowSettings";
 import { useOtherVcsRoots } from "@/platform/gitEnabled";
-import { syncRemoteRecentMenu } from "@/platform/remote";
 import { useContributions, useMenuSlotItems, useStandaloneEditor } from "@/workbench/contributions";
 import { useDistractionFree } from "@/workbench/distractionFree";
 import { useFullscreen } from "@/workbench/zenMode";
@@ -207,7 +205,7 @@ export function disabledMenuActions(ids: Iterable<string>, unregistered = false)
 }
 
 export function installMenuBridge(): () => void {
-  if (!isTauri() || hasMachineRoute()) return () => {};
+  if (!isTauri()) return () => {};
   let disposed = false;
   let unlisten: (() => void) | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -272,7 +270,6 @@ export function installMenuBridge(): () => void {
     .catch(() => {});
 
   push();
-  syncRemoteRecentMenu();
   const onFocus = () => {
     push();
     pushEnablement(true);

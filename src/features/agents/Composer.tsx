@@ -43,7 +43,6 @@ import { nativeDropPoint } from "@/platform/nativeDrop";
 import { invokeLocal } from "@/platform/tauriCore";
 import { useTx } from "@/platform/i18n";
 import { basename, useProject } from "@/platform/project";
-import { isRemoteWindow } from "@/platform/remote";
 import { isMacHost, registerKeyClaim } from "@/platform/keymap";
 import { isVirtualUri } from "@/platform/virtualDocs";
 import { copySourceOf } from "@/platform/clipboardSource";
@@ -1054,7 +1053,7 @@ export function Composer(props: ComposerProps) {
         if (!/^(\/|[A-Za-z]:[\\/])/.test(raw)) continue;
         const ref = refOf(raw);
         if (ref === null) {
-          if (!attachOutside || isRemoteWindow()) {
+          if (!attachOutside) {
             skipped++;
             continue;
           }
@@ -1743,7 +1742,7 @@ export function Composer(props: ComposerProps) {
   // Edit › Start Dictation, when this system has one (macOS Dictation, Windows voice typing).
   const dictation = getAction(DICTATION);
   const canDictate = settings.dictationButton && !!dictation && isActionEnabled(dictation);
-  const target = !isRemoteWindow() && !isWebMode() && props.optimization;
+  const target = !isWebMode() && props.optimization;
   const optimizer = target ? optimizerAgent(target, projectRoot) : null;
   const optimizing = useOptimizing(id);
   const optimization = useLastOptimization(id);

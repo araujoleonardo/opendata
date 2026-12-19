@@ -12,7 +12,6 @@ import { memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, t
 import { AgentReply, MessageActions, ReplyActions } from "../AgentReply";
 import { CliSignInDialog } from "@/workbench/CliSignInDialog";
 import { Composer } from "../Composer";
-import { mobileImage, originalImages } from "../mobileImages";
 import { ImageStrip } from "../ImageStrip";
 import { ReferencedText } from "../ReferenceChip";
 import styles from "../Session.module.css";
@@ -324,9 +323,7 @@ function AgentErrorEntry({ task, message }: { task: RowTask; message: string }) 
     try {
       const original =
         (lastUser && submittedDraft(task.id, lastUser.text)) ??
-        (lastUser
-          ? { text: lastUser.text, images: await originalImages(lastUser.images ?? []), files: [] }
-          : undefined);
+        (lastUser ? { text: lastUser.text, images: lastUser.images ?? [], files: [] } : undefined);
       if (!fork) {
         if (original) await retrySubmittedDraft(task.id, original);
         return;
@@ -444,8 +441,7 @@ export function UserMessage({
   const startEditing = () => {
     const width = bubbleRef.current?.getBoundingClientRect().width ?? 0;
     setEditWidth(width > 0 ? width : null);
-    if (images.some(mobileImage)) void originalImages(images).then(setEditing, fail);
-    else setEditing(images);
+    setEditing(images);
   };
   // Images are listed after the files in `attachments` and shown as thumbnails instead.
   // Files mentioned in the text are chips there already.

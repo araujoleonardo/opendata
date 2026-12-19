@@ -21,7 +21,6 @@ const { stage, useSettingsDialog } = await import("../model/staging");
 const { validateSettings, MCP_BACKGROUND_IDLE_LIMITS, MCP_BACKGROUND_PROJECT_LIMITS } = await import("../model/schema");
 const { MCP_SERVER_PAGE } = await import("../pages/mcpServer");
 const { specLabels } = await import("../pages/spec");
-const { useRemote } = await import("@/platform/remote");
 
 const section = MCP_SERVER_PAGE.sections!.find((s) => s.title === "Background Projects")!;
 const custom = (label: string) => {
@@ -56,7 +55,6 @@ beforeEach(() => {
 });
 afterEach(() => {
   useSettingsDialog.setState(saved);
-  useRemote.setState({ session: null });
 });
 
 describe("Background projects settings section", () => {
@@ -126,39 +124,6 @@ describe("Background projects settings section", () => {
         "Unload",
       ]),
     );
-  });
-});
-
-describe("in a remote window, whose settings are the remote host's", () => {
-  const remote = () =>
-    useRemote.setState({
-      session: { root: "/srv/app" } as NonNullable<ReturnType<typeof useRemote.getState>["session"]>,
-    });
-
-  it("turns off the mode, the folders, the idle time and the limit", () => {
-    remote();
-    render(
-      <>
-        <Mode />
-        <Folders />
-        <IdleMinutes />
-        <ProjectLimit />
-      </>,
-    );
-    expect(screen.getByLabelText("Serve without a window")).toBeDisabled();
-    expect(screen.getByRole("listbox", { name: "Folders" }).closest("[inert]")).not.toBeNull();
-    expect(screen.getByRole("textbox", { name: "Unload after" })).toBeDisabled();
-    expect(screen.getByRole("textbox", { name: "Project limit" })).toBeDisabled();
-  });
-
-  it("says a remote host serves only its window's project and lists nothing", async () => {
-    remote();
-    mocks.list.mockResolvedValue(ok([project()]));
-    render(<OpenNow />);
-    await act(async () => {});
-    expect(screen.getByText("A remote host serves only the project open in its window")).toBeInTheDocument();
-    expect(screen.queryByText("/projects/inventory")).toBeNull();
-    expect(screen.queryByRole("button", { name: /Unload/ })).toBeNull();
   });
 });
 

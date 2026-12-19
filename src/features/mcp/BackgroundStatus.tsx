@@ -5,17 +5,13 @@ import { executeAction } from "@/platform/actions";
 import { useTx } from "@/platform/i18n";
 import { backgroundProjectState, unloadBackgroundProject, useBackgroundProjects } from "@/platform/mcpBackground";
 import { basename } from "@/platform/project";
-import { useRemote } from "@/platform/remote";
 import { ProjectBadge } from "@/workbench/ProjectBadge";
 import styles from "./BackgroundStatus.module.css";
 
 /** Status bar item for the projects the MCP server holds open without a window. */
 export function BackgroundStatus() {
   const t = useTx();
-  const loaded = useBackgroundProjects();
-  // A remote window's commands reach its server, which serves none: the desktop's list stays out of it.
-  const remote = useRemote((s) => s.session !== null);
-  const projects = remote ? [] : loaded;
+  const projects = useBackgroundProjects();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLButtonElement>(null);
   const count = projects.length;

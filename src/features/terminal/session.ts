@@ -11,15 +11,7 @@ import { ImageAddon } from "@xterm/addon-image";
 import { SearchAddon, type ISearchOptions } from "@xterm/addon-search";
 import screenCss from "./sessionScreen.css?inline";
 import { Channel } from "@tauri-apps/api/core";
-import {
-  call,
-  callDesktop,
-  commands,
-  isTauri,
-  type TerminalAttach,
-  type TerminalId,
-  type TerminalSessionInfo,
-} from "@/platform/ipc";
+import { call, callDesktop, commands, isTauri, type TerminalAttach, type TerminalId } from "@/platform/ipc";
 import { openExternalUrl } from "@/platform/openUrl";
 import { tx } from "@/platform/i18n";
 import {
@@ -54,8 +46,6 @@ import { ownTerminalInput } from "./imeInput";
 import { resolvePath, type TerminalLink } from "./links";
 import { parseShellCommand } from "@/platform/commandLine";
 import { useProject } from "@/platform/project";
-import { commandSession } from "@/platform/hostCommands";
-import { hostOs, useRemote } from "@/platform/remote";
 import { usePlatform } from "@/platform/platformInfo";
 import { workflowSettings, type TerminalSettingsValid } from "@/platform/workflowSettings";
 import { editorPrefs } from "@/platform/editorSettings";
@@ -157,8 +147,7 @@ export interface SessionOptions {
     onExit?: (status: number | null, closed: boolean) => void;
     /**
      * The spawn opened the PTY in the desktop process (an SSH session: `ssh_open_terminal` is
-     * a desktop command). Even in a remote window the PTY's input, resize and close then go
-     * to the desktop (#9993), not to the remote server's terminal with the same id.
+     * a desktop command). The PTY's input, resize and close then go to the desktop.
      */
     desktopPty?: boolean;
   };
@@ -295,13 +284,13 @@ interface SortedDecorations {
 }
 
 /**
- * What disposing a session does to its PTY: `true` ends it, `false` leaves it running (a remote
- * daemon's, reattached later), `"release"` hands it to the project's other windows when the
- * project stays open in one (a desktop and a paired phone), else ends it.
+ * What disposing a session does to its PTY: `true` ends it, `false` leaves it running,
+ * `"release"` hands it to the project's other windows when the project stays open in one,
+ * else ends it.
  */
 export type Dispose = boolean | "release";
 
-/** `desktop`: the PTY lives in the desktop process (an SSH session), not the remote server (#9993). */
+/** `desktop`: the PTY lives in the desktop process (an SSH session). */
 function endPty(id: number, how: Dispose, desktop = false) {
   if (how === "release") {
     void (desktop ? callDesktop("term_release", { id }).catch(() => {}) : commands.termRelease(id));
@@ -328,7 +317,7 @@ export class TerminalSession {
   /** The shell's `PATH`, `VIRTUAL_ENV` and `CONDA_PREFIX`, as shell integration reports them. */
   private shellEnv: Record<string, string> = {};
   private opts: SessionOptions;
-  /** The PTY was spawned by the desktop process (an SSH session): its controls bypass remote routing. */
+  /** The PTY was spawned by the desktop process (an SSH session). */
   get desktopPty() {
     return this.opts.command?.desktopPty === true || this.opts.attachDesktopPty === true;
   }
@@ -617,18 +606,16 @@ export class TerminalSession {
   };
 
   private clipboardTarget = () => {
-    const remote = commandSession();
     const id = this.ptyId;
     if (id === null || this.disposed) return null;
     const generation = this.generation;
     return {
       id,
       desktopPty: this.desktopPty,
-      supported: this.desktopPty || !remote || remote.commands.includes("term_store_image"),
-      remote: !!remote,
+      supported: true,
+      remote: false,
       shell: this.snapshot.title,
-      current: () =>
-        !this.disposed && this.ptyId === id && this.generation === generation && commandSession() === remote,
+      current: () => !this.disposed && this.ptyId === id && this.generation === generation,
     };
   };
 
@@ -988,7 +975,7 @@ export class TerminalSession {
           title: attached.session.title || "Local",
           cwd: attached.session.cwd || this.snapshot.cwd,
           appTitle: attached.session.appTitle ?? this.snapshot.appTitle,
-          // SSH tabs are the desktop PTYs a remote project can reattach.
+          // SSH tabs are the desktop PTYs.
           ssh: this.opts.attachDesktopPty,
           commandRunning: attached.session.commandRunning,
         });
@@ -1009,7 +996,7 @@ export class TerminalSession {
     this.opts.attachDesktopPty = false;
     try {
       const t = workflowSettings().terminal;
-      const [shellPath, ...shellArgs] = parseShellCommand(t.shellPath, hostOs() === "windows");
+      const [shellPath, ...shellArgs] = parseShellCommand(t.shellPath, usePlatform.getState().os === "windows");
       const shell = custom ? custom.program : shellPath;
       const args = custom ? custom.args : shellArgs;
       const cwd = await resolveStartCwd(this.opts.cwd, this.opts.fallbackRoot);
@@ -1076,22 +1063,8 @@ export class TerminalSession {
   }
 
   /** Called when the backend reports the PTY exited. */
-  async exited(code: number | null) {
+  exited(code: number | null) {
     if (this.disposed) return;
-    // Desktop and server exit events share one untagged id space. A sibling may
-    // even have been removed from the tab strip before its exit arrives.
-    const id = this.ptyId;
-    const remote = useRemote.getState().session;
-    if (id !== null && remote?.commands.includes("term_list")) {
-      try {
-        const live = this.desktopPty
-          ? await callDesktop<TerminalSessionInfo[]>("term_list", {})
-          : await commands.termList();
-        if (this.disposed || this.ptyId !== id || live.some((pty) => pty.id === id)) return;
-      } catch {
-        return;
-      }
-    }
     this.ptyId = null;
     this.opts.command?.onExit?.(code, false);
     this.pendingInput = "";
@@ -1342,7 +1315,7 @@ export class TerminalSession {
   dispose(kill: Dispose = true) {
     if (this.disposed) return;
     this.disposed = true;
-    // Only the server keeps its PTYs when leaving a remote project.
+    // A desktop-spawned PTY is released, not left running without an owner.
     if (this.desktopPty && !kill) kill = "release";
     this.onDispose = kill;
     if (kill && (this.snapshot.status === "running" || this.snapshot.status === "starting"))

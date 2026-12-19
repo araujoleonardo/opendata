@@ -2,9 +2,6 @@
  * IDEA's Export Data dialog: extractor (format) and its options on the left,
  * a live preview on the right; copies to the clipboard or writes a file.
  */
-import { toBase64 } from "@/platform/base64";
-import { hasMachineRoute } from "@/platform/tauriCore";
-import { useProject } from "@/platform/project";
 import { writeClipboardText } from "@/platform/clipboard";
 import { useEffect, useMemo, useState } from "react";
 import { call, commands } from "@/platform/ipc";
@@ -44,11 +41,9 @@ export function ExportDialog({
   const [format, setFormat] = useState<ExportFormat>(initialFormat);
   const [options, setOptions] = useState<ExportOptions>(DEFAULT_EXPORT_OPTIONS);
   const ext = EXPORT_FORMATS.find((f) => f.id === format)!.extension;
-  const paired = hasMachineRoute();
-  const [dir, setDir] = useState(() => (paired ? (useProject.getState().project?.root ?? null) : null));
+  const [dir, setDir] = useState<string | null>(null);
   const [file, setFile] = useState(() => (dir ? joinPath(dir, `${data.table}.${ext}`) : `${data.table}.${ext}`));
   useEffect(() => {
-    if (paired) return;
     void import("@tauri-apps/api/path")
       .then((p) => p.homeDir())
       .then((home) => {
@@ -56,7 +51,7 @@ export function ExportDialog({
         setFile((f) => (f.includes("/") || f.includes("\\") ? f : joinPath(home, f)));
       })
       .catch(() => {});
-  }, [paired]);
+  }, []);
   const changeFormat = (f: ExportFormat) => {
     setFormat(f);
     // The file follows the format's extension.
@@ -97,9 +92,7 @@ export function ExportDialog({
     if (!path) return;
     const target = /^([a-zA-Z]:)?[\\/]/.test(path) || !dir ? path : joinPath(dir, path);
     try {
-      // The phone has no desktop file writer. Create a new file on the project host without overwriting.
-      if (paired) await call(commands.fsCreateFileBytes(target, toBase64(new TextEncoder().encode(text()))));
-      else await call(commands.dbExportFile(target, text()));
+      await call(commands.dbExportFile(target, text()));
       notifications().notify({
         level: "info",
         title: `${data.rows.length} rows exported`,

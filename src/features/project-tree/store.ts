@@ -39,7 +39,6 @@ import { useProjectRoots } from "@/platform/projectRoots";
 import { webResourceRoots } from "@/platform/projectFacets";
 import { isConfiguredLibraryDirectory } from "./addLibrary";
 import { ipcPath } from "@/platform/paths";
-import { projectLocation } from "@/platform/remote";
 import {
   DEFAULT_TREE_OPTIONS,
   GROUP_PREFIX,
@@ -162,8 +161,6 @@ export type Editing =
 export interface Clipboard {
   paths: string[];
   cut: boolean;
-  /** Server paths cannot be represented by the client's OS file list. */
-  remote?: boolean;
   /** Pending OS hand-off, so a read cannot invalidate this copy before its write finishes. */
   osWrite?: Promise<boolean>;
 }
@@ -673,11 +670,8 @@ function initialExpanded(
   // The tree as the user left it, like IDEA: a collapsed project root stays collapsed, and
   // nodes outside it (content roots, contributed roots) stay open.
   // Keys of nodes that no longer exist are inert. Only a first open expands the roots.
-  const scope = projectLocation(root) ?? root;
   const persisted =
-    mode === "project" || mode === "unity" || mode === "unreal"
-      ? (readJson<string[]>(expandedKey(scope)) ?? (scope !== root ? readJson<string[]>(expandedKey(root)) : null))
-      : null;
+    mode === "project" || mode === "unity" || mode === "unreal" ? readJson<string[]>(expandedKey(root)) : null;
   if (persisted) return new Set(persisted);
   if (mode === "unity" && unity) return new Set([unityAssetsRoot(root)]);
   return new Set(members ?? [root]);
@@ -689,7 +683,7 @@ function persistExpanded() {
   persistTimer = setTimeout(() => {
     const { root, expanded, mode } = get();
     if (root && (mode === "project" || mode === "unity" || mode === "unreal"))
-      writeJson(expandedKey(projectLocation(root) ?? root), [...expanded].slice(0, MAX_PERSISTED));
+      writeJson(expandedKey(root), [...expanded].slice(0, MAX_PERSISTED));
   }, 300);
 }
 

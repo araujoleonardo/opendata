@@ -6,7 +6,6 @@ import { ipcPath } from "@/platform/paths";
 import { usePlatform } from "@/platform/platformInfo";
 import { isWebMode } from "@/platform/webBridge";
 import type { LinePasteMode } from "@/platform/editorSettings";
-import { isRemoteWindow } from "@/platform/remote";
 import { isLinewiseClipboardText } from "../clipboardHistory";
 import { IMAGE_FILE, isMarkdown, pasteMarkdownImages, relativeImagePath } from "./markdownImages";
 
@@ -27,9 +26,7 @@ function fileName(path: string): string {
 
 function clipboardFileFormatter(view: EditorView): ((paths: string[]) => string) | undefined {
   const path = view.state.facet(clipboardDocumentPath);
-  // A remote document path and the clipboard's client paths live on different hosts, so only
-  // the clipboard's own text can be trusted there.
-  if (!path || isRemoteWindow()) return undefined;
+  if (!path) return undefined;
   if (isMarkdown(path)) {
     return (paths) => paths.map((target) => `[](${relativeImagePath(path, target)})`).join("\n");
   }

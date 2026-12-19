@@ -71,12 +71,6 @@ pub async fn scaffold_target_taken(location: PathBuf, name: String) -> IdeResult
     blocking_value(move || ide_scaffold::target_taken(&location.join(name.trim()))).await
 }
 
-/// The first of `base`, `base1`, `base2`, … that names nothing in `location` yet.
-#[command(trust = always)]
-pub async fn scaffold_free_name(location: PathBuf, base: String) -> IdeResult<String> {
-    blocking_value(move || ide_scaffold::free_name(&location, &base)).await
-}
-
 /// Creates a project, streaming progress through `on_event`, and returns its directory,
 /// trusted. Cancellable with `cancel_request(request)`; a failed or cancelled run leaves nothing.
 #[command(trust = always)]
@@ -106,7 +100,6 @@ ide_command::domain!(
     scaffold:
     scaffold_catalog,
     scaffold_create,
-    scaffold_free_name,
     scaffold_options,
     scaffold_requirements,
     scaffold_target_taken,

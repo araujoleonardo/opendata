@@ -1,38 +1,31 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { getAction } from "@/platform/actions";
-import * as ipc from "@/platform/ipc";
 import type { ProjectInfo, Settings } from "@/platform/ipc";
-import { setMachineRoute } from "@/platform/tauriCore";
 import { useProject } from "@/platform/project";
 import { menuGroupItems, textEditorWrapperFor, useTextEditorWrappers } from "@/workbench/contributions";
-import { isHtmlPath, isWebPagePath, isWebPath, isWebResource, loadBrowsers } from "./browsers";
+import { isHtmlPath, isWebPagePath, isWebPath, isWebResource } from "./browsers";
 import { activate } from "./index";
 import { DEFAULT_WEB_SETTINGS, updateWebSettings, useWebSettings, WEB_SETTINGS_KEY } from "./settings";
 
-const types = (patterns: string[], removedPatterns: string[] = []) => ({ patterns, removedPatterns, hashbangs: [] });
+const types = (patterns: string[], removedPatterns: string[] = []) => ({
+  patterns,
+  removedPatterns,
+  hashbangs: [],
+});
 const setFiles = (files: object) =>
-  useProject.setState({ project: { root: "/p" } as ProjectInfo, settings: { files } as Settings });
+  useProject.setState({
+    project: { root: "/p" } as ProjectInfo,
+    settings: { files } as Settings,
+  });
 const toFoo = { fileTypes: { html: types(["*.foo"]) } };
-const movedAway = { fileTypes: { html: types([], ["*.html"]), plaintext: types(["*.html"]) } };
+const movedAway = {
+  fileTypes: { html: types([], ["*.html"]), plaintext: types(["*.html"]) },
+};
 
 afterEach(() => {
   useProject.setState({ project: null, settings: null });
   localStorage.clear();
   useWebSettings.setState(DEFAULT_WEB_SETTINGS, true);
-});
-
-it("does not request the installed desktop browsers from a paired phone", async () => {
-  const tauri = vi.spyOn(ipc, "isTauri").mockReturnValue(true);
-  const browsers = vi.spyOn(ipc.commands, "webBrowsers").mockResolvedValue({ status: "ok", data: [] });
-  setMachineRoute(() => null);
-  try {
-    await loadBrowsers();
-    expect(browsers).not.toHaveBeenCalled();
-  } finally {
-    setMachineRoute(null);
-    browsers.mockRestore();
-    tauri.mockRestore();
-  }
 });
 
 describe("HTML files follow File Types", () => {

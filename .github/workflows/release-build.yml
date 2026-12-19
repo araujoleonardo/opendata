@@ -1,6 +1,6 @@
 name: Release build
 
-# Builds a tag's desktop apps, remote servers and updater manifest into its draft release
+# Builds a tag's desktop apps and updater manifest into its draft release
 # (run by release.yml).
 on:
   workflow_call:
@@ -194,87 +194,6 @@ jobs:
             gh release upload $env:TAG "$asset.sig" --clobber
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
-
-  # The remote development server, per host platform it can run on. The desktop
-  # app downloads the one for the host (ide-tools `server`) and installs it over SSH.
-  # Linux builds are static (musl), so they run whatever the host's glibc.
-  server:
-    permissions:
-      contents: write
-    name: Server (${{ matrix.os }}-${{ matrix.arch }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { runner: ubuntu-22.04, target: x86_64-unknown-linux-musl, os: linux, arch: x86_64 }
-          - { runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, os: linux, arch: aarch64 }
-          - { runner: macos-latest, target: aarch64-apple-darwin, os: macos, arch: aarch64 }
-          - { runner: macos-latest, target: x86_64-apple-darwin, os: macos, arch: x86_64 }
-    runs-on: ${{ matrix.runner }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { ref: "${{ env.TAG }}", persist-credentials: false }
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        with: { targets: "${{ matrix.target }}" }
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with: { key: "server-${{ matrix.target }}", cache-on-failure: true }
-      - name: musl toolchain
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y musl-tools
-      - name: Build
-        run: |
-          # musl-tools only ships `musl-gcc`; cc-rs would look for `<arch>-linux-musl-gcc`.
-          if [ "$RUNNER_OS" = Linux ]; then export CC_${TARGET//-/_}=musl-gcc; fi
-          cargo build --release --locked -p ide-host --bin openidea-server --target "$TARGET"
-        env:
-          TARGET: ${{ matrix.target }}
-      - name: Upload
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          ASSET: openidea-server-${{ matrix.os }}-${{ matrix.arch }}.gz
-        run: |
-          gzip -9 -c target/${{ matrix.target }}/release/openidea-server > "$ASSET"
-          if command -v sha256sum >/dev/null; then sha256sum "$ASSET"; else shasum -a 256 "$ASSET"; fi > "$ASSET.sha256"
-          gh release upload "$TAG" "$ASSET" "$ASSET.sha256" --clobber
-
-  # Signs every server archive with the updater key (`<asset>.sig`), so the app verifies a
-  # server from the CNB mirror as it does from GitHub (ide-tools `server::fetch`). Only this job
-  # gets the key; without it the archives keep only their .sha256.
-  server-signatures:
-    permissions:
-      contents: write
-    needs: server
-    environment: release
-    runs-on: ubuntu-latest
-    steps:
-      - name: Signing configured
-        id: signing
-        env:
-          UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-        run: echo "updater=$([ -n "$UPDATER_KEY" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.signing.outputs.updater == 'true'
-        with: { ref: "${{ env.TAG }}", persist-credentials: false }
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        if: steps.signing.outputs.updater == 'true'
-        with: { version: 11 }
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: steps.signing.outputs.updater == 'true'
-        with: { node-version: 22, cache: pnpm }
-      - if: steps.signing.outputs.updater == 'true'
-        run: pnpm install --frozen-lockfile
-      - name: Sign server archives
-        if: steps.signing.outputs.updater == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: |
-          gh release download "$TAG" -p 'openidea-server-*.gz' -D "$RUNNER_TEMP/server"
-          for asset in "$RUNNER_TEMP"/server/*.gz; do
-            pnpm exec tauri signer sign "$asset"
-          done
-          gh release upload "$TAG" "$RUNNER_TEMP"/server/*.gz.sig --clobber
 
   # The updater manifest (latest.json), built once from the signed bundles every build uploaded.
   # Fails when a platform is missing, so a release never ships a manifest without it.

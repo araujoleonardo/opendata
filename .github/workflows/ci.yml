@@ -36,7 +36,6 @@ jobs:
       pull-requests: read
     outputs:
       rust: ${{ steps.classify.outputs.rust }}
-      server: ${{ steps.classify.outputs.server }}
       plugins: ${{ steps.classify.outputs.plugins }}
       deny: ${{ steps.classify.outputs.deny }}
       frontend: ${{ steps.classify.outputs.frontend }}
@@ -49,7 +48,7 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
-          jobs="rust server plugins deny frontend e2e catalog"
+          jobs="rust plugins deny frontend e2e catalog"
           if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
             for job in $jobs; do echo "$job=true" >> "$GITHUB_OUTPUT"; done
             exit 0
@@ -72,8 +71,6 @@ jobs:
           app='^(src/|e2e/|public/|index\.html$|vite\.config\.ts$|tsconfig\.json$|playwright\.config\.ts$|package\.json$|pnpm-(lock|workspace)\.yaml$|crates/ide-plugin/tests/fixtures/|src-tauri/(icons|capabilities)/|src-tauri/tauri\.conf\.json$)'
           # The plugin workspaces: the SDK, the plugins, their interface and the host's fixture plugins.
           plugin_ws='^(sdk/|plugins/|wit/|crates/ide-plugin/tests/fixtures/|rust-toolchain(\.toml)?$)'
-          # Never compiled into the openidea-server binary.
-          not_server='^(src-tauri/|sdk/|fixtures/|crates/[^/]+/(tests|benches)/)'
           deps='(^|/)Cargo\.(toml|lock)$|^deny\.toml$'
           # The text catalog test reads the string literals of every Rust source.
           rust_source='^(crates|src-tauri/src)/.*\.rs$'
@@ -91,7 +88,6 @@ jobs:
           web_checks() { outside "$docs|$backend" || any "$read_by_web"; }
           catalog_only() { ! web_checks && any "$rust_source"; }
           on rust rust_build "$docs|$web"
-          on server rust_build "$docs|$web|$not_server"
           on plugins any "$plugin_ws"
           on deny any "$deps"
           on frontend web_checks
@@ -263,14 +259,6 @@ jobs:
           "$RUNNER_TEMP/memray-venv/bin/python" -m pip install memray==1.21.0
           echo "MEMRAY_PYTHON=$RUNNER_TEMP/memray-venv/bin/python" >> "$GITHUB_ENV"
       - run: cargo nextest run --workspace --no-fail-fast
-      - name: Remote backend with Docker Compose
-        # Self-hosted runner containers do not mount /var/run/docker.sock (scripts/selfhost-runner/README.md).
-        if: runner.os == 'Linux' && runner.environment != 'self-hosted'
-        run: |
-          docker pull busybox:latest
-          # --workspace, not -p ide-host: -p would rebuild instead of reusing the test build above.
-          cargo nextest run --workspace --run-ignored only \
-            -E 'package(=ide-host) & binary(=integration) & test(=remote_daemon::compose_service_survives_disconnect_and_is_removed_on_stop)'
       # nextest skips doctests; ide-command's are its compile-fail tests.
       - if: runner.os == 'Linux'
         run: cargo test --doc -p ide-command
@@ -294,37 +282,6 @@ jobs:
         run: |
           echo "changes: $CHANGES, rust: $RUST"
           [ "$CHANGES" = success ] && { [ "$RUST" = success ] || [ "$RUST" = skipped ]; }
-
-  # The remote development server ships as a static Linux binary (release-build.yml):
-  # keep that build working.
-  server:
-    name: Remote server (linux musl)
-    needs: changes
-    if: needs.changes.outputs.server == 'true'
-    timeout-minutes: 40
-    runs-on: ${{ vars.SELFHOSTED_RUNNERS == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted", "openidea-selfhosted"]') || 'ubuntu-latest' }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        with: { targets: x86_64-unknown-linux-musl }
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: runner.environment != 'self-hosted'
-        with:
-          key: server-musl
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Persistent Cargo target dir
-        if: runner.environment == 'self-hosted'
-        shell: bash
-        run: |
-          echo "CARGO_INCREMENTAL=1" >> "$GITHUB_ENV"
-          size=$(du -sm "$CARGO_TARGET_DIR" 2>/dev/null | cut -f1 || true)
-          if [ "${size:-0}" -gt 40000 ]; then
-            echo "$CARGO_TARGET_DIR is ${size} MB; clearing it"
-            rm -rf "$CARGO_TARGET_DIR"
-          fi
-      - run: dpkg -s musl-tools >/dev/null 2>&1 || { sudo apt-get update && sudo apt-get install -y musl-tools; }
-      - run: cargo build --locked -p ide-host --bin openidea-server --target x86_64-unknown-linux-musl
-      - run: '"${CARGO_TARGET_DIR:-target}/x86_64-unknown-linux-musl/debug/openidea-server" --version'
 
   # The plugin SDK and the test fixtures build in their own workspaces (the
   # root excludes them), so the jobs above don't see them.

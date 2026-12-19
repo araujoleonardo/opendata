@@ -17,8 +17,6 @@ import { call, commands, isTauri, type DiffLaunch } from "@/platform/ipc";
 import { projectFolder, useProject } from "@/platform/project";
 import { installDiffWindowSave } from "./diffWindowSave";
 import { installInclusionSync } from "./inclusionSync";
-import { hasMachineRoute } from "@/platform/tauriCore";
-import { restoreRemote } from "@/platform/remote";
 import { usePlatform } from "@/platform/platformInfo";
 import { Spinner, T, isPopupOpen, lazyComponent } from "@/ui";
 import { ask, showError } from "@/workbench/messages";
@@ -282,7 +280,6 @@ export function activateDiffWindow(parent: string): () => void {
   };
   void (async () => {
     await savingReady;
-    await restoreRemote();
     const project = await commands.projectCurrent();
     if (!project) throw new Error(tx("The diff’s project is no longer open"));
     // Settings only: restoring the project's editor session here would overwrite the main window's tabs.
@@ -357,7 +354,7 @@ export function installDiffEditorHost(): () => void {
 /** Opens one diff in a window of this project window; without desktop windows, `fallback` runs instead.
  * Resolves once the window is on its way (the caller may dismiss a diff dialog it replaces). */
 export async function showDiffWindow(data: DiffData, fallback: () => void): Promise<boolean> {
-  if (!isTauri() || hasMachineRoute()) {
+  if (!isTauri()) {
     fallback();
     return true;
   }

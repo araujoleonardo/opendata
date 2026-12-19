@@ -46,7 +46,6 @@ import {
   reloadFromDisk,
   revealInFinder,
 } from "./operations";
-import { canDownload } from "./download";
 import { isSameOrInside } from "./paths";
 import { isUnavailablePath, useProjectTree } from "./store";
 import { gitEnabled } from "@/platform/gitEnabled";
@@ -405,14 +404,6 @@ export function contextMenuItems(
       { kind: "separator" },
       ...menuGroupItems("openIn", menuGroupContext(nodes)),
     ]),
-    inWorkspace &&
-      canDownload() &&
-      delegated(
-        "project.downloadTo",
-        nodes.map((n) => n.path),
-        "Download to…",
-        { icon: "download" },
-      ),
     { kind: "separator" },
   );
 

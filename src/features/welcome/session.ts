@@ -7,13 +7,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { create } from "zustand";
 import { commands, isCancelled, isTauri, type Settings } from "@/platform/ipc";
 import { closeProject, openProject, startupLaunchHandled, useProject } from "@/platform/project";
-import {
-  cancelRemoteConnect,
-  connectRemote,
-  onRemoteConnectCancel,
-  projectLocation,
-  resolveRemoteLocation,
-} from "@/platform/remote";
+import { isRemoteLocation } from "@/platform/projectList";
 import { notifications } from "@/workbench/contributions";
 
 const SESSION_KEY = "openidea.session.openProject";
@@ -67,7 +61,7 @@ export function reopenEnabled(settings: Settings | null | undefined, pref: boole
 
 /** Keeps the remembered project in sync: set while a project is open, cleared on explicit close. */
 export function trackSession(): () => void {
-  const root = projectLocation(useProject.getState().project?.root);
+  const root = useProject.getState().project?.root;
   if (root) {
     write(SESSION_KEY, root);
     windowProject(root);
@@ -75,14 +69,13 @@ export function trackSession(): () => void {
   // Windows share SESSION_KEY. When another project window closes, the OS returns focus to
   // one of the remaining windows; write this window's project so the last active one wins.
   const onFocus = () => {
-    const active = projectLocation(useProject.getState().project?.root);
+    const active = useProject.getState().project?.root;
     if (active && !useSession.getState().reopening) write(SESSION_KEY, active);
   };
   window.addEventListener("focus", onFocus);
   const stopProject = useProject.subscribe((s, prev) => {
-    // A remote project is remembered by its location (`ssh://…`), reopened over SSH.
-    const now = projectLocation(s.project?.root);
-    const before = projectLocation(prev.project?.root);
+    const now = s.project?.root ?? null;
+    const before = prev.project?.root ?? null;
     if (now === before) return;
     if (now) write(SESSION_KEY, now);
     else if (before && !useSession.getState().reopening) write(SESSION_KEY, null);
@@ -101,22 +94,12 @@ export function lastSessionProject(): string | null {
 let attempted = false;
 let reopenEpoch = 0;
 
-onRemoteConnectCancel(() => {
-  if (!useSession.getState().reopening) return;
-  reopenEpoch++;
-  write(SESSION_KEY, null);
-  windowProject(null);
-  useSession.setState({ reopening: null });
-});
-
-/** Cancels an in-flight startup project reopen or remote connection and returns to the Welcome screen. */
+/** Cancels an in-flight startup project reopen and returns to the Welcome screen. */
 export function cancelReopen() {
   reopenEpoch++;
   write(SESSION_KEY, null);
   windowProject(null);
   useSession.setState({ reopening: null });
-  // A local open can't be interrupted; `reopen` closes it again once it finishes.
-  cancelRemoteConnect();
 }
 
 /** On startup: reopens the project that was open at exit. Robust against a missing folder. */
@@ -150,6 +133,12 @@ export async function reopenLastProject(): Promise<void> {
 }
 
 async function reopen(path: string) {
+  // Remote projects are no longer opened here: forget the entry instead of failing on every start.
+  if (isRemoteLocation(path)) {
+    write(SESSION_KEY, null);
+    windowProject(null);
+    return;
+  }
   const epoch = ++reopenEpoch;
   const name = path.slice(path.lastIndexOf("/") + 1) || path;
   // Clear before connecting so force-quitting a hung reopen does not loop on the next launch.
@@ -157,17 +146,13 @@ async function reopen(path: string) {
   windowProject(null);
   useSession.setState({ reopening: path });
   try {
-    const remote = await resolveRemoteLocation(path);
-    if (remote) await connectRemote(remote.target, remote.path);
-    else {
-      const project = await openProject(path);
-      // Cancelled while opening: close it again unless the user has opened another project since.
-      if (reopenEpoch !== epoch) {
-        if (useProject.getState().project?.root === project.root) await closeProject().catch(() => {});
-        return;
-      }
+    const project = await openProject(path);
+    // Cancelled while opening: close it again unless the user has opened another project since.
+    if (reopenEpoch !== epoch) {
+      if (useProject.getState().project?.root === project.root) await closeProject().catch(() => {});
+      return;
     }
-    const opened = projectLocation(useProject.getState().project?.root) ?? path;
+    const opened = useProject.getState().project?.root ?? path;
     write(SESSION_KEY, opened);
     windowProject(opened);
   } catch (e) {

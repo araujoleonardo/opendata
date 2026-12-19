@@ -5,13 +5,6 @@ import type { Settings } from "@/platform/ipc";
 const readDir = vi.fn();
 vi.mock("@/platform/ipc", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/platform/ipc")>();
-  const project = (dir: string, artifactId: string, projectRoot?: string) => ({
-    projectRoot,
-    pom: `${dir ? `${dir}/` : ""}pom.xml`,
-    dir,
-    artifactId,
-    displayName: artifactId,
-  });
   return {
     ...real,
     isTauri: () => true,
@@ -21,17 +14,6 @@ vi.mock("@/platform/ipc", async (importOriginal) => {
       settingsGet: vi.fn(async () => ({})),
       settingsGetGlobal: vi.fn(async () => ({})),
       fsReadDir: (path: string) => readDir(path),
-      // A project attached to the window reports its modules by absolute path.
-      buildModel: vi.fn(async () => ({
-        status: "ok",
-        data: {
-          maven: {
-            projects: [project("", "app"), project("/work/api", "api", "/work/api")],
-            profiles: [],
-          },
-          gradle: [],
-        },
-      })),
     },
   };
 });
@@ -45,12 +27,20 @@ import { ProjectStructureDialog } from "../languages/ProjectStructurePage";
 beforeEach(() => {
   readDir.mockReset();
   readDir.mockImplementation(async (path: string) =>
-    path === "/work/api"
-      ? { status: "ok", data: [{ name: "src", path: "/work/api/src", kind: "dir" }] }
+    path === "C:/work/api"
+      ? { status: "ok", data: [{ name: "src", path: "C:/work/api/src", kind: "dir" }] }
       : { status: "ok", data: [] },
   );
+  const settings = structuredClone(DEFAULT_SETTINGS) as Settings;
+  // A module declared outside the project root by its absolute path; a drive keeps it absolute once normalised.
+  settings.projectStructure = {
+    ...settings.projectStructure,
+    modules: {
+      "C:/work/api": { jdk: "", languageLevel: "21", compilerOutput: "", testCompilerOutput: "", dependencies: [] },
+    },
+  } as never;
   useProject.setState({
-    settings: structuredClone(DEFAULT_SETTINGS) as Settings,
+    settings,
     project: { name: "app", root: "/project" } as never,
   });
   setContext("projectOpen", true);
@@ -64,16 +54,16 @@ afterEach(() => {
   setContext("projectOpen", false);
 });
 
-it("lists the folders of a module of an attached project", async () => {
+it("lists the folders of a declared module outside the project root", async () => {
   fireEvent.click(await screen.findByText("api"));
   expect(await screen.findByText("src")).toBeInTheDocument();
-  expect(readDir).toHaveBeenCalledWith("/work/api");
+  expect(readDir).toHaveBeenCalledWith("C:/work/api");
   expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
 });
 
-it("shows an unreadable module folder as empty instead of loading forever", async () => {
+it("shows an unreadable declared module folder as empty instead of loading forever", async () => {
   readDir.mockImplementation(async () => ({ status: "error", error: { kind: "notFound", message: "gone" } }));
   fireEvent.click(await screen.findByText("api"));
-  await waitFor(() => expect(readDir).toHaveBeenCalledWith("/work/api"));
+  await waitFor(() => expect(readDir).toHaveBeenCalledWith("C:/work/api"));
   await waitFor(() => expect(screen.queryByText("Loading…")).not.toBeInTheDocument());
 });

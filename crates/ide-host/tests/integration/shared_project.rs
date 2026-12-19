@@ -176,36 +176,6 @@ fn terminals_belong_to_the_project_and_close_with_its_last_window() {
     });
 }
 
-#[test]
-fn each_window_of_a_shared_project_gets_agent_events() {
-    let tmp = tempfile::tempdir().unwrap();
-    let root = project_root(&tmp);
-    let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
-    runtime.block_on(async {
-        let (host, _) = host(tmp.path());
-        host.trust.decide(&root, true, false).unwrap();
-        let project = host.open_project(DESKTOP, &root).unwrap();
-        host.open_project(PHONE, &root).unwrap();
-        // Both windows call themselves `main`.
-        let desktop = ops::agent::agent_subscribe(&host, DESKTOP, ops::Channel::new(|_| {}), "main".into()).unwrap();
-        let phone =
-            ops::agent::agent_subscribe_mobile(&host, PHONE, ops::Channel::new(|_| {}), "main".into()).await.unwrap();
-        use base64::Engine as _;
-        let bytes = base64::engine::general_purpose::STANDARD.decode(phone).unwrap();
-        let snapshot: serde_json::Value = serde_json::from_reader(flate2::read::GzDecoder::new(&bytes[..])).unwrap();
-        assert_eq!(snapshot[0], serde_json::to_value(desktop).unwrap());
-        let mut subscribers = project.agents.subscribers();
-        subscribers.retain(|s| !s.starts_with("__"));
-        subscribers.sort();
-        assert_eq!(subscribers, ["main".to_owned(), format!("{PHONE}/main")]);
-        host.close_project(PHONE);
-        let mut subscribers = project.agents.subscribers();
-        subscribers.retain(|s| !s.starts_with("__"));
-        assert_eq!(subscribers, ["main"], "a window that left stops getting agent events");
-        host.close_project(DESKTOP);
-    });
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn joining_an_open_project_keeps_its_untitled_buffer_of_the_same_key() {
     let tmp = tempfile::tempdir().unwrap();

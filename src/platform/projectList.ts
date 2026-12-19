@@ -1,5 +1,12 @@
 import type { OpenProject, RecentProject } from "./ipc";
-import { remoteLocation } from "./remote";
+
+/**
+ * Whether `path` names a project on another machine (`ssh://`, `wsl://`, `devcontainer://`, `iroh://`,
+ * or a `\\wsl.localhost` share). Remote development is gone: such entries stay listed but never open.
+ */
+export function isRemoteLocation(path: string): boolean {
+  return /^(ssh|wsl|devcontainer|iroh):\/\//.test(path) || /^(\\\\|\/\/)wsl\.localhost[\\/]/i.test(path);
+}
 
 /** Comparison key for local paths: fold Windows separators and the drive-letter case. POSIX paths stay case-sensitive. */
 function historyKey(path: string): string {
@@ -20,7 +27,7 @@ export function groupProjects(recent: readonly RecentProject[], windows: readonl
   }
   const open = new Map<string, RecentProject>();
   for (const p of windows) {
-    const path = p.remote ? remoteLocation(p.remote, p.root) : p.root;
+    const path = p.root;
     const key = historyKey(path);
     if (open.has(key)) continue;
     open.set(key, remaining.get(key) ?? { path, name: p.name, openedAtMs: null, branch: null });

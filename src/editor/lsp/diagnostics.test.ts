@@ -318,9 +318,8 @@ describe("java unresolved type references", () => {
     setFileDiagnostics(java, "jdtls", []);
   });
 
-  it("clears cached diagnostics on project switch, close, and remote loss", async () => {
+  it("clears cached diagnostics on project switch and close", async () => {
     const { useProject } = await import("@/platform/project");
-    const { useRemote } = await import("@/platform/remote");
     const proj = (root: string) => ({ name: root, root, trusted: true, isGit: false, settings: {} }) as never;
     const stop = installDiagnosticsEvents();
     const path = "/a/App.java";
@@ -335,25 +334,10 @@ describe("java unresolved type references", () => {
       useProject.setState({ project: proj("/b") });
       expect(diagnosticsFor(path)).toEqual([]);
       expect(notified).toHaveBeenCalled();
-
-      const session = {
-        host: "Ubuntu",
-        root: "/b",
-        os: "linux",
-        target: { kind: "ssh" as const, config: "s1" },
-        commands: [],
-      };
-      useRemote.setState({ session, lost: null });
-      emitLocalIdeEvent({ type: "diagnostics", path, source: "java-analyzer", items: [d(0, 0, 4)] });
-      expect(diagnosticsFor(path)).toHaveLength(1);
-
-      useRemote.setState({ lost: session.host });
-      expect(diagnosticsFor(path)).toEqual([]);
     } finally {
       unsub();
       stop();
       useProject.setState({ project: null });
-      useRemote.setState({ session: null, lost: null });
     }
   });
 });

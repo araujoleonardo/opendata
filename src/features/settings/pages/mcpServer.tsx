@@ -7,7 +7,6 @@ import { basename, useProject } from "@/platform/project";
 import { WORKFLOW_LIMITS } from "@/platform/workflowSettings";
 import { useTx } from "@/platform/i18n";
 import { ProjectBadge } from "@/workbench/ProjectBadge";
-import { useRemote } from "@/platform/remote";
 import { Button, Input, T, copyText } from "@/ui";
 import { GlobListEditor, Row, SettingNumber, SettingSelect } from "../components/Form";
 import { useSetting } from "../components/context";
@@ -49,8 +48,7 @@ function useStatus(): [McpServerStatus | null, () => void] {
         () => undefined,
       );
     load();
-    // Turning the server on or off takes effect on Apply. A remote host's server reports its
-    // settings changes to the project window only, so the end of Apply reloads too.
+    // Turning the server on or off takes effect on Apply, so the end of Apply reloads too.
     const off = onIdeEvent("settingsChanged", (e) => {
       if (!e.key || e.key.startsWith("mcpServer")) load();
     });
@@ -149,18 +147,10 @@ function McpServerEndpoint() {
   );
 }
 
-/**
- * Background projects belong to OpenData on this computer: a remote window's settings are its
- * host's, whose server serves only the project open in that window.
- */
-function useRemoteHost(): boolean {
-  return useRemote((s) => s.session !== null);
-}
-
 /** The folders, the idle time and the limit apply only while a mode serves something. */
 function useBackgroundOff(): boolean {
   const [mode] = useSetting<string>("mcpServer.backgroundProjects");
-  return useRemoteHost() || mode === "off";
+  return mode === "off";
 }
 
 function BackgroundMode() {
@@ -169,7 +159,6 @@ function BackgroundMode() {
       k="mcpServer.backgroundProjects"
       label="Serve without a window"
       options={BACKGROUND_MODES}
-      disabled={useRemoteHost()}
       hint="A folder opens on the first tool call inside it and unloads when idle. Trusted projects also serves trusted projects and locations. Untrusted folders get read-only tools."
     />
   );
@@ -226,18 +215,14 @@ function BackgroundProjectLimit() {
 /** The projects loaded now. Unloading acts at once: it is not an edit of the settings. */
 function BackgroundOpenNow() {
   const tx = useTx();
-  const loaded = useBackgroundProjects();
-  const remote = useRemoteHost();
-  const projects = remote ? [] : loaded;
+  const projects = useBackgroundProjects();
   const [mode] = useSetting<string>("mcpServer.backgroundProjects");
   const [enabled] = useSetting<boolean>("mcpServer.enabled");
   return (
     <Row label="Open now" stacked hint="Unloading takes effect at once; the next tool call loads the project again.">
       {projects.length === 0 ? (
         <span className={styles.status}>
-          {remote ? (
-            <T>A remote host serves only the project open in its window</T>
-          ) : !enabled ? (
+          {!enabled ? (
             <T>The MCP server is off</T>
           ) : mode === "off" ? (
             <T>Background projects are off</T>

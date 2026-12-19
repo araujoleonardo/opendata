@@ -55,7 +55,6 @@ import { windowBackgroundHex } from "@/workbench/theme";
 import { chooseSavePath } from "@/platform/choosePath";
 import type { DialogFilter as SaveDialogFilter } from "@/platform/dialog";
 import { isUntitledUri, untitledTitle } from "@/platform/virtualDocs";
-import { isRemoteWindow, projectLocation, takeTransportSwitchSource } from "@/platform/remote";
 import { auxiliaryWindow } from "@/platform/auxWindow";
 import { fileIconName, type MenuItem } from "@/ui";
 import {
@@ -451,7 +450,7 @@ export class EditorController implements SlotHost {
     );
     tabOptions.activateOnClose = editorPrefs().tabs.activateOnClose as typeof tabOptions.activateOnClose;
     let prevSettings = useProject.getState().settings;
-    let prevScope = projectLocation(useProject.getState().project?.root);
+    let prevScope = useProject.getState().project?.root;
     let prevLight = useProject.getState().lightEdit;
     this.disposers.push(
       useProject.subscribe((s, previous) => {
@@ -461,18 +460,12 @@ export class EditorController implements SlotHost {
             .activateOnClose as typeof tabOptions.activateOnClose;
           this.manager.applySettings();
         }
-        const scope = projectLocation(s.project?.root);
+        const scope = s.project?.root;
         // Entering or leaving LightEdit replaces the backend's documents too.
         if (scope !== prevScope || s.lightEdit !== prevLight || (s.opening && s.project !== previous.project)) {
-          const oldScope = prevScope;
           prevScope = scope;
           prevLight = s.lightEdit;
           this.saveSession();
-          const carriedFrom = takeTransportSwitchSource();
-          if (carriedFrom && scope && carriedFrom === oldScope) {
-            const carried = loadSession(carriedFrom);
-            if (carried) storeSession(scope, carried);
-          }
           this.sessionRoot = null;
           const generation = ++this.projectGeneration;
           const documents = customDocuments(useTabs.getState(), useContributions.getState().editorKinds);
@@ -793,8 +786,8 @@ export class EditorController implements SlotHost {
 
   private openSessionKey(): string | null {
     const s = useProject.getState();
-    const scope = projectLocation(s.project?.root);
-    if (scope) return scope;
+    const root = s.project?.root;
+    if (root) return root;
     if (s.lightEdit) return LIGHT_EDIT_SESSION;
     return null;
   }
@@ -2393,10 +2386,6 @@ export class EditorController implements SlotHost {
       (tab.input.kind !== "file" && !documentLifecycle(tab.input, useContributions.getState().editorKinds))
     )
       return false;
-    if (isRemoteWindow()) {
-      notifications().notify({ level: "warning", title: t("app.window.desktopOnly") });
-      return false;
-    }
     const project = useProject.getState().project;
     const inProject =
       !!project && (project.workspace?.projects ?? [project.root]).some((root) => isSameOrInside(path, root));
@@ -2458,7 +2447,7 @@ export class EditorController implements SlotHost {
   }
   /** Shows `input` in a lightweight window of this project; resolves to the window's label once it is shown. */
   openInWindow(input: EditorInput): Promise<string> {
-    if (!isTauri() || isRemoteWindow()) return Promise.reject(new Error(t("app.window.desktopOnly")));
+    if (!isTauri()) return Promise.reject(new Error(t("app.window.desktopOnly")));
     return openLightweightEditor({ input: JSON.stringify(input) }, windowBackgroundHex()).then((shown) => shown.label);
   }
   /** IDEA "Open in Opposite Group": the tab stays and a copy opens next door (or in a new split). */

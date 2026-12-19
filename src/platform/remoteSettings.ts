@@ -107,18 +107,6 @@ export const DEFAULT_SSH_CONFIG: SshConfigValid = {
   startDirectory: "",
 };
 
-export const DEFAULT_DEPLOYMENT_SERVER: DeploymentServerValid = {
-  kind: "sftp",
-  id: "",
-  name: "",
-  sshConfig: "",
-  ftp: { host: "", port: null, user: "", passive: true },
-  rootPath: "",
-  webUrl: "",
-  mappings: [{ local: "", deployment: "", web: "" }],
-  excludedPaths: [],
-};
-
 export const DEFAULT_DEPLOYMENT: DeploymentSettingsValid = {
   servers: [],
   groups: [],
@@ -315,13 +303,4 @@ export function connectionSecretKey(connection: { kind: string; ssh?: string; se
   if (connection.kind === "sftp") return connection.ssh ?? "";
   if (connection.kind === "ftp") return `ftp:${connection.server ?? ""}`;
   return "";
-}
-
-export const deploymentSecretKey = (server: DeploymentServerValid) => connectionSecretKey(deploymentConnection(server));
-
-/** Whether `server` has what it needs to connect (an SSH configuration, an FTP host). */
-export function deploymentConnectable(server: DeploymentServerValid): boolean {
-  if (server.kind === "sftp") return !!server.sshConfig;
-  if (server.kind === "ftp" || server.kind === "ftps") return !!server.ftp.host.trim();
-  return true;
 }

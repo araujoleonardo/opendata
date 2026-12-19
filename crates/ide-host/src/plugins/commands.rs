@@ -274,7 +274,7 @@ pub async fn plugin_set_active_file(
     plugins: &Arc<PluginHost>,
     window: &str,
     path: Option<String>,
-    #[default] editor: Option<PluginEditor>,
+    editor: Option<PluginEditor>,
 ) {
     let (plugins, window) = (plugins.clone(), window.to_owned());
     let _ = tokio::task::spawn_blocking(move || plugins.set_active_file(&window, path, editor)).await;

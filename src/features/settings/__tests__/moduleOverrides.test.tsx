@@ -16,7 +16,6 @@ vi.mock("@/platform/ipc", async (importOriginal) => {
       settingsSet: vi.fn(async () => ({ status: "ok", data: {} })),
       settingsGet: vi.fn(async () => ({})),
       settingsGetGlobal: vi.fn(async () => ({})),
-      buildModel: vi.fn(async () => ({ status: "error", error: "no build model" })),
     },
   };
 });
@@ -186,20 +185,6 @@ describe("Project Structure module overrides", () => {
     expect(isActive("demo")).toBe(true);
   });
 
-  it("keeps Artifacts read-only when Maven or Gradle packs the project", async () => {
-    act(() => useSettingsDialog.setState({ projectStructureOpen: false }));
-    vi.mocked(commands.buildModel).mockResolvedValue({
-      status: "ok",
-      data: { maven: { projects: [] }, gradle: [] },
-    } as never);
-    try {
-      await act(async () => openProjectStructure("artifacts"));
-      expect(await screen.findByText(/built by Maven or Gradle/)).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "JAR" })).toBeDisabled();
-    } finally {
-      vi.mocked(commands.buildModel).mockResolvedValue({ status: "error", error: "no build model" } as never);
-    }
-  });
   it("uses custom verbatim tooltips for content roots and enables custom module test output paths", async () => {
     act(() => useSettingsDialog.setState({ projectStructureOpen: false }));
     const longRoot = "/Users/dream-mini/Main/xlrj/ejsh/EJSH-very-long-project-directory";
@@ -225,20 +210,5 @@ describe("Project Structure module overrides", () => {
     fireEvent.change(testOutputInput, { target: { value: "out/test-classes" } });
     expect(outputInput).toHaveValue("WebRoot/WEB-INF/classes");
     expect(testOutputInput).toHaveValue("out/test-classes");
-
-    // When Maven owns the build, Test output path stays disabled.
-    act(() => useSettingsDialog.setState({ projectStructureOpen: false }));
-    vi.mocked(commands.buildModel).mockResolvedValue({
-      status: "ok",
-      data: { maven: { projects: [] }, gradle: [] },
-    } as never);
-    try {
-      await act(async () => openProjectStructure("modules"));
-      fireEvent.click(screen.getByRole("tab", { name: "Paths" }));
-      expect(await screen.findByText(/Maven and Gradle manage their own test output/)).toBeInTheDocument();
-      expect(screen.getByLabelText("Test output path")).toBeDisabled();
-    } finally {
-      vi.mocked(commands.buildModel).mockResolvedValue({ status: "error", error: "no build model" } as never);
-    }
   });
 });

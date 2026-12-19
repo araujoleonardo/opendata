@@ -5,16 +5,14 @@
  */
 import { create } from "zustand";
 import { useProject } from "@/platform/project";
-import { projectLocation, useRemote } from "@/platform/remote";
 
 export function currentViewLocation(): string | null {
-  return projectLocation(useProject.getState().project?.root);
+  return useProject.getState().project?.root || null;
 }
 
 export function useViewLocation(): string | null {
   const root = useProject((s) => s.project?.root);
-  useRemote((s) => s.session);
-  return projectLocation(root);
+  return root || null;
 }
 
 export const viewKey = (pluginId: string, view: string) => `${pluginId}/${view}`;

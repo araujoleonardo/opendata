@@ -28,7 +28,7 @@ import { executeAction, getAction, isActionEnabled } from "@/platform/actions";
 import { formatDateTime } from "@/platform/dateFormat";
 import { tx, useTxTemplate } from "@/platform/i18n";
 import { call, commands, isTauri } from "@/platform/ipc";
-import { canDragOut, canDragOutRemote, dragOut, dragOutRemote, isDraggingOut } from "@/platform/dragOut";
+import { canDragOut, dragOut, isDraggingOut } from "@/platform/dragOut";
 import { nativeDropPoint } from "@/platform/nativeDrop";
 import { rootFor, validateProjectStructure, type RootFolder } from "@/platform/languageSettings";
 import { useDetectedRoots, useEffectiveRoots, useProjectRoots } from "@/platform/projectRoots";
@@ -47,14 +47,12 @@ import {
 import { useFileColors } from "@/workbench/fileColors";
 import {
   FILES_DRAG,
-  REMOTE_FILES_DRAG,
   HighlightedText,
   Icon,
   Popup,
   beginDrag,
   dragSession,
   isOutsideWindow,
-  registerDropTarget,
   Tree,
   acquirePopup,
   fileIconName,
@@ -82,7 +80,6 @@ import {
   useProjectPresentation,
   type BuildPresentation,
 } from "@/platform/projectPresentation";
-import { projectLocation, useRemote } from "@/platform/remote";
 import { relativePath, useProject } from "@/platform/project";
 import { folderKind } from "./folderKind";
 import { PROJECT_TYPES, projectTypeFolderBadge } from "@/ui/projectType";
@@ -772,7 +769,6 @@ export function ProjectView() {
   const info = useMemo(() => visibleInfo(model, expanded), [model, expanded]);
   const mode = useProjectTree((s) => s.mode);
   const unity = useProjectTree((s) => s.unity);
-  const unityLocation = useRemote(() => unity && projectLocation(root));
   const outlines = useProjectTree((s) => s.outlines);
   const showMembers = options.showMembers;
 
@@ -1030,7 +1026,6 @@ export function ProjectView() {
     if (e.button === 0) dragged.current = false;
     if (
       e.button !== 0 ||
-      (e.pointerType === "touch" && e.currentTarget.closest("[data-mobile-shell]")) ||
       node.member ||
       node.placeholder ||
       node.readOnly ||
@@ -1150,12 +1145,6 @@ export function ProjectView() {
           void dragOut(out);
           return;
         }
-        if (canDragOutRemote("remoteProject")) {
-          const out = outNodes.map((n) => ({ path: n.path, name: nameOf(n.path), isDir: n.dir }));
-          cleanup();
-          void dragOutRemote({ kind: "remoteProject" }, out);
-          return;
-        }
       }
       if (!pointer) scroller?.addEventListener("scroll", keep, { passive: true });
       pointer = { x: ev.clientX, y: ev.clientY };
@@ -1273,27 +1262,6 @@ export function ProjectView() {
     };
   }, []);
 
-  // Files and folders dragged from Remote Host download into the folder they are dropped on.
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    return registerDropTarget(el, {
-      accepts: (type) => type === REMOTE_FILES_DRAG,
-      over: (_, x, y) => {
-        const target = folderAt(el, x, y);
-        setDropTarget(target && !isReadOnlyPath(target.path) ? target.key : null);
-      },
-      leave: () => setDropTarget(null),
-      drop: (data, x, y) => {
-        setDropTarget(null);
-        const target = folderAt(el, x, y);
-        if (!target || isReadOnlyPath(target.path)) return;
-        const { server, paths } = JSON.parse(data.payload) as { server: string; paths: string[] };
-        void executeAction("deployment.downloadRemoteInto", { server, paths, target: target.path });
-      },
-    });
-  }, []);
-
   // Reconcile external files and expired Copy/Cut state when returning from another app.
   useEffect(() => {
     void refreshOsClipboard();
@@ -1401,9 +1369,7 @@ export function ProjectView() {
       onCut={(e) => onClipboard(e, "project.cut")}
       onPaste={(e) => onClipboard(e, "project.paste")}
     >
-      {mode === "unity" && unity && unityLocation && (
-        <UnityNotice key={unityLocation} location={unityLocation} unity={unity} onDone={focusTree} />
-      )}
+      {mode === "unity" && unity && root && <UnityNotice key={root} location={root} unity={unity} onDone={focusTree} />}
       {!model.roots.length && (
         <div className={styles.empty}>
           {txTemplate(`Nothing to show in ${VIEW_MODES.find(([id]) => id === mode)?.[1] ?? "this view"}`)}
@@ -1439,7 +1405,6 @@ export function ProjectView() {
         selected={selected}
         onSelectionChange={onSelectionChange}
         onActivate={onActivate}
-        showPhoneMenu={(n) => !n.placeholder && !n.member && (!n.group || !!n.virtualFolder)}
         onContextMenu={onContextMenu}
       />
       {drag &&

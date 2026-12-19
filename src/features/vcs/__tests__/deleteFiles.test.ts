@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { usePairedHost } from "@/platform/hostCommands";
-import { setInvokeRoute, setMachineRoute } from "@/platform/tauriCore";
-import type { FileStatus, RemoteSession } from "@/bindings";
+import { setInvokeRoute } from "@/platform/tauriCore";
+import type { FileStatus } from "@/bindings";
 import type { MenuItem } from "@/ui";
 import type { ChangeNode } from "../changes";
 
@@ -43,9 +42,7 @@ vi.mock("../dialogs", async (original) => ({
 }));
 
 const { onFileOperation } = await import("@/platform/fileOps");
-const { useRemote } = await import("@/platform/remote");
 const { provideNotificationService } = await import("@/workbench/contributions");
-const { IpcError } = await import("@/platform/ipc");
 const { deletableFiles, nodeMenu } = await import("../CommitView");
 const { deleteFiles } = await import("../changeOps");
 
@@ -60,10 +57,7 @@ const operation = vi.fn();
 let dispose: () => void;
 afterEach(() => {
   dispose();
-  usePairedHost.setState(null, true);
-  setMachineRoute(null);
   setInvokeRoute(null);
-  useRemote.setState({ session: null });
 });
 beforeEach(() => {
   dispose = onFileOperation(operation);
@@ -127,38 +121,6 @@ describe("Delete… in the Changes view", () => {
     expect(operation).toHaveBeenCalledExactlyOnceWith({ kind: "deleted", paths: ["/p/a.txt", "/p/c.txt"] });
     expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({ body: "b.txt: read only" }));
     expect(mocks.ask).not.toHaveBeenCalled();
-  });
-
-  it("uses the single-file command when the remote route has no batch command", async () => {
-    mocks.confirm.mockResolvedValue(true);
-    useRemote.setState({ session: { commands: ["fs_delete"] } as RemoteSession });
-    await deleteFiles(["/p/a.txt", "/p/b.txt"]);
-    expect(mocks.fsDeleteMany).not.toHaveBeenCalled();
-    expect(deleteCalls()).toEqual([
-      ["/p/a.txt", false],
-      ["/p/b.txt", false],
-    ]);
-  });
-
-  it("falls back on older servers only when the method is missing, never after a transport error", async () => {
-    mocks.confirm.mockResolvedValue(true);
-    const paths = ["/p/a.txt", "/p/b.txt"];
-    useRemote.setState({ session: { commands: ["fs_delete", "fs_delete_many"] } as RemoteSession });
-    mocks.call.mockRejectedValueOnce(
-      new IpcError({ kind: "protocol", message: "command fs_delete_many is not available remotely" }),
-    );
-    await deleteFiles(paths);
-    expect(deleteCalls()).toEqual([
-      ["/p/a.txt", false],
-      ["/p/b.txt", false],
-    ]);
-    expect(operation).toHaveBeenCalledExactlyOnceWith({ kind: "deleted", paths });
-
-    mocks.fsDelete.mockClear();
-    mocks.call.mockRejectedValueOnce(new IpcError({ kind: "unavailable", message: "Lost the connection" }));
-    await deleteFiles(paths);
-    expect(mocks.fsDelete).not.toHaveBeenCalled();
-    expect(operation).toHaveBeenCalledOnce();
   });
 
   it("still reports the successful Trash moves if the permanent retry loses the connection", async () => {

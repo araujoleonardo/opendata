@@ -41,7 +41,6 @@ import { fontWeightOf } from "@/platform/editorSettings";
 import { resolveMonoFont } from "@/platform/fonts";
 import { basename, dirname, useProject } from "@/platform/project";
 import { useProjectPresentation } from "@/platform/projectPresentation";
-import { useRemote } from "@/platform/remote";
 import {
   isTestFile,
   useDetectedRoots,
@@ -998,8 +997,7 @@ export function LocalChangesView() {
  */
 export function ChangesTree(props: ChangesTreeProps) {
   const root = useProject((s) => s.project?.root ?? null);
-  const target = useRemote((s) => s.session?.target ?? null);
-  const storageKey = changeTreeKey(root, props.mode, target);
+  const storageKey = changeTreeKey(root, props.mode);
   return <ChangesTreeContent key={storageKey ?? props.mode} {...props} storageKey={storageKey} />;
 }
 

@@ -18,12 +18,9 @@ import type {
   RegistryAgent,
   RequestId,
 } from "@/bindings";
-import { useFormFactor } from "@/platform/formFactor";
-import { PhoneStack } from "@/ui/PhoneStack";
 import { isCancelled, nextRequestId } from "@/platform/ipc";
 import { tx, useTxTemplate } from "@/platform/i18n";
 import { openExternalUrl } from "@/platform/openUrl";
-import { useRemote } from "@/platform/remote";
 import clsx from "clsx";
 import {
   Button,
@@ -37,7 +34,6 @@ import {
   ProgressBar,
   SearchField,
   Select,
-  useSheetNav,
   Spinner,
   T,
   type SelectOption,
@@ -170,7 +166,7 @@ export function agentStatus(
   return null;
 }
 
-function AgentItem({ agent, working, phone }: { agent: Agent; working: boolean; phone: boolean }) {
+function AgentItem({ agent, working }: { agent: Agent; working: boolean }) {
   const status = agent.provider
     ? agentStatus(agent.provider, agent.registry)
     : registryUpdate(null, agent.registry)
@@ -189,7 +185,6 @@ function AgentItem({ agent, working, phone }: { agent: Agent; working: boolean; 
           </span>
         )
       )}
-      {phone && <Icon name="chevron-right" size={16} />}
     </div>
   );
 }
@@ -216,8 +211,6 @@ export function AgentList({
   const [registryError, setRegistryError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
-  const phone = useFormFactor((s) => s.formFactor === "phone");
-  const [showAgent, setShowAgent] = useState(false);
   const [job, setJob] = useState<Job | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -271,16 +264,15 @@ export function AgentList({
     void refresh().catch((e: unknown) => setError(errorText(e)));
     onChanged?.();
   }, [refresh, onChanged]);
-  // Return focus once the list is interactive again after a duplicate or a phone detail.
+  // Return focus once the list is interactive again after a duplicate.
   const focusList = useRef(false);
   useEffect(() => {
     if (!focusList.current || duplicating) return;
     focusList.current = false;
     master.current?.querySelector<HTMLElement>('[role="listbox"]')?.focus();
-  }, [duplicating, showAgent]);
+  }, [duplicating]);
   const duplicated = (id: string) => {
     setDuplicating(null);
-    setShowAgent(false);
     setSelected(id);
     focusList.current = true;
     changed();
@@ -322,22 +314,6 @@ export function AgentList({
   const found = rows.findIndex((r) => !isSection(r) && r.id === selected);
   const index = found >= 0 ? found : rows.findIndex((r) => !isSection(r));
   const agent = index >= 0 ? (rows[index] as Agent) : null;
-  const name = phone && showAgent && found >= 0 && !error ? agent?.name : undefined;
-  const nav = useMemo(
-    () =>
-      name
-        ? {
-            title: name,
-            backLabel: "Coding Agents",
-            back: () => {
-              focusList.current = true;
-              setShowAgent(false);
-            },
-          }
-        : null,
-    [name],
-  );
-  useSheetNav(nav);
 
   if (error)
     return (
@@ -406,7 +382,6 @@ export function AgentList({
     setRemoving(agent.id);
     try {
       await backend.removeCustom(agent.id);
-      setShowAgent(false);
       changed();
     } catch (e) {
       setAgentError(agent.id, errorText(e));
@@ -452,7 +427,6 @@ export function AgentList({
     setRemoving(agent.id);
     try {
       await registryBackend.remove(agent.id);
-      setShowAgent(false);
       setRegistry((r) => r && { ...r, agents: afterRemove(r.agents, agent.id) });
       changed();
     } catch (e) {
@@ -496,15 +470,10 @@ export function AgentList({
             const r = rows[i];
             if (r && !isSection(r)) setSelected(r.id);
           }}
-          onActivate={(row) => {
-            if (!phone || isSection(row)) return;
-            setSelected(row.id);
-            setShowAgent(true);
-          }}
-          rowHeight={phone ? 44 : 28}
+          rowHeight={28}
           sectionHeight={26}
           aria-label={tx("Agents")}
-          renderItem={(r) => <AgentItem phone={phone} agent={r as Agent} working={jobOf(r as Agent) != null} />}
+          renderItem={(r) => <AgentItem agent={r as Agent} working={jobOf(r as Agent) != null} />}
         />
       ) : !providers ? (
         <div className={styles.loadingList}>
@@ -572,14 +541,8 @@ export function AgentList({
   );
   return (
     <div className={styles.split}>
-      {phone ? (
-        <PhoneStack detail={name ? details : null}>{list}</PhoneStack>
-      ) : (
-        <>
-          {list}
-          {details}
-        </>
-      )}
+      {list}
+      {details}
       {adding && (
         <CustomAgentModal
           backend={backend}
@@ -1112,7 +1075,6 @@ function ProviderSettings({
   onChanged?: () => void;
 }) {
   const form = useSettingsForm();
-  const host = useRemote((state) => state.session?.host);
   const base = agent.commandOverridden ? agent.program : "";
   const { value, current, set, saving } = form.useExternal(`agents.${agent.id}.command`, base, async (draft) => {
     const command = draft.trim() || null;
@@ -1311,12 +1273,9 @@ function ProviderSettings({
           }}
         />
       )}
-      {!agent.installed && (installCommand || (host && agent.source.kind === "builtin")) && (
+      {!agent.installed && installCommand && (
         <Section title="CLI version">
-          {host && <p className={styles.text}>{tx`${agent.name} is not installed on ${host}.`}</p>}
-          {installCommand && (
-            <AgentCliInstall id={agent.id} command={installCommand} backend={backend} installed={installed} />
-          )}
+          <AgentCliInstall id={agent.id} command={installCommand} backend={backend} installed={installed} />
         </Section>
       )}
       {agent.id === "copilot" ? (

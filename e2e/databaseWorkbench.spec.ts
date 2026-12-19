@@ -63,7 +63,6 @@ test("the database workbench opens by default, exposes SQL actions, and filters 
   expect(actions).toContain("agents.newTask");
   expect(actions).toContain("agents.mcpServers");
   expect(actions).not.toContain("workbench.toggleDatabaseMode");
-  expect(actions).not.toContain("mobile.pair");
   expect(actions).not.toContain("debugger.stop");
   expect(actions).not.toContain("http.showToolWindow");
   expect(actions).not.toContain("file.newProject");

@@ -11,7 +11,6 @@ import { forEachDiagnostic, linter, setDiagnostics, type Diagnostic as LintDiagn
 import type { Diagnostic, Severity } from "@/bindings";
 import { commands, ideEventsReady, isTauri, onIdeEvent } from "@/platform/ipc";
 import { useProject } from "@/platform/project";
-import { useRemote } from "@/platform/remote";
 import { publishLocalDiagnostics } from "@/platform/localDiagnostics";
 import { intentionsChanged, isLibraryPath, scrollbarMarks, shownAgain, type ScrollbarMark } from "@/editor/api";
 import { inlineBackground } from "@/editor/core/cm/inlineBg";
@@ -137,20 +136,12 @@ export function installDiagnosticsEvents(): () => void {
     clearDiagnostics();
     if (s.project) resend();
   });
-  const offRemote = useRemote.subscribe((s, prev) => {
-    const changedSession = s.session !== prev.session;
-    const lostConnection = s.lost !== null && prev.lost === null;
-    if (!prev.session || (!changedSession && !lostConnection)) return;
-    clearDiagnostics();
-    if (changedSession && s.session && useProject.getState().project) resend();
-  });
   // Another inspection profile (or edits to it) re-filters every open file.
   const offProfile = subscribeInspectionProfile(() => listeners.forEach((set) => set.forEach((l) => l())));
   return () => {
     off();
     offProfile();
     offProject();
-    offRemote();
   };
 }
 

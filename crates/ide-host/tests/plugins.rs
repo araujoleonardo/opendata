@@ -6943,42 +6943,8 @@ fn api14_denies_new_privileges_and_requires_an_invoking_window() {
     assert!(own.contains("recursive") && !own.contains("not granted"), "{own}");
     f.host.set_capability("api14", "secrets", true).unwrap();
     f.run("api14", "secret", Some(" raw value ")).unwrap();
-    assert_eq!(f.host.declared_secret("api14", "token"), Some(" raw value ".into()));
     assert!(f.run("api14", "undeclared-secret", Some("value")).unwrap_err().contains("undeclared"));
     f.run("api14", "delete-secret", None).unwrap();
-    assert_eq!(f.host.declared_secret("api14", "token"), None);
-}
-
-#[test]
-fn remote_secret_requests_need_an_enabled_plugin_with_the_secrets_grant() {
-    use ide_host::plugins::remote_host::{AuthOperation, AuthRequest, SecretWrite};
-    let f = fixture(Limits::default());
-    f.host.install_from_dir(&sample("api14"), &Consent::default()).unwrap();
-    f.host.set_capability("api14", "secrets", true).unwrap();
-    f.run("api14", "secret", Some("stored")).unwrap();
-    let write = |value: &str| {
-        f.host.remote_secret_write(SecretWrite {
-            plugin: "api14".into(),
-            name: "token".into(),
-            value: Some(value.into()),
-        })
-    };
-    assert_eq!(f.host.declared_secret("api14", "token").as_deref(), Some("stored"));
-
-    f.host.set_capability("api14", "secrets", false).unwrap();
-    assert_eq!(f.host.declared_secret("api14", "token"), None);
-    assert!(write("other").is_err());
-
-    f.host.set_capability("api14", "secrets", true).unwrap();
-    f.host.set_enabled("api14", false).unwrap();
-    assert_eq!(f.host.declared_secret("api14", "token"), None);
-    assert!(write("other").is_err());
-    let begin = AuthRequest { plugin: "api14".into(), operation: AuthOperation::Begin { path: "/cb".into(), port: 0 } };
-    assert!(f.host.remote_auth("main", begin).is_err());
-
-    f.host.set_enabled("api14", true).unwrap();
-    assert_eq!(f.host.declared_secret("api14", "token").as_deref(), Some("stored"));
-    assert_eq!(f.host.declared_secret("missing", "token"), None);
 }
 
 /// `net.fetch-stream`: the body is read as it arrives, so a plugin gets the
@@ -9182,7 +9148,6 @@ fn line_markers_refresh_from_a_timer_and_a_window_command_in_every_window() {
                 && root == &f.project
                 && path.as_deref() == file
                 && languages == &["plaintext"]
-                && remote_host::forwarded(event)
         })
     };
     assert!(refreshed(Some(&doc.path)));
@@ -9433,12 +9398,6 @@ fn per_project_plugin_enablement_scopes_ui_commands_remote_sync_and_persistence(
     assert_eq!(err_b.kind, ErrorKind::Unavailable);
     assert!(err_b.message.contains("disabled for this project"), "{}", err_b.message);
 
-    // Remote package sync respects the per-project scope as well.
-    let remote_a = f.host.remote_packages_for(Some(&key_a));
-    let remote_b = f.host.remote_packages_for(Some(&key_b));
-    assert_eq!(remote_a.iter().find(|p| p.id == "hello").map(|p| p.enabled), Some(true));
-    assert_eq!(remote_b.iter().find(|p| p.id == "hello").map(|p| p.enabled), Some(false));
-
     // 2. Restart PluginHost over the same plugins dir: state.json preserves project_overrides,
     //    and hello stays stopped when only proj_b is open, then starts when proj_a opens!
     let plugins_dir = f.host.plugins_dir().to_path_buf();
@@ -9498,11 +9457,6 @@ fn project_overrides_filter_mcp_tools_and_separate_remote_targets() {
     assert!(has_echo(a) && has_echo(&b));
     f.host.set_enabled_for_project(id, &local_project_key(a), Some(false), false).unwrap();
     assert!(!has_echo(a) && has_echo(&b));
-    let first = ide_host::trust::remote_key(r#""first""#, "/app");
-    let second = ide_host::trust::remote_key(r#""second""#, "/app");
-    f.host.set_enabled_for_project(id, &first, Some(false), false).unwrap();
-    let enabled = |key: &str| f.host.remote_packages_for(Some(key)).iter().any(|p| p.id == id && p.enabled);
-    assert!(!enabled(&first) && enabled(&second));
 }
 
 #[cfg(unix)]

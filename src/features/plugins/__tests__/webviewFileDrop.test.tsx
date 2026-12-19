@@ -1,14 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, waitFor } from "@testing-library/react";
-import type { FileProbe, PluginInfo, RemoteSession } from "@/bindings";
+import type { PluginInfo } from "@/bindings";
 import * as dragOutModule from "@/platform/dragOut";
 import * as ipcModule from "@/platform/ipc";
-import { commands } from "@/platform/ipc";
 import { useProject } from "@/platform/project";
-import { useRemote } from "@/platform/remote";
-import { CHANGES_DRAG, FILES_DRAG, REMOTE_FILES_DRAG, dragSession } from "@/ui";
+import { CHANGES_DRAG, FILES_DRAG, dragSession } from "@/ui";
 import { PaneShownProvider } from "@/ui/paneShown";
-import { provideRemoteHostService } from "@/workbench/contributions";
 import { handleFileDrop, type FileDropDeps } from "@/workbench/fileDrop";
 import { createMemoryPluginsBackend, setPluginsBackend } from "../backend";
 import { usePlugins } from "../store";
@@ -52,14 +49,12 @@ function mountWebView(
   opts: {
     shown?: boolean;
     readFileBytes?: (path: string) => Promise<Uint8Array>;
-    readFileRange?: (path: string, offset: number, length: number) => Promise<{ total: number; data: Uint8Array }>;
   } = {},
 ) {
   setPluginsBackend({
     ...createMemoryPluginsBackend([]),
     webPageUrl: async () => "about:blank",
     ...(opts.readFileBytes ? { readFileBytes: opts.readFileBytes } : {}),
-    ...(opts.readFileRange ? { readFileRange: opts.readFileRange } : {}),
   });
   usePlugins.setState({
     plugins: [{ id: "dengliu.slack", hasCode: true, enabled: true, capabilities: [] } as unknown as PluginInfo],
@@ -112,15 +107,12 @@ beforeEach(() => {
   tauriWebview.handler = null;
   tauriWebview.unlisten.mockClear();
   useProject.setState({ project: { root: "/project", name: "project" } } as never);
-  useRemote.setState({ session: null });
 });
 
 afterEach(() => {
   setPluginsBackend(null);
-  provideRemoteHostService(undefined);
   usePlugins.setState({ plugins: [] });
   useProject.setState({ project: null } as never);
-  useRemote.setState({ session: null });
   vi.restoreAllMocks();
 });
 
@@ -325,105 +317,7 @@ describe("WebView file drop host handling", () => {
     expect(files).toEqual([{ name: "passwd", data: Uint8Array.of(42) }]);
   });
 
-  it("delivers FILES_DRAG from a remote SSH/Iroh project window via chunked readFileRange", async () => {
-    useRemote.setState({ session: { id: "ssh-dev" } as unknown as RemoteSession });
-    const size = 1024 * 1024 + 512;
-    const remoteBytes = new Uint8Array(size);
-    for (let i = 0; i < size; i++) remoteBytes[i] = i % 251;
-
-    const fsProbe = vi.spyOn(commands, "fsProbe").mockImplementation(async (path: string) => {
-      if (path === "/remote/dir")
-        return { status: "error", error: { kind: "invalidInput", message: "is a directory", data: null } };
-      if (path === "/remote/huge.dat")
-        return { status: "ok", data: { size: MAX_DROPPED_FILE_BYTES + 10, binary: true, tooLarge: true } as FileProbe };
-      return { status: "ok", data: { size, binary: true, tooLarge: false } as FileProbe };
-    });
-    const readFileBytes = vi.fn(async () => {
-      throw new Error("readFileBytes must not be used for remote project files");
-    });
-    const readFileRange = vi.fn(async (_path: string, offset: number, length: number) => ({
-      total: size,
-      data: remoteBytes.slice(offset, offset + length),
-    }));
-
-    const view = mountWebView({ readFileBytes, readFileRange });
-    const { frame, posted, send } = await setupFrame(view.container);
-    document.elementFromPoint = () => frame;
-    send({ fileDrop: true });
-
-    const remotePaths = ["/remote/dir", "/remote/huge.dat", "/remote/archive.bin"];
-    const drag = dragSession({
-      type: FILES_DRAG,
-      payload: remotePaths.join("\n"),
-      paths: remotePaths,
-    });
-    expect(drag.drop(50, 50)).toBe(true);
-    await waitFor(() => expect(posted.some((p) => "fileDrop" in p.message)).toBe(true));
-
-    expect(fsProbe).toHaveBeenCalledWith("/remote/archive.bin");
-    expect(readFileBytes).not.toHaveBeenCalled();
-    expect(readFileRange).toHaveBeenCalledTimes(2);
-    const files = posted.find((p) => "fileDrop" in p.message)!.message.fileDrop as Array<{
-      name: string;
-      data: Uint8Array;
-    }>;
-    expect(files).toHaveLength(1);
-    expect(files[0]!.name).toBe("archive.bin");
-    expect(files[0]!.data.byteLength).toBe(size);
-    expect(files[0]!.data[0]).toBe(0);
-    expect(files[0]!.data[1024 * 1024]).toBe((1024 * 1024) % 251);
-    expect(files[0]!.data[size - 1]).toBe((size - 1) % 251);
-  });
-
-  it("delivers REMOTE_FILES_DRAG from the Remote Host tool window via readRemoteFile without touching the edit cache", async () => {
-    const readRemoteFile = vi.fn(async (_server: string, remotePath: string) => {
-      if (remotePath === "/srv/folder") return null;
-      return Uint8Array.of(79, 75);
-    });
-    provideRemoteHostService({ readRemoteFile });
-    const readFileBytes = vi.fn(async () => {
-      throw new Error("readFileBytes must not be called for Remote Host drops");
-    });
-
-    const view = mountWebView({ readFileBytes });
-    const { wrap, frame, posted, send } = await setupFrame(view.container);
-    document.elementFromPoint = () => wrap;
-    send({ fileDrop: true });
-
-    const drag = dragSession({
-      type: REMOTE_FILES_DRAG,
-      payload: JSON.stringify({ server: "prod", paths: ["/srv/folder", "/srv/logs/app:2026.log"] }),
-    });
-    expect(drag.move(50, 50)).toBe(true);
-    document.elementFromPoint = () => frame;
-    expect(drag.drop(50, 50)).toBe(true);
-    await waitFor(() => expect(posted.some((p) => "fileDrop" in p.message)).toBe(true));
-
-    expect(readRemoteFile).toHaveBeenCalledWith("prod", "/srv/folder", MAX_DROPPED_FILE_BYTES);
-    expect(readRemoteFile).toHaveBeenCalledWith("prod", "/srv/logs/app:2026.log", MAX_DROPPED_FILE_BYTES);
-    const files = posted.find((p) => "fileDrop" in p.message)!.message.fileDrop as Array<{
-      name: string;
-      data: Uint8Array;
-    }>;
-    expect(files).toEqual([{ name: "app:2026.log", data: Uint8Array.of(79, 75) }]);
-
-    // Works identically in a remote SSH/Iroh window too (reads directly via readRemoteFile, never local fs).
-    useRemote.setState({ session: { id: "ssh-dev" } as unknown as RemoteSession });
-    readRemoteFile.mockResolvedValueOnce(Uint8Array.of(1, 2, 3));
-    const remoteDrag = dragSession({
-      type: REMOTE_FILES_DRAG,
-      payload: JSON.stringify({ server: "prod", paths: ["/srv/logs/app:2026.log"] }),
-    });
-    expect(remoteDrag.drop(50, 50)).toBe(true);
-    await waitFor(() => expect(posted.filter((p) => "fileDrop" in p.message)).toHaveLength(2));
-    const remoteFiles = posted.filter((p) => "fileDrop" in p.message)[1]!.message.fileDrop as Array<{
-      name: string;
-      data: Uint8Array;
-    }>;
-    expect(remoteFiles).toEqual([{ name: "app:2026.log", data: Uint8Array.of(1, 2, 3) }]);
-  });
-
-  it("consumes OS Finder drops when visible and unobscured, including in remote windows, without stealing drops when hidden or obscured", async () => {
+  it("consumes OS Finder drops when visible and unobscured without stealing drops when hidden or obscured", async () => {
     const readFileBytes = vi.fn(async (path: string) => {
       if (path.endsWith("/folder")) throw new Error("not a file");
       return Uint8Array.of(10, 20, 30);
@@ -444,13 +338,7 @@ describe("WebView file drop host handling", () => {
     }>;
     expect(files).toEqual([{ name: "shot.png", data: Uint8Array.of(10, 20, 30) }]);
 
-    // 2. Also consumes local OS drops (and macOS cross-window file-promise drops) in a remote window.
-    useRemote.setState({ session: { id: "ssh-dev" } as unknown as RemoteSession });
-    await handleFileDrop(["/Users/me/promised.pdf"], 50, 50, first.deps);
-    await waitFor(() => expect(posted.filter((p) => "fileDrop" in p.message)).toHaveLength(2));
-    useRemote.setState({ session: null });
-
-    // 3. Obscured by a modal or another tab on top: must NOT steal the drop.
+    // 2. Obscured by a modal or another tab on top: must NOT steal the drop.
     const modal = document.createElement("div");
     document.body.appendChild(modal);
     document.elementFromPoint = () => modal;
@@ -459,7 +347,7 @@ describe("WebView file drop host handling", () => {
     expect(obscured.opened).toEqual(["file:/Users/me/notes.md"]);
     modal.remove();
 
-    // 4. Hidden keep-alive tab (`PaneShownProvider value={false}`): must NOT steal OS or pointer drops.
+    // 3. Hidden keep-alive tab (`PaneShownProvider value={false}`): must NOT steal OS or pointer drops.
     document.elementFromPoint = () => frame;
     view.rerender(
       <PaneShownProvider value={false}>
@@ -473,7 +361,7 @@ describe("WebView file drop host handling", () => {
       false,
     );
 
-    // 5. Switching back to visible automatically re-enables file drop without the page re-subscribing.
+    // 4. Switching back to visible automatically re-enables file drop without the page re-subscribing.
     view.rerender(
       <PaneShownProvider value={true}>
         <WebView pluginId="dengliu.slack" view="slack" label="Slack" />
@@ -482,7 +370,7 @@ describe("WebView file drop host handling", () => {
     const restored = makeDeps();
     await handleFileDrop(["/Users/me/again.png"], 50, 50, restored.deps);
     expect(restored.opened).toEqual([]);
-    await waitFor(() => expect(posted.filter((p) => "fileDrop" in p.message)).toHaveLength(3));
+    await waitFor(() => expect(posted.filter((p) => "fileDrop" in p.message)).toHaveLength(2));
   });
 
   it("tracks deduplicated native Tauri drag-hover overlay state, ignores self drag-out, and skips zero-sized frames", async () => {
@@ -533,12 +421,7 @@ describe("WebView file drop host handling", () => {
     expect(tauriWebview.unlisten).toHaveBeenCalledOnce();
   });
 
-  it("preserves backslashes in remote filenames while splitting native Windows paths", async () => {
-    const readRemoteFile = vi.fn(async (_server: string, remotePath: string) => {
-      if (remotePath === "/srv/a\\b.txt") return Uint8Array.of(65);
-      return null;
-    });
-    provideRemoteHostService({ readRemoteFile });
+  it("splits native Windows paths into leaf filenames", async () => {
     const readFileBytes = vi.fn(async () => Uint8Array.of(65));
 
     const view = mountWebView({ readFileBytes });
@@ -546,60 +429,12 @@ describe("WebView file drop host handling", () => {
     document.elementFromPoint = () => frame;
     send({ fileDrop: true });
 
-    // Remote Host path containing a literal backslash in its filename.
-    document.elementFromPoint = () => frame;
-    const remoteDrag = dragSession({
-      type: REMOTE_FILES_DRAG,
-      payload: JSON.stringify({ server: "prod", paths: ["/srv/a\\b.txt"] }),
-    });
-    expect(remoteDrag.drop(50, 50)).toBe(true);
-    await waitFor(() => expect(posted.filter((p) => "fileDrop" in p.message)).toHaveLength(1));
-    expect((posted.find((p) => "fileDrop" in p.message)!.message.fileDrop as Array<{ name: string }>)[0]!.name).toBe(
-      "a\\b.txt",
-    );
-
-    // Native Windows drive and UNC paths still extract the leaf filename.
-    document.elementFromPoint = () => frame;
+    // Native Windows drive and UNC paths extract the leaf filename.
     const winDrop = makeDeps();
     await handleFileDrop(["C:\\Users\\dev\\shot.png", "\\\\server\\share\\notes.txt"], 50, 50, winDrop.deps);
-    await waitFor(() => expect(posted.filter((p) => "fileDrop" in p.message)).toHaveLength(2));
-    const winFiles = posted.filter((p) => "fileDrop" in p.message)[1]!.message.fileDrop as Array<{ name: string }>;
+    await waitFor(() => expect(posted.filter((p) => "fileDrop" in p.message)).toHaveLength(1));
+    const winFiles = posted.find((p) => "fileDrop" in p.message)!.message.fileDrop as Array<{ name: string }>;
     expect(winFiles.map((f) => f.name)).toEqual(["shot.png", "notes.txt"]);
-  });
-
-  it("skips remote files that shrink or change size mid-read instead of delivering zero-filled bytes", async () => {
-    useRemote.setState({ session: { id: "ssh-dev" } as unknown as RemoteSession });
-    const total = 1024 * 1024 + 128;
-    vi.spyOn(commands, "fsProbe").mockResolvedValue({
-      status: "ok",
-      data: { size: total, binary: true, tooLarge: false } as FileProbe,
-    });
-    // First file shrinks mid-read (second chunk returns fewer bytes and smaller total); second file succeeds.
-    const readFileRange = vi.fn(async (path: string, offset: number, length: number) => {
-      if (path === "/remote/shrunk.bin") {
-        if (offset === 0) return { total, data: new Uint8Array(length).fill(7) };
-        return { total: offset + 16, data: new Uint8Array(16).fill(7) };
-      }
-      return { total, data: new Uint8Array(length).fill(9) };
-    });
-
-    const view = mountWebView({ readFileRange });
-    const { frame, posted, send } = await setupFrame(view.container);
-    document.elementFromPoint = () => frame;
-    send({ fileDrop: true });
-
-    const shrinkPaths = ["/remote/shrunk.bin", "/remote/stable.bin"];
-    const drag = dragSession({ type: FILES_DRAG, payload: shrinkPaths.join("\n"), paths: shrinkPaths });
-    expect(drag.drop(50, 50)).toBe(true);
-    await waitFor(() => expect(posted.some((p) => "fileDrop" in p.message)).toBe(true));
-
-    const files = posted.find((p) => "fileDrop" in p.message)!.message.fileDrop as Array<{
-      name: string;
-      data: Uint8Array;
-    }>;
-    expect(files).toHaveLength(1);
-    expect(files[0]!.name).toBe("stable.bin");
-    expect(files[0]!.data.byteLength).toBe(total);
   });
 
   it("excludes plugin overlays from file drops even when the overlay frame opts in", async () => {
@@ -693,34 +528,5 @@ describe("WebView file drop host handling", () => {
     expect(frameDrag.drop(50, 50)).toBe(true);
     await waitFor(() => expect(posted.some((p) => "fileDrop" in p.message)).toBe(true));
     expect(readFileBytes).toHaveBeenCalledWith("/project/a.txt");
-  });
-
-  it("preserves already-collected Remote Host files while stopping remaining reads on cancellation", async () => {
-    const readRemoteFile = vi.fn(async (_server: string, remotePath: string) => {
-      if (remotePath === "/srv/first.txt") return Uint8Array.of(1, 2);
-      if (remotePath === "/srv/second.txt") {
-        throw new ipcModule.IpcError({ kind: "cancelled", message: "Cancelled", data: null });
-      }
-      return Uint8Array.of(9);
-    });
-    provideRemoteHostService({ readRemoteFile });
-
-    const view = mountWebView();
-    const { frame, posted, send } = await setupFrame(view.container);
-    document.elementFromPoint = () => frame;
-    send({ fileDrop: true });
-
-    const drag = dragSession({
-      type: REMOTE_FILES_DRAG,
-      payload: JSON.stringify({ server: "prod", paths: ["/srv/first.txt", "/srv/second.txt", "/srv/third.txt"] }),
-    });
-    expect(drag.drop(50, 50)).toBe(true);
-    await waitFor(() => expect(posted.some((p) => "fileDrop" in p.message)).toBe(true));
-
-    expect(readRemoteFile).toHaveBeenCalledTimes(2);
-    expect(readRemoteFile).not.toHaveBeenCalledWith("prod", "/srv/third.txt", MAX_DROPPED_FILE_BYTES);
-    expect(posted.find((p) => "fileDrop" in p.message)!.message.fileDrop).toEqual([
-      { name: "first.txt", data: Uint8Array.of(1, 2) },
-    ]);
   });
 });

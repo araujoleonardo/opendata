@@ -16,7 +16,6 @@ import {
 } from "@/workbench/contributions";
 import { useTx } from "@/platform/i18n";
 import { basename, useProject } from "@/platform/project";
-import { isRemoteWindow } from "@/platform/remote";
 import { workflowSettings } from "@/platform/workflowSettings";
 import { Badge } from "@/ui";
 import { loadTerminalRuntime } from "./loader";
@@ -250,17 +249,4 @@ export async function startTab(input: EditorInput) {
   delete (input.data as CliData).desktopPty;
   rt.startCli(input.key, data.cwd ?? root, data.command, root);
   trackCliTerminalId(input);
-}
-
-/** Reattaches a restored CLI editor tab to its live remote PTY, when still running. */
-export async function reattachCliTab(input: EditorInput) {
-  if (!isRemoteWindow()) return;
-  const data = cliData(input);
-  const root = useProject.getState().project?.root;
-  if (!data?.terminalId || !root) return;
-  const rt = await loadTerminalRuntime();
-  const ok = await rt.reattachCli(input.key, data.terminalId, data.cwd ?? root, root, data.desktopPty);
-  if (!ok && input.data && typeof input.data === "object") {
-    delete (input.data as CliData).terminalId;
-  }
 }

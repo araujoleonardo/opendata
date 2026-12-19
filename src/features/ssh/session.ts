@@ -7,7 +7,6 @@ import { tx } from "@/platform/i18n";
 import { call, callDesktop, commands } from "@/platform/ipc";
 import { sshSessionConfigs, sshSessionName } from "@/platform/sshSessions";
 import { sshLabel, type SshConfigValid } from "@/platform/remoteSettings";
-import { workflowSettings } from "@/platform/workflowSettings";
 import { notifications } from "@/workbench/contributions";
 import { promptInput } from "@/workbench/inputDialogs";
 import { confirm } from "@/workbench/messages";
@@ -83,8 +82,7 @@ const defaultDeps: ConnectDeps = {
       validate: (v) => (v ? null : "Value must not be empty"),
     }),
   // The connection this session retries was opened by the desktop's `ssh_open_terminal`, so
-  // the host key it left pending lives in the desktop's SshManager — also in a remote window,
-  // whose server answers `ssh_trust_host` for its own connections (#9993).
+  // the host key it left pending lives in the desktop's SshManager.
   trustHost: (id) => callDesktop("ssh_trust_host", { id }),
   setSecret: (id, secret, save) => callDesktop("ssh_set_secret", { id, secret, save }),
 };
@@ -150,8 +148,7 @@ export async function startSshSession(id: string, cwd: string | null = null) {
   await executeAction("terminal.runCommand", {
     name: sshSessionName(config),
     ssh: true,
-    // The session's PTY is opened by the desktop (`ssh_open_terminal` is a desktop command):
-    // even in a remote window its input and close must reach the desktop (#9993).
+    // The session's PTY is opened by the desktop (`ssh_open_terminal` is a desktop command).
     desktopPty: true,
     spawn: (cols: number, rows: number, output: Channel<string>) => openSshTerminal(config, cwd, cols, rows, output),
   });
@@ -167,24 +164,6 @@ export async function chooseSshSession() {
     kind: "list",
     anchor: { x: window.innerWidth / 2 - 200, y: 96 },
     title: tx("Start SSH Session"),
-    items,
-  });
-}
-
-export function browseSshHost(id: string) {
-  void executeAction("deployment.browseRemoteHost", `ssh:${id}`);
-}
-
-export function chooseSshHostToBrowse() {
-  const items = sessionItems(
-    workflowSettings().ssh.configs,
-    (id) => browseSshHost(id),
-    () => void executeAction("file.settings", SSH_SETTINGS_PAGE),
-  ).map((item) => (item.id === "<configure>" ? item : { ...item, icon: "folder" as const }));
-  openPopup({
-    kind: "list",
-    anchor: { x: window.innerWidth / 2 - 200, y: 96 },
-    title: tx("Browse SSH Host"),
     items,
   });
 }

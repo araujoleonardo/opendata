@@ -61,7 +61,6 @@ mod project_structure;
 mod project_view;
 mod providers;
 pub mod remote;
-pub mod remote_host;
 mod run_detectors;
 pub mod run_targets;
 pub mod search;
@@ -499,9 +498,6 @@ pub struct PluginHost {
     /// Updates not confirmed yet (the new version hasn't started once): what
     /// to roll back to.
     updates: Mutex<HashMap<String, PendingUpdate>>,
-    /// Remote project keys currently connected to this desktop (so remote-only overrides keep
-    /// their UI declarations committed on desktop without activating local WASM).
-    remote_projects: Mutex<BTreeSet<String>>,
     /// Local project roots synced when no [`PluginWorkspace`] is attached (lightweight tests).
     tracked_projects: Mutex<BTreeSet<PathBuf>>,
 }
@@ -620,7 +616,6 @@ impl PluginHost {
             default_market_url: RwLock::new(None),
             downloads: RwLock::new(Default::default()),
             updates: Mutex::default(),
-            remote_projects: Mutex::default(),
             tracked_projects: Mutex::default(),
             project_policy: RwLock::new(Arc::new(|_| false)),
             engine: PluginEngine::new().map_err(IdeError::internal)?,
@@ -1107,32 +1102,9 @@ impl PluginHost {
         open.iter().any(|root| self.is_enabled_for_path(plugin.id(), Some(root)))
     }
 
-    /// Whether `plugin` should be started in the desktop host (either for a local project or to
-    /// supply UI declarations to a connected remote project where it is enabled).
+    /// Whether `plugin` should be started in the desktop host, for a local project where it is enabled.
     fn should_start_in_host(&self, plugin: &LoadedPlugin) -> bool {
-        if self.should_run_locally(plugin) {
-            return true;
-        }
-        if plugin.source == PluginSource::Dev {
-            return false;
-        }
-        let remotes = self.remote_projects.lock().clone();
-        remotes.iter().any(|key| self.is_enabled_for_key(plugin.id(), Some(key)))
-    }
-
-    /// Updates the set of connected remote project keys and reconciles desktop-side UI declarations.
-    pub fn set_remote_projects(&self, keys: BTreeSet<String>) {
-        {
-            let mut cur = self.remote_projects.lock();
-            if *cur == keys {
-                return;
-            }
-            *cur = keys;
-        }
-        let _guard = self.lifecycle.lock();
-        if self.reconcile_project_scopes() {
-            self.changed();
-        }
+        self.should_run_locally(plugin)
     }
 
     /// Starts or stops loaded plugins so host runtime state matches the currently open local and

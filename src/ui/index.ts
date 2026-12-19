@@ -16,7 +16,6 @@ export * from "./Toolbar";
 export {
   CHANGES_DRAG,
   FILES_DRAG,
-  REMOTE_FILES_DRAG,
   dragRequiresAlt,
   beginDrag,
   dragSession,

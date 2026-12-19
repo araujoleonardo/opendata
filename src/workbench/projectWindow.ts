@@ -1,14 +1,10 @@
 /** Where a project opens when this window already has one: System Settings › Project › "Open project in". */
-import { executeAction } from "@/platform/actions";
 import { t, tx } from "@/platform/i18n";
-import { call, commands, type RemoteTarget } from "@/platform/ipc";
-import { confirmLeaveProject, useProject } from "@/platform/project";
-import { confirmProjectTrust } from "@/platform/projectTrust";
-import { connectRemote, isRemoteWindow, sameTarget, useRemote } from "@/platform/remote";
+import { call, commands } from "@/platform/ipc";
+import { useProject } from "@/platform/project";
 import { useFormFactor } from "@/platform/formFactor";
 import { isMacHost } from "@/platform/keymap";
 import { ask } from "./messages";
-import { maybeEditorService } from "./contributions";
 
 /** The window a modifier key picks for opening a recent project, whatever "Open project in" says. */
 export type ProjectWindowOverride = "new" | "same";
@@ -37,34 +33,31 @@ export function openPolicy(): "ask" | "new" | "same" | "tab" {
  * per "Open project in", asking when set to (and remembering "Don't ask again").
  * `null`: cancelled.
  */
-export async function chooseProjectWindow(
-  name: string,
-  allowAttach = !isRemoteWindow(),
-): Promise<"new" | "same" | "attach" | "tab" | null> {
+export async function chooseProjectWindow(name: string): Promise<"new" | "same" | "attach" | "tab" | null> {
   const { project, lightEdit } = useProject.getState();
   if (!project && !lightEdit) return "same";
   // A phone shows one project at a time.
   if (useFormFactor.getState().formFactor === "phone") return "same";
-  // Attach needs both folders on the current project host. A tab has its own project host.
   const canTab = !!project;
-  const canAttach = allowAttach && canTab;
   const mode = openPolicy();
   // A project tab needs this window's project beside it; without one, a new window is the closest.
   if (mode === "tab") return canTab ? "tab" : "new";
   if (mode !== "ask") return mode;
   const r = await ask({
     title: t("app.window.askTitle"),
-    // Leave room for all four (or five) actions, including New Tab for remote projects.
+    // Leave room for all five actions.
     width: canTab ? 640 : undefined,
-    body: canAttach
+    body: canTab
       ? tx`Projects can be opened in a new window, replace the current project, be attached to the already opened projects, or open as a new tab of this window.\nHow would you like to open "${name}"?`
-      : canTab
-        ? tx`Projects can be opened in a new window, replace the current project, or open as a new tab of this window.\nHow would you like to open "${name}"?`
-        : t("app.window.askBody", { name }),
+      : t("app.window.askBody", { name }),
     buttons: [
       { id: "cancel", label: t("common.cancel") },
-      ...(canAttach ? [{ id: "attach", label: t("app.window.askAttach") }] : []),
-      ...(canTab ? [{ id: "tab", label: tx`New Tab` }] : []),
+      ...(canTab
+        ? [
+            { id: "attach", label: t("app.window.askAttach") },
+            { id: "tab", label: tx`New Tab` },
+          ]
+        : []),
       { id: "new", label: t("app.window.askNew") },
       { id: "same", label: t("app.window.askThis"), primary: true },
     ],
@@ -82,58 +75,4 @@ export async function chooseProjectWindow(
     }
   }
   return r.button;
-}
-
-/**
- * Opens folder `path` of `target` (an SSH host or a WSL distribution): focuses the
- * window that has it, else opens it per "Open project in" or where `override` says.
- * A folder on the current target can also be attached to its workspace. `false`: cancelled.
- */
-export async function openRemoteProject(
-  target: RemoteTarget,
-  path: string,
-  here: () => Promise<unknown> = () => connectRemote(target, path),
-  override?: ProjectWindowOverride | null,
-): Promise<boolean> {
-  if ((await call(commands.windowOpenRemote(target, path, false, false))).kind === "focused") return true;
-  const { session } = useRemote.getState();
-  const connected = () => {
-    const current = useRemote.getState();
-    return current.session === session && !current.lost && !current.reconnecting && !current.takenOver;
-  };
-  const folder = path.trim();
-  const allowAttach =
-    !!session &&
-    connected() &&
-    target.kind !== "devContainer" &&
-    folder.startsWith("/") &&
-    sameTarget(session.target, target) &&
-    session.commands.includes("workspace_attach");
-  const mode = override ?? (await chooseProjectWindow(path.replace(/\/+$/, "").split("/").pop() || path, allowAttach));
-  if (!mode) return false;
-  if (mode === "attach") {
-    if (!allowAttach || !connected()) return false;
-    await confirmProjectTrust(folder, "current", true, connected);
-    if (!connected()) return false;
-    await call(commands.workspaceAttach(folder));
-    const project = await commands.projectCurrent();
-    if (project && connected()) {
-      useProject.setState({ project, settings: project.settings });
-      await executeAction("project.reveal", folder);
-    }
-    return true;
-  }
-  if (mode === "new" || mode === "tab") {
-    await call(commands.windowOpenRemote(target, path, true, mode === "tab"));
-    return true;
-  }
-  // The remote host's project doesn't take this window's untitled buffers.
-  if (!(await confirmLeaveProject(false))) return false;
-  try {
-    await here();
-    return true;
-  } catch (e) {
-    maybeEditorService()?.cancelClose?.();
-    throw e;
-  }
 }

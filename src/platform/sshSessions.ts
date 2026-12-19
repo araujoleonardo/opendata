@@ -1,10 +1,9 @@
-import { isRemoteWindow, localGlobalSettings } from "./remote";
-import { sshLabel, validateRemote, type SshConfigValid } from "./remoteSettings";
+import { sshLabel, type SshConfigValid } from "./remoteSettings";
 import { workflowSettings } from "./workflowSettings";
 
-/** SSH terminal sessions use the desktop's configurations even in a remote project. */
+/** SSH terminal sessions use the desktop's configurations. */
 export async function sshSessionConfigs() {
-  return isRemoteWindow() ? validateRemote(await localGlobalSettings()).ssh.configs : workflowSettings().ssh.configs;
+  return workflowSettings().ssh.configs;
 }
 
 export function sshSessionName(config: SshConfigValid) {

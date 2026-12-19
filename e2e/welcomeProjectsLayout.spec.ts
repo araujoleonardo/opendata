@@ -16,7 +16,6 @@ test("Welcome keeps project search and actions on one row at a narrow width", as
   await expect(list.getByRole("option")).toHaveCount(4);
   await expect(more).toBeVisible();
   await expect(open).toHaveText("Open Folder");
-  await expect(projects.getByRole("button", { name: "Remote Development", exact: true })).toHaveCount(0);
 
   await page.setViewportSize({ width: 440, height: 620 });
   const boxes = await Promise.all([search.boundingBox(), open.boundingBox(), more.boundingBox()]);
@@ -65,11 +64,10 @@ test("Welcome lists local and remote projects at the same level", async ({ workb
     });
   });
   await expect(rows).toHaveCount(3);
-  await expect(rows.nth(0)).toContainText("macmini:/Users/thomas/repo/tty7");
+  await expect(rows.nth(0)).toContainText("ssh://macmini/Users/thomas/repo/tty7");
   await expect(rows.nth(1)).toContainText("OpenIDEA");
   await expect(rows.nth(2)).toContainText("~/dev/tty7");
   await expect(list.locator("[aria-expanded]")).toHaveCount(0);
-  await expect(list.locator("[data-remote-badge]")).toHaveCount(1);
   const avatars = await rows.evaluateAll((els) => els.map((el) => el.firstElementChild!.getBoundingClientRect().x));
   expect(avatars).toEqual([avatars[0], avatars[0], avatars[0]]);
 });

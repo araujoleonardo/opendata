@@ -10,7 +10,6 @@ import { onIdeEvent } from "@/platform/ipc";
 import { IDEA_ACTIONS } from "@/platform/ideaActions";
 import { bindingsFor } from "@/platform/keymap";
 import { setLocale } from "@/platform/i18n";
-import { useRemote } from "@/platform/remote";
 import { notificationServiceImpl } from "@/workbench/notificationStore";
 import { provideNotificationService, useProjectViewRoots, type NotificationService } from "@/workbench/contributions";
 import {
@@ -530,36 +529,6 @@ describe("new scratch buffer", () => {
       title: "Cannot create scratch buffer",
       body: "read-only scratches directory",
     });
-  });
-});
-
-describe("scratches of a remote window", () => {
-  afterEach(() => {
-    useRemote.setState({ session: null });
-    setScratchBackend(tauriScratchBackend);
-  });
-
-  it("moves the Scratches root to the server's folder when the window attaches to it in place", async () => {
-    const remote = () => useRemote.getState().session !== null;
-    setScratchBackend({
-      scratchesDir: async () => (remote() ? "/home/me/.openidea/data/scratches" : "C:/Users/me/AppData/scratches"),
-      listNames: async () => [],
-      createFile: async () => {},
-      languages: async () => [],
-      open: async () => {},
-    });
-    const root = () => useProjectViewRoots.getState().roots.get("scratches")?.path;
-    const dispose = activate();
-    try {
-      await vi.waitFor(() => expect(root()).toBe("C:/Users/me/AppData/scratches"));
-      useRemote.setState({ session: { root: "/home/me/project" } as never });
-      await vi.waitFor(() => expect(root()).toBe("/home/me/.openidea/data/scratches"));
-      useRemote.setState({ session: null });
-      await vi.waitFor(() => expect(root()).toBe("C:/Users/me/AppData/scratches"));
-    } finally {
-      dispose();
-    }
-    expect(root()).toBeUndefined();
   });
 });
 

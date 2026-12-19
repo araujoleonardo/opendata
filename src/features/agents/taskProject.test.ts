@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentTask, ProjectInfo } from "@/bindings";
-import { useRemote } from "@/platform/remote";
 import { DRAFT_KEY, savedDraft } from "./storePersistence";
 import { useProject } from "@/platform/project";
 import { loadOrganize, saveOrganize } from "./organize";
@@ -204,25 +203,6 @@ it("isolates approval choices between members of a workspace", async () => {
   expect(useAgents.getState().draft.config).toEqual({ model: "opus", mode: "bypassPermissions" });
 });
 
-it("separates local and remote projects at the same path", async () => {
-  await connect();
-  updateDraft({ provider: "claude", config: { model: "opus", mode: "bypassPermissions" } });
-  disconnect();
-  useRemote.setState({
-    session: { root: "/project-a", target: { kind: "ssh", config: "work" }, host: "work", os: "linux", commands: [] },
-  });
-  try {
-    await connect();
-    expect(useAgents.getState().draft.config).toEqual({ model: "opus" });
-    updateDraft({ provider: "codex", config: { model: "gpt" } });
-  } finally {
-    disconnect();
-    useRemote.setState({ session: null });
-  }
-  await connect();
-  expect(useAgents.getState().draft.config).toEqual({ model: "opus", mode: "bypassPermissions" });
-});
-
 const layout = {
   groups: [{ id: "g", name: "Review" }],
   groupOf: { other: "g" },
@@ -231,7 +211,7 @@ const layout = {
 };
 const records = ["source", "a", "b", "c", "other"].map((id) => task(id));
 
-it("seeds the shared list from the desktop and listens for edits from the phone", async () => {
+it("seeds the shared list from the desktop and listens for edits from the host", async () => {
   backend.tasks = records;
   saveOrganize("/project-a", layout);
   backend.organize.mockResolvedValue(ok([true, 1, layout]));
@@ -289,7 +269,7 @@ it("sends an edit queued behind an unacknowledged one after switching projects a
   expect(useAgents.getState().organize.pinned).toEqual(second.pinned);
 });
 
-it("ignores a delayed task list from the project the phone left", async () => {
+it("ignores a delayed task list from the project the window left", async () => {
   const reply = deferred();
   backend.tasks = records;
   backend.organize.mockReturnValueOnce(reply.promise);

@@ -1,17 +1,8 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type {
-  ChannelFrame,
-  DbDriver,
-  ExecutionEvent,
-  DbQueryResult,
-  DbTableDetails,
-  SqlStatement,
-} from "@/platform/ipc";
+import type { DbDriver, ExecutionEvent, DbQueryResult, DbTableDetails, SqlStatement } from "@/platform/ipc";
 import { installKeyboardDispatcher, useKeymap } from "@/platform/keymap";
-import { usePairedHost } from "@/platform/hostCommands";
-import { disableRemote, enableRemote } from "@/platform/remote";
 import { useProject } from "@/platform/project";
 import { ContextMenuHost } from "@/ui";
 import { installCellActions } from "./cellActions";
@@ -1405,89 +1396,6 @@ describe("result tab reuse (IDEA: new results replace the console's unpinned tab
     }
   });
 
-  it("sends the batch once without opening a stream on an older paired desktop", async () => {
-    usePairedHost.setState({ host: false, commands: ["db_execute"] }, true);
-    try {
-      await runIn("a.sql", "SELECT 1; SELECT 2");
-      expect(backend.stream).not.toHaveBeenCalled();
-      expect(backend.execute).toHaveBeenCalledOnce();
-      expect(strip()).toEqual(["a.sql:SELECT 1", "a.sql:SELECT 2"]);
-    } finally {
-      usePairedHost.setState(null, true);
-    }
-  });
-
-  it.each([
-    { started: false, stopped: false },
-    { started: true, stopped: false },
-    { started: false, stopped: true },
-  ])(
-    "uses the legacy remote command only before progress or Stop (started: $started, stopped: $stopped)",
-    async ({ started, stopped }) => {
-      const { commands } = await vi.importActual<typeof import("@/platform/ipc")>("@/platform/ipc");
-      let failStream!: () => void;
-      const invoke = vi.fn(
-        async (
-          name: string,
-          args: { cmd: string; args: string; onChannel: { onmessage: (frame: ChannelFrame) => void } },
-        ) => {
-          expect(name).toBe("remote_invoke");
-          const { statements, onProgress } = JSON.parse(args.args) as {
-            statements: SqlStatement[];
-            onProgress?: { $channel: number };
-          };
-          if (args.cmd === "db_execute_stream") {
-            if (started)
-              args.onChannel.onmessage({
-                id: onProgress!.$channel,
-                data: JSON.stringify({ type: "started", index: 0 }),
-              });
-            if (stopped) await new Promise<void>((resolve) => (failStream = resolve));
-            throw { kind: "protocol", message: "command db_execute_stream is not available remotely", data: null };
-          }
-          expect(args.cmd).toBe("db_execute");
-          return JSON.stringify(
-            statements.map((statement) => ({
-              statement,
-              result: result([{ name: "v" }], [[statement.text]]),
-              error: null,
-            })),
-          );
-        },
-      );
-      vi.stubGlobal("__TAURI_INTERNALS__", { invoke });
-      enableRemote({
-        target: { kind: "wsl", distro: "Ubuntu" },
-        root: "/remote",
-        host: "Ubuntu",
-        os: "linux",
-        commands: ["db_execute_stream", "db_execute"],
-      });
-      backend.stream.mockImplementationOnce(commands.dbExecuteStream);
-      backend.execute.mockImplementation(commands.dbExecute);
-      const pending = runIn("a.sql", "SELECT 1; SELECT 2");
-      try {
-        if (stopped) {
-          await vi.waitFor(() => expect(failStream).toBeTypeOf("function"));
-          cancelConsole("a.sql");
-          failStream();
-        }
-        await pending;
-        const legacy = !started && !stopped;
-        expect(invoke.mock.calls.map(([_name, args]) => args.cmd)).toEqual(
-          legacy ? ["db_execute_stream", "db_execute"] : ["db_execute_stream"],
-        );
-        expect(strip()).toEqual(legacy ? ["a.sql:SELECT 1", "a.sql:SELECT 2"] : []);
-        if (stopped) expect(useDatabase.getState().output.map((line) => line.text)).toContain("Cancelled");
-      } finally {
-        failStream?.();
-        await pending;
-        disableRemote();
-        vi.unstubAllGlobals();
-      }
-    },
-  );
-
   it("keeps PostgreSQL transaction modes and pending writes separate across consoles", async () => {
     useDatabase.setState({
       sources: [{ id: "pg", name: "Local", driver: "postgres", options: { transaction: "manual" } }],
@@ -1514,13 +1422,13 @@ describe("result tab reuse (IDEA: new results replace the console's unpinned tab
     expect(consoleHasPending(useDatabase.getState(), "pg", "a.sql")).toBe(false);
   });
 
-  it("refuses a manual query on an older host and when the previous transaction is lost", async () => {
+  it("refuses a manual query when the console mode cannot be set and when the previous transaction is lost", async () => {
     useDatabase.setState({
       sources: [{ id: "pg", name: "Local", driver: "postgres", options: { transaction: "manual" } }],
     });
     backend.setConsoleManualCommit.mockResolvedValueOnce({
       status: "error",
-      error: { kind: "protocol", message: "command db_set_console_manual_commit is not available remotely" },
+      error: { kind: "protocol", message: "Cannot set the console to manual commit" },
     });
     await runIn("a.sql", "INSERT INTO t VALUES (1)");
     expect(backend.execute).not.toHaveBeenCalled();

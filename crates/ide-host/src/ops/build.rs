@@ -961,7 +961,7 @@ pub async fn build_sync(
     build_dir: Option<String>,
     on_progress: Channel<SyncProgress>,
     // Clients before it send none.
-    #[default] skip_model: bool,
+    skip_model: bool,
 ) -> IdeResult<Option<BuildModel>> {
     host.require_trust(window)?;
     let project = host.project(window)?;

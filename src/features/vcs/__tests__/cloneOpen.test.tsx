@@ -4,8 +4,6 @@ const notify = vi.hoisted(() => vi.fn());
 const ask = vi.hoisted(() => vi.fn());
 const listen = vi.hoisted(() => vi.fn(async (_event: string, _handler: (e: unknown) => void) => () => {}));
 const windowOpenProject = vi.hoisted(() => vi.fn());
-const windowOpenRemote = vi.hoisted(() => vi.fn());
-const connectRemote = vi.hoisted(() => vi.fn(async () => {}));
 const openProject = vi.hoisted(() => vi.fn());
 
 vi.mock("@tauri-apps/api/webviewWindow", () => ({
@@ -17,10 +15,6 @@ vi.mock("@/workbench/contributions", async (original) => ({
   ...(await original<typeof import("@/workbench/contributions")>()),
   notifications: () => ({ notify, expire: vi.fn() }),
 }));
-vi.mock("@/platform/remote", async (original) => ({
-  ...(await original<typeof import("@/platform/remote")>()),
-  connectRemote,
-}));
 vi.mock("@/platform/project", async (original) => ({
   ...(await original<typeof import("@/platform/project")>()),
   openProject,
@@ -31,7 +25,7 @@ vi.mock("@/platform/ipc", async (original) => {
   return {
     ...real,
     isTauri: () => true,
-    commands: { ...real.commands, windowOpenProject, windowOpenRemote, wslResolve: async () => null },
+    commands: { ...real.commands, windowOpenProject },
   };
 });
 
@@ -39,7 +33,6 @@ import { windowActions } from "@/features/app/windows";
 import { registerActions } from "@/platform/actions";
 import { emitLocalIdeEvent } from "@/platform/ipc";
 import { useProject } from "@/platform/project";
-import { useRemote } from "@/platform/remote";
 import { CLONED, installCloneFinishedEvents, installCloneHandoff } from "../clone";
 
 const DEST = "/work/cloned";
@@ -57,10 +50,6 @@ beforeEach(() => {
     status: "ok",
     data: { kind: newWindow ? "new" : "current" },
   }));
-  windowOpenRemote.mockImplementation(async (_target: unknown, _path: string, newWindow: boolean) => ({
-    status: "ok",
-    data: { kind: newWindow ? "new" : "current" },
-  }));
   openProject.mockImplementation(async (path: string) => {
     useProject.setState({ project: { ...running, root: path } } as never);
   });
@@ -68,8 +57,6 @@ beforeEach(() => {
 afterEach(() => {
   disposers.forEach((dispose) => dispose());
   vi.clearAllMocks();
-  vi.unstubAllEnvs();
-  useRemote.setState({ session: null });
 });
 
 /** A background clone finishes and the user picks Open on its notification. */
@@ -154,29 +141,5 @@ describe("opening what was cloned", () => {
     await settle();
     const after = notify.mock.calls.slice(1).map(([n]) => n.title);
     expect(after).toEqual(["Cloned, but the project could not be opened"]);
-  });
-
-  it.each([
-    ["new", true],
-    ["same", false],
-  ] as const)("opens a clone on a remote host there, never as a local folder (%s)", async (policy, newWindow) => {
-    const target = { kind: "ssh", host: "build" };
-    setUp(policy);
-    useRemote.setState({ session: { target, commands: [] } as never });
-    openFromNotification();
-    await settle();
-    expect(windowOpenRemote).toHaveBeenLastCalledWith(target, DEST, newWindow, false);
-    expect(windowOpenProject).not.toHaveBeenCalled();
-    expect(openProject).not.toHaveBeenCalled();
-    expect(connectRemote).toHaveBeenCalledTimes(newWindow ? 0 : 1);
-  });
-
-  it("opens in the phone's one window as before", async () => {
-    vi.stubEnv("VITE_OPENIDEA_PHONE", "1");
-    setUp(undefined, null);
-    openFromNotification();
-    await settle();
-    expect(ask).not.toHaveBeenCalled();
-    expect(openProject).toHaveBeenCalledWith(DEST);
   });
 });

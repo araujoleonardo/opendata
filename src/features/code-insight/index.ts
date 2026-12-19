@@ -6,7 +6,6 @@
 import { alsoInDiff } from "@/editor/lsp/lsp";
 import { registerActions } from "@/platform/actions";
 import { useProject } from "@/platform/project";
-import { useRemote } from "@/platform/remote";
 import {
   registerAgentContextSource,
   registerMenuGroup,
@@ -72,13 +71,8 @@ export function activate(): () => void {
       resetProject();
     }
   });
-  const unsubRemote = useRemote.subscribe((s, prev) => {
-    if (!prev.session) return;
-    if (s.session !== prev.session || (s.lost !== null && prev.lost === null)) resetProject();
-  });
   const disposers = [
     unsubProject,
-    unsubRemote,
     installProblemsEvents(),
     registerAgentContextSource({
       id: "problems",

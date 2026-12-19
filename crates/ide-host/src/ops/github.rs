@@ -138,7 +138,6 @@ ide_command::domain!(
 mod tests {
     use super::root;
     use crate::catalogue::TrustClass;
-    use crate::rpc::Dispatcher;
     use crate::{Host, HostConfig};
     use ide_core::error::ErrorKind;
     use ide_workspace::SettingsScope;
@@ -157,15 +156,6 @@ mod tests {
             runtime: tokio::runtime::Handle::current(),
             project_environment: false,
         })
-    }
-
-    #[test]
-    fn registers_github_commands_on_the_remote_rpc_dispatcher() {
-        let dispatcher = Dispatcher::standard();
-        assert_eq!(dispatcher.trust("gh_account_repos"), Some(TrustClass::OutsideRestricted));
-        for name in ["gh_api", "gh_availability", "gh_pr_checkout", "gh_pr_list", "gh_pr_prepare_diff"] {
-            assert_eq!(dispatcher.trust(name), Some(TrustClass::Trusted), "{name}");
-        }
     }
 
     #[tokio::test]

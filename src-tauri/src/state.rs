@@ -22,16 +22,6 @@ pub struct AppState {
     pub plugins: Arc<ide_host::plugins::PluginHost>,
     /// Credential prompts of `ssh` / `git` child processes (`None` if it failed to start).
     pub askpass: Option<ide_ssh::askpass::AskpassServer>,
-    /// Remote development connections, by window label.
-    pub remote_dev: crate::remote_dev::Connections,
-    /// Paired remote hosts reachable over iroh P2P.
-    pub iroh: Arc<crate::remote_iroh::RemoteIroh>,
-    /// Phones paired with this desktop, and their connections.
-    pub mobile: Arc<crate::mobile::Mobile>,
-    /// Built-in loopback HTTP `/api/file/<path>:<line>` server.
-    pub built_in_server: crate::built_in_server::BuiltInServer,
-    /// The embedded web IDE server (`Settings › Tools › Web Server`).
-    pub web_server: crate::web_server::DesktopWebServer,
     /// Broadcasts to every window.
     pub sink: SharedSink,
 }
@@ -109,8 +99,6 @@ impl AppState {
         let languages = Arc::new(LanguageRegistry::load(Some(&config_dir.join("languages")))?);
         let sink_app = app.clone();
         let sink_runtime = runtime.clone();
-        let mobile = Arc::new(crate::mobile::Mobile::new(&config_dir, &data_dir));
-        let sink_mobile = mobile.clone();
         let host = Arc::new(
             Host::new(ide_host::HostConfig {
                 config_dir: config_dir.clone(),
@@ -119,9 +107,6 @@ impl AppState {
                 languages: languages.clone(),
                 syntax,
                 sink_for: Box::new(move |window| {
-                    if let Some(sink) = sink_mobile.sink(window) {
-                        return sink;
-                    }
                     with_tray_sync(
                         sink_app.clone(),
                         coalescing_sink(
@@ -157,11 +142,6 @@ impl AppState {
             askpass,
             sink: global_sink,
             plugins: crate::commands::plugin::create_host(&app, &data_dir, &host)?,
-            remote_dev: crate::remote_dev::Connections::default(),
-            iroh: Arc::new(crate::remote_iroh::RemoteIroh::new(&config_dir, &data_dir)),
-            mobile,
-            built_in_server: crate::built_in_server::BuiltInServer::default(),
-            web_server: crate::web_server::DesktopWebServer::default(),
             host,
             startup: Startup {
                 process_to_main,
@@ -200,10 +180,6 @@ impl AppState {
         if let Err(error) = self.record_project(&opened.project) {
             tracing::warn!(%error, "cannot record the opened project in recent projects");
         }
-        // Drop the remote connection only once the local project is actually open.
-        // A failed open leaves the window on the host it is still routing to.
-        self.remote_dev.disconnect(window);
-        self.mobile.projects_changed();
         Ok(opened)
     }
 
@@ -216,8 +192,6 @@ impl AppState {
     /// Opens `window` in LightEdit, optionally with a loose file.
     pub fn open_light(&self, window: &str, file: Option<&Path>) -> IdeResult<OpenedProject> {
         let opened = self.host.open_light_with_untitled(window, file)?;
-        self.remote_dev.disconnect(window);
-        self.mobile.projects_changed();
         Ok(opened)
     }
 
@@ -229,9 +203,7 @@ impl AppState {
 
     pub fn close_project_with(&self, window: &str, reason: ide_agent::AgentShutdownReason) {
         crate::system_notifications::clear_window(window);
-        self.remote_dev.disconnect(window);
         self.host.close_project_detached_with(window, reason);
-        self.mobile.projects_changed();
     }
 }
 
@@ -260,7 +232,6 @@ fn refresh_background(app: &AppHandle) {
     {
         let keep = !crate::windows::project_window_labels(app).is_empty()
             || state.host.automations.keeps_local_host_alive(&state.host)
-            || state.web_server.is_running()
             || (cfg!(target_os = "macos") && state.host.global_settings.effective().general.close_without_welcome);
         if !keep {
             windows.keep_alive.store(false, std::sync::atomic::Ordering::SeqCst);

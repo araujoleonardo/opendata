@@ -1,9 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { IpcError, type DataSource, type DbJdbcDriver, type ProjectInfo } from "@/platform/ipc";
-import { registerHostPathChooser } from "@/platform/choosePath";
 import { useProject } from "@/platform/project";
-import { useRemote } from "@/platform/remote";
 import { SourceDialog } from "./SourceDialog";
 import { DatabaseDialogs } from "./Dialogs";
 import { JdbcDriverProfiles } from "./JdbcDriverProfiles";
@@ -135,18 +133,6 @@ describe("DuckDB data sources", () => {
   it.each([
     {
       global: false,
-      kind: "protocol" as const,
-      message: "command db_approve_ducklake_source is not available remotely",
-      expected: "Update the remote OpenData server to save DuckLake data sources.",
-    },
-    {
-      global: true,
-      kind: "protocol" as const,
-      message: "command db_approve_ducklake_source is not available remotely",
-      expected: "Update the remote OpenData server to save DuckLake data sources.",
-    },
-    {
-      global: false,
       kind: "invalidInput" as const,
       message: "DuckLake requires a valid catalog file",
       expected: "DuckLake requires a valid catalog file",
@@ -254,37 +240,6 @@ describe("DuckDB data sources", () => {
     expect(ops.filter((op) => op === "createLake")).toHaveLength(1);
     expect(ops).not.toContain("test");
     expect(backend.saveSource).not.toHaveBeenCalled();
-  });
-
-  it("browses DuckLake paths on the database host in a remote window", async () => {
-    const choose = vi
-      .fn()
-      .mockResolvedValueOnce(["/srv/project/catalog.ducklake"])
-      .mockResolvedValueOnce(["/srv/project/data"])
-      .mockResolvedValueOnce(["/srv/project/new-lake"]);
-    const unregister = registerHostPathChooser(choose);
-    useRemote.setState({ session: { root: "/srv/project", os: "linux", commands: [] } as never });
-    useProject.setState({ project: { root: "/srv/project" } as ProjectInfo });
-    try {
-      backend.call.mockImplementation(async ([op]) => (op === "list" ? [duckdb] : "OK"));
-      startDuckDb();
-      fireEvent.click(screen.getByRole("button", { name: "DuckLake" }));
-      fireEvent.click(screen.getByRole("button", { name: "Browse for DuckLake catalog" }));
-      await waitFor(() => expect(screen.getByLabelText("Catalog file:")).toHaveValue("/srv/project/catalog.ducklake"));
-      fireEvent.click(screen.getByRole("button", { name: "Browse for DuckLake data directory" }));
-      await waitFor(() => expect(screen.getByLabelText("Data directory:")).toHaveValue("/srv/project/data"));
-      fireEvent.click(screen.getByRole("button", { name: "Create New DuckLake…" }));
-      await waitFor(() => expect(backend.confirm).toHaveBeenCalled());
-      expect(choose).toHaveBeenNthCalledWith(1, expect.objectContaining({ directory: false }));
-      expect(choose).toHaveBeenNthCalledWith(2, expect.objectContaining({ directory: true }));
-      expect(choose).toHaveBeenNthCalledWith(3, expect.objectContaining({ save: true }));
-      expect(backend.pick).not.toHaveBeenCalled();
-      expect(backend.pickNew).not.toHaveBeenCalled();
-      expect(backend.call.mock.calls.map(([request]) => request[0])).not.toContain("createLake");
-    } finally {
-      unregister();
-      useRemote.setState({ session: null });
-    }
   });
 
   it("offers DuckDB in the new data source menu", () => {
@@ -509,31 +464,6 @@ describe("DuckDB data sources", () => {
     expect(screen.getByText("DuckDB database paths cannot contain semicolons.")).toBeVisible();
     expect(screen.getByRole("button", { name: "Test Connection" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "OK" })).toBeDisabled();
-  });
-
-  it("browses and selects a new destination on the project host in a remote window", async () => {
-    const choose = vi
-      .fn()
-      .mockResolvedValueOnce(["/srv/project/existing.duckdb"])
-      .mockResolvedValueOnce(["/srv/project/new.duckdb"]);
-    const unregister = registerHostPathChooser(choose);
-    useRemote.setState({ session: { root: "/srv/project", os: "linux", commands: [] } as never });
-    useProject.setState({ project: { root: "/srv/project" } as ProjectInfo });
-    try {
-      backend.call.mockImplementation(async ([op]) => (op === "list" ? [duckdb] : "OK"));
-      startDuckDb();
-      fireEvent.click(screen.getByRole("button", { name: "Browse…" }));
-      await waitFor(() => expect(screen.getByLabelText("File:")).toHaveValue("/srv/project/existing.duckdb"));
-      expect(choose).toHaveBeenCalledWith(expect.objectContaining({ defaultPath: "/srv/project" }));
-      fireEvent.click(screen.getByRole("button", { name: "New File…" }));
-      await waitFor(() => expect(screen.getByLabelText("File:")).toHaveValue("/srv/project/new.duckdb"));
-      expect(choose).toHaveBeenCalledWith(expect.objectContaining({ save: true }));
-      expect(backend.pick).not.toHaveBeenCalled();
-      expect(backend.pickNew).not.toHaveBeenCalled();
-    } finally {
-      unregister();
-      useRemote.setState({ session: null });
-    }
   });
 
   it.each(["jdbc:duckdb::memory:;threads=1", "jdbc:duckdb:memory:default", "jdbc:duckdb::memory:local;threads=1"])(

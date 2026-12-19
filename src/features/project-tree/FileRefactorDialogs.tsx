@@ -25,7 +25,7 @@ import {
 import { useProjectTree } from "./store";
 import styles from "./FileRefactor.module.css";
 import { tx } from "@/platform/i18n";
-import { hostOs } from "@/platform/remote";
+import { usePlatform } from "@/platform/platformInfo";
 
 export type FileRefactorRequest =
   | {
@@ -190,6 +190,7 @@ function RenameDialog({ request }: { request: Extract<FileRefactorRequest, { kin
   const [options, setOptions] = useState(() => loadOptions("rename"));
   const input = useRef<HTMLInputElement>(null);
   const { busy, run, cancel } = useSearch();
+  const windows = usePlatform((p) => p.os === "windows");
   useEffect(() => {
     const el = input.current;
     if (!el) return;
@@ -202,7 +203,7 @@ function RenameDialog({ request }: { request: Extract<FileRefactorRequest, { kin
     siblings: request.siblings,
     current,
     caseInsensitive,
-    windows: hostOs() === "windows",
+    windows,
   });
   const error = name === current ? null : check.error;
   const submit = () => {
@@ -467,6 +468,7 @@ function CopyDialog({ request }: { request: Extract<FileRefactorRequest, { kind:
   const destination = useDestination(request.target);
   const { dest, browsing, browseError } = destination;
   const single = request.paths.length === 1 ? request.paths[0]! : null;
+  const windows = usePlatform((p) => p.os === "windows");
   const taken = useNamesIn(dest);
   const [name, setName] = useState(() => {
     if (request.initialName) return request.initialName;
@@ -494,7 +496,7 @@ function CopyDialog({ request }: { request: Extract<FileRefactorRequest, { kind:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const nameError = (siblings: string[]) =>
-    single ? validateName(name, { siblings, caseInsensitive, windows: hostOs() === "windows" }).error : null;
+    single ? validateName(name, { siblings, caseInsensitive, windows }).error : null;
   const error = request.paths.some((p) => isSameOrInside(dest, p) && dest !== parentOf(p))
     ? "Cannot copy a folder into itself"
     : nameError(taken.names);

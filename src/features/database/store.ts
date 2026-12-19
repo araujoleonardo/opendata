@@ -4,8 +4,6 @@
  */
 import { executeAction } from "@/platform/actions";
 import { useProject } from "@/platform/project";
-import { hasMachineRoute } from "@/platform/tauriCore";
-import { commandSession, hostSupports } from "@/platform/hostCommands";
 import { Channel } from "@tauri-apps/api/core";
 import { create } from "zustand";
 import {
@@ -577,19 +575,17 @@ export async function loadSourceFolders(): Promise<void> {
   if (!useProject.getState().project) return;
   const current = projectRequest();
   try {
-    const folders = hostSupports("db_source_folders") ? await call(commands.dbSourceFolders()) : [];
+    const folders = await call(commands.dbSourceFolders());
     if (current()) useDatabase.setState({ folders, foldersLoaded: true });
   } catch (e) {
     if (!current()) return;
     useDatabase.setState({ folders: [], foldersLoaded: true });
-    if (!message(e).includes("is not available remotely")) {
-      notifications().notify({
-        level: "error",
-        title: "Cannot read data source folders",
-        body: message(e),
-        key: "db-folders",
-      });
-    }
+    notifications().notify({
+      level: "error",
+      title: "Cannot read data source folders",
+      body: message(e),
+      key: "db-folders",
+    });
   }
 }
 
@@ -763,18 +759,8 @@ export async function saveSource(
 }
 
 export async function saveSourceVisibility(id: string, available: string[], change: DbVisibilityChange): Promise<void> {
-  if (!hostSupports("db_save_source_visibility"))
-    throw new Error(tx("Update the remote OpenData server to edit visibility from the tree."));
   const current = projectRequest();
-  try {
-    await call(commands.dbSaveSourceVisibility(id, available, change));
-  } catch (e) {
-    // This command is deliberately separate: older hosts reject it before writing or disconnecting.
-    if (message(e).includes("command db_save_source_visibility is not available remotely")) {
-      throw new Error(tx("Update the remote OpenData server to edit visibility from the tree."), { cause: e });
-    }
-    throw e;
-  }
+  await call(commands.dbSaveSourceVisibility(id, available, change));
   if (current()) await loadSources();
 }
 
@@ -1932,14 +1918,12 @@ async function run(
       outcomes.forEach((outcome, index) => progress?.emit({ type: "completed", index, outcome }));
       return outcomes;
     };
-    const session = commandSession();
-    if (!progress || statements.length === 1 || !hostSupports("db_execute_stream")) return execute();
+    if (!progress || statements.length === 1) return execute();
     const outcomes: DbStatementOutcome[] = [];
     let received = false;
     let terminal = false;
     let runningStatement = false;
     let acknowledged = false;
-    let stopRequested = false;
     let timeout: ReturnType<typeof setTimeout> | undefined;
     let finish!: (result: Error | typeof incompleteResultDelivery | null) => void;
     const done = new Promise<Error | typeof incompleteResultDelivery | null>((resolve) => (finish = resolve));
@@ -1962,7 +1946,6 @@ async function run(
       if (acknowledged) waitForDelivery();
     };
     stopResultDelivery.set(request, () => {
-      stopRequested = true;
       if (acknowledged) finish(incompleteResultDelivery);
     });
     try {
@@ -1977,19 +1960,6 @@ async function run(
       else if (result) throw result;
       return outcomes;
     } catch (error) {
-      // An older remote dispatcher rejects the missing command before it executes any SQL.
-      if (
-        !received &&
-        progress.current() &&
-        session &&
-        commandSession() === session &&
-        error instanceof IpcError &&
-        error.kind === "protocol" &&
-        error.message === "command db_execute_stream is not available remotely"
-      ) {
-        if (stopRequested) throw new IpcError({ kind: "cancelled", message: tx("Cancelled") });
-        return execute();
-      }
       if (!terminal && (received || !(error instanceof IpcError)) && !isCancelled(error)) {
         progress.onIncompleteDelivery();
         return outcomes;
@@ -2161,11 +2131,10 @@ export async function openDdl(id: string, schema: string, name: string, catalog?
     const cached = useDatabase.getState().ddl[key];
     const [text, console] = await Promise.all([
       cached !== undefined ? cached : withConnection(id, () => call(commands.dbDdl(id, schema, name))),
-      hasMachineRoute() ? null : call(commands.dbConsolePath(id)),
+      call(commands.dbConsolePath(id)),
     ]);
     if (cached === undefined) useDatabase.setState((s) => ({ ddl: { ...s.ddl, [key]: text } }));
     const ddl = readableDdl(text, sourceById(id)?.driver);
-    if (console === null) return openDialog({ kind: "ddlPreview", text: ddl });
     const safe = (s: string) => s.replace(/[^\w.-]+/g, "_");
     const path = console.replace(/[^\\/]*$/, `${safe(schema)}.${safe(name)}.sql`);
     await writeDdl(path, ddl);
@@ -2566,9 +2535,8 @@ export async function openObjectDdl(id: string, schema: string, kind: DbObjectKi
   try {
     const [text, console] = await Promise.all([
       withConnection(id, () => call(commands.dbObjectDdl(id, schema, kind, name))),
-      hasMachineRoute() ? null : call(commands.dbConsolePath(id)),
+      call(commands.dbConsolePath(id)),
     ]);
-    if (console === null) return openDialog({ kind: "ddlPreview", text });
     const safe = (s: string) => s.replace(/[^\w.-]+/g, "_");
     const path = console.replace(/[^\\/]*$/, `${safe(schema)}.${safe(name)}.sql`);
     await call(commands.dbExportFile(path, text));

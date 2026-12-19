@@ -33,8 +33,6 @@ const MARKET_REFRESH: Duration = Duration::from_secs(24 * 60 * 60);
 /// pump earlier); [`PluginHost::tick`] runs every [`TICKS_PER_SUPERVISION`] of them.
 const EVENT_FLUSH: Duration = Duration::from_millis(250);
 const TICKS_PER_SUPERVISION: u32 = 20;
-/// Plugin changes (install, enable, grants) reach remote servers after this quiet time.
-const REMOTE_SYNC_DELAY: Duration = Duration::from_millis(800);
 
 const MAX_PENDING_DIALOGS: usize = 32;
 
@@ -101,18 +99,11 @@ static SUBSCRIBERS: LazyLock<Mutex<Subscribers>> = LazyLock::new(Default::defaul
 
 fn window_project_scope(state: &AppState, window: &str) -> (Option<PathBuf>, Option<String>) {
     let owner = AppState::owner_window(window);
-    if let Some(c) = state.remote_dev.get(owner) {
-        return (None, Some(c.project_key()));
-    }
     if let Ok(p) = state.project(owner) {
         let key = ide_host::plugins::local_project_key(&p.root);
         return (Some(p.root.clone()), Some(key));
     }
     (None, None)
-}
-
-fn active_remote_project_keys(state: &AppState) -> std::collections::BTreeSet<String> {
-    state.remote_dev.all().into_iter().map(|(_, c)| c.project_key()).collect()
 }
 
 fn deliver_filtered(app: Option<&AppHandle>, client: Option<&str>, event: PluginEvent) {
@@ -129,68 +120,17 @@ fn deliver_filtered(app: Option<&AppHandle>, client: Option<&str>, event: Plugin
     SUBSCRIBERS.lock().deliver(client, event, &allowed, preferred.as_deref());
 }
 
-/// Delivers a plugin event to one window (remote windows: from their server).
-pub(crate) fn deliver_to(window: &str, event: PluginEvent) {
-    deliver_filtered(None, Some(window), event);
-}
-
-/// Re-syncs remote servers' plugins once plugin changes settle, coalescing bursts so at most
-/// one sync runs at a time and any changes arriving mid-sync trigger one trailing pass.
-fn schedule_remote_sync(app: &AppHandle) {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    static RUNNING: AtomicBool = AtomicBool::new(false);
-    static PENDING: AtomicBool = AtomicBool::new(false);
-    PENDING.store(true, Ordering::Release);
-    if RUNNING.swap(true, Ordering::AcqRel) {
-        return;
-    }
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        loop {
-            tokio::time::sleep(REMOTE_SYNC_DELAY).await;
-            PENDING.store(false, Ordering::Release);
-            if let Some(state) = app.try_state::<crate::state::AppState>() {
-                for (window, connection) in state.remote_dev.all() {
-                    crate::remote_dev::sync_plugin_packages(&state.plugins, &connection, &window).await;
-                }
-            }
-            if !PENDING.load(Ordering::Acquire) {
-                RUNNING.store(false, Ordering::Release);
-                if !PENDING.load(Ordering::Acquire) || RUNNING.swap(true, Ordering::AcqRel) {
-                    break;
-                }
-            }
-        }
-    });
-}
-
 /// Creates the host over `<app-data>/plugins` and loads installed plugins in
 /// the background (no Wasm is instantiated until an activation event).
 pub fn create_host(app: &AppHandle, data_dir: &Path, project_host: &Arc<ide_host::Host>) -> IdeResult<Arc<PluginHost>> {
     let projects = Arc::downgrade(project_host);
     let app = app.clone();
     let sink = move |client: Option<&str>, event: PluginEvent| {
-        if matches!(event, PluginEvent::CommandsChanged)
-            && app.try_state::<crate::state::AppState>().is_some_and(|s| !s.remote_dev.all().is_empty())
+        if matches!(event, PluginEvent::LanguagesChanged)
+            && let Some(projects) = projects.upgrade()
         {
-            schedule_remote_sync(&app);
+            projects.plugin_languages_changed();
         }
-        if matches!(event, PluginEvent::LanguagesChanged) {
-            if let Some(projects) = projects.upgrade() {
-                projects.plugin_languages_changed();
-            }
-            // Remote windows: their servers run the languages.
-            if let Some(state) = app.try_state::<crate::state::AppState>() {
-                let plugins = state.plugins.clone();
-                for (window, connection) in state.remote_dev.all() {
-                    let plugins = plugins.clone();
-                    tauri::async_runtime::spawn(async move {
-                        crate::remote_dev::sync_plugin_languages(&plugins, &connection, &window).await
-                    });
-                }
-            }
-        }
-        // A local path can also exist on a remote server. Its windows get their own events via deliver_to.
         if matches!(event, PluginEvent::LineMarkersChanged { .. }) {
             if let Some(projects) = projects.upgrade() {
                 for window in projects.windows() {
@@ -285,12 +225,10 @@ pub fn plugin_subscribe(window: Window, on_event: Channel<PluginEvent>) {
 pub async fn plugin_list(window: Window, state: State<'_, AppState>) -> IdeResult<PluginsSnapshot> {
     let host = state.plugins.clone();
     let (dev_root, project_key) = window_project_scope(&state, window.label());
-    let remote_keys = active_remote_project_keys(&state);
     blocking(move || {
         // A window opened at startup would otherwise see no plugins and drop the selected theme.
         host.wait_initial_load(INITIAL_LOAD_WAIT);
         host.sync_links();
-        host.set_remote_projects(remote_keys);
         if let Some(root) = &dev_root {
             host.sync_project(root);
         }
@@ -310,12 +248,7 @@ pub async fn plugin_set_enabled(
 ) -> IdeResult<()> {
     let host = state.plugins.clone();
     let (_, project_key) = window_project_scope(&state, window.label());
-    let remote_keys = active_remote_project_keys(&state);
-    blocking(move || {
-        host.set_remote_projects(remote_keys);
-        host.set_enabled_in_scope(&id, enabled, project_key.as_deref())
-    })
-    .await
+    blocking(move || host.set_enabled_in_scope(&id, enabled, project_key.as_deref())).await
 }
 
 /// Sets or clears a per-project enablement override for `id` in this window's project.
@@ -335,12 +268,7 @@ pub async fn plugin_set_project_enabled(
     let Some(project_key) = project_key else {
         return Err(IdeError::invalid("per-project plugin enablement requires an open project"));
     };
-    let remote_keys = active_remote_project_keys(&state);
-    blocking(move || {
-        host.set_remote_projects(remote_keys);
-        host.set_enabled_for_project(&id, &project_key, enabled, only_this_project)
-    })
-    .await
+    blocking(move || host.set_enabled_for_project(&id, &project_key, enabled, only_this_project)).await
 }
 
 /// Validates the package in `path` for the install page (nothing is copied).

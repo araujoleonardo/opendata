@@ -4,14 +4,7 @@ import clsx from "clsx";
 import { useActions } from "@/platform/actions";
 import { isWebMode } from "@/platform/webBridge";
 import { shortcutLabel, useKeymap } from "@/platform/keymap";
-import { useProject } from "@/platform/project";
-import {
-  openingDisplayName,
-  openingDisplayPath,
-  parseRemoteLocation,
-  remoteLocation,
-  useRemote,
-} from "@/platform/remote";
+import { basename, useProject } from "@/platform/project";
 import { BarButton, Icon, IconButton, Menu, type MenuItem, showContextMenu, T } from "@/ui";
 import { useChromeIconSize } from "@/ui/density";
 import { useContributions, useWorkbenchSlots, type TitleItemContribution } from "./contributions";
@@ -33,7 +26,7 @@ import {
 import { WindowControls } from "./WindowControls";
 import { captionButtons } from "./windowButtons";
 import { usePlatform } from "@/platform/platformInfo";
-import { ProjectAvatar, RemoteProjectCorner } from "./ProjectBadge";
+import { ProjectAvatar } from "./ProjectBadge";
 import { keymapItems, themeItems, themePreview, type ThemePreview, VIEW_MODE_ITEMS } from "./quickSwitch";
 import { useContributedThemes } from "@/platform/themes";
 import { currentThemeChoice, useThemeOverride } from "./theme";
@@ -66,17 +59,20 @@ export function TitleItem({ item }: { item: TitleItemContribution }) {
   );
 }
 
+/** The folder name of a project still opening. */
+function openingName(path: string): string {
+  const raw = path.replace(/\/+$/, "");
+  return basename(raw) || raw || path;
+}
+
 export function ProjectButton() {
   const name = useProject((s) =>
-    s.openingPath ? openingDisplayName(s.openingPath) : s.project?.displayName || s.project?.name,
+    s.openingPath ? openingName(s.openingPath) : s.project?.displayName || s.project?.name,
   );
   const openingPath = useProject((s) => s.openingPath);
   const projectRoot = useProject((s) => s.project?.root);
-  const remoteTarget = useRemote((s) => s.session?.target ?? null);
-  const location =
-    openingPath ?? (remoteTarget && projectRoot ? remoteLocation(remoteTarget, projectRoot) : projectRoot);
-  const remote = location ? parseRemoteLocation(location) : null;
-  const tooltip = location ? openingDisplayPath(location) : undefined;
+  const location = openingPath ?? projectRoot;
+  const tooltip = location || undefined;
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLButtonElement>(null);
   const actions = useActions((s) => s.actions);
@@ -103,15 +99,8 @@ export function ProjectButton() {
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
-        <span
-          className={clsx(styles.avatar, remote && styles.avatarRemote)}
-          aria-hidden="true"
-          data-project-widget-icon=""
-          data-remote-badge={remote ? "" : undefined}
-          data-remote-kind={remote?.target.kind}
-        >
+        <span className={styles.avatar} aria-hidden="true" data-project-widget-icon="">
           <ProjectAvatar name={label} root={location} />
-          {remote && <RemoteProjectCorner kind={remote.target.kind} className={styles.remoteCorner} />}
         </span>
         <span className={styles.widgetText} data-toolbar-label="">
           {label}

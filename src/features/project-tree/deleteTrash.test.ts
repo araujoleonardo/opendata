@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IpcError } from "@/platform/ipc";
-import { useRemote } from "@/platform/remote";
 
 const mocks = vi.hoisted(() => ({
   ask: vi.fn(),
@@ -171,19 +170,15 @@ describe("Overwriting a file on import", () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
-    fs = new NoTrashFs({ "/p/local.txt": "client", "/p/target/local.txt": "old" }, "/p");
+    fs = new NoTrashFs({ "/client/local.txt": "client", "/p/target/local.txt": "old" }, "/p");
     setProjectFsForTests(fs, "/p");
     initProjectTree("/p", "proj");
     await loadDir("/p");
     await loadDir("/p/target");
-    // A client file dropped into a remote project: imported over the existing one.
-    useRemote.setState({
-      session: { target: { kind: "ssh", config: "ssh" }, root: "/p", host: "host", os: "linux", commands: [] },
-    });
+    // A file from outside the project is dropped into it: imported over the existing one.
   });
 
   afterEach(() => {
-    useRemote.setState({ session: null });
     setProjectFsForTests(null);
     initProjectTree(null);
   });
@@ -191,7 +186,7 @@ describe("Overwriting a file on import", () => {
   it("says the existing file is deleted permanently on a host without a Trash", async () => {
     mocks.trash.mockResolvedValue("none");
     mocks.ask.mockResolvedValueOnce({ button: "overwrite", checked: false });
-    await importExternal(["/p/local.txt"], "/p/target");
+    await importExternal(["/client/local.txt"], "/p/target");
 
     const body = (mocks.ask.mock.calls[0]![0] as { body: { props: { children: unknown[] } } }).body;
     expect(body.props.children.filter((c) => typeof c === "string")).toEqual([
@@ -206,7 +201,7 @@ describe("Overwriting a file on import", () => {
   it("warns that an older server may delete the existing file permanently", async () => {
     mocks.trash.mockResolvedValue("unknown");
     mocks.ask.mockResolvedValueOnce({ button: "skip", checked: false });
-    await importExternal(["/p/local.txt"], "/p/target");
+    await importExternal(["/client/local.txt"], "/p/target");
 
     const body = (mocks.ask.mock.calls[0]![0] as { body: { props: { children: unknown[] } } }).body;
     expect(body.props.children.filter((c) => typeof c === "string")).toEqual([
@@ -223,7 +218,7 @@ describe("Overwriting a file on import", () => {
     mocks.ask
       .mockResolvedValueOnce({ button: "overwrite", checked: false })
       .mockResolvedValueOnce({ button: "cancel", checked: false });
-    await importExternal(["/p/local.txt"], "/p/target");
+    await importExternal(["/client/local.txt"], "/p/target");
 
     expect(mocks.ask.mock.calls[0]![0]).toMatchObject({ body: "local.txt already exists in target." });
     expect(mocks.ask.mock.calls[1]![0]).toMatchObject({ title: "Delete Permanently" });

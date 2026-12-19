@@ -6,7 +6,6 @@ import { executeAction } from "@/platform/actions";
 import { call, commands } from "@/platform/ipc";
 import { formatMessage, useTx, useTxTemplate } from "@/platform/i18n";
 import { basename, useProject } from "@/platform/project";
-import { useRemote } from "@/platform/remote";
 import { Button, Icon, IconButton, Select, Spinner, T, tooltipAttrs, type SelectOption } from "@/ui";
 import { defaultTaskProject } from "./project";
 import { maybeEditorService, usePaneShown, type EditorInput } from "@/workbench/contributions";
@@ -130,7 +129,6 @@ export function HomeEditor({ docked = false, input }: { docked?: boolean; input?
   const providers = useAgents((s) => s.providers);
   const history = useAgents((s) => s.history);
   const composer = useAgents((s) => s.composers.get(HOME)) ?? emptyDraft();
-  const remote = useRemote((s) => s.session !== null);
   const project = useProject((s) => s.project);
   const [selected, setSelected] = useState(() =>
     defaultTaskProject(project, maybeEditorService()?.activePath() ?? null, draft.projectRoot),
@@ -274,7 +272,7 @@ export function HomeEditor({ docked = false, input }: { docked?: boolean; input?
   const rawAgentCommands = useAgentCommands(provider?.id, null, provider?.commands ?? NO_COMMANDS);
   const agentCommands = useMemo(
     () =>
-      remote || rawAgentCommands.some((c) => c.name === "swarm")
+      rawAgentCommands.some((c) => c.name === "swarm")
         ? rawAgentCommands
         : [
             ...rawAgentCommands,
@@ -284,7 +282,7 @@ export function HomeEditor({ docked = false, input }: { docked?: boolean; input?
               hint: SWARM_HINT,
             },
           ],
-    [rawAgentCommands, remote, tx],
+    [rawAgentCommands, tx],
   );
   const providerOptions: SelectOption[] = agentOptions(providers, tx, providerIcon);
 
@@ -323,8 +321,8 @@ export function HomeEditor({ docked = false, input }: { docked?: boolean; input?
         null)
       : null;
   const isolationValue = selectedWorktree ? `wt:${selectedWorktree.cwd}` : isolation;
-  const swarmPrompt = remote || compareActive ? null : stripSwarmCommand(composer.text);
-  const swarmOn = !remote && !compareActive && (!!draft.swarm || swarmPrompt !== null);
+  const swarmPrompt = compareActive ? null : stripSwarmCommand(composer.text);
+  const swarmOn = !compareActive && (!!draft.swarm || swarmPrompt !== null);
   const mentions = useSwarmMentions(swarmOn);
   const swarmAvailable = useSwarmAvailable();
   const setSwarm = (on: boolean) => {
@@ -402,7 +400,7 @@ export function HomeEditor({ docked = false, input }: { docked?: boolean; input?
         <Composer
           id={HOME}
           optimization={
-            !compareActive && !remote && project?.trusted !== false && provider?.installed && !unavailableModel
+            !compareActive && project?.trusted !== false && provider?.installed && !unavailableModel
               ? { provider: provider.id, config }
               : undefined
           }
@@ -423,18 +421,14 @@ export function HomeEditor({ docked = false, input }: { docked?: boolean; input?
           onOpenMemory={openMemory}
           disabled={!canStart}
           addMenu={[
-            ...(!remote
-              ? [
-                  {
-                    id: "swarm",
-                    label: "Swarm",
-                    icon: "swarm",
-                    checked: swarmOn,
-                    disabled: !swarmAvailable && !swarmOn,
-                    run: () => setSwarm(!swarmOn),
-                  },
-                ]
-              : []),
+            {
+              id: "swarm",
+              label: "Swarm",
+              icon: "swarm",
+              checked: swarmOn,
+              disabled: !swarmAvailable && !swarmOn,
+              run: () => setSwarm(!swarmOn),
+            },
             { id: "compare", label: "Compare Models…", icon: "scale", run: openCompare },
             { kind: "separator" },
             ...(provider
@@ -474,7 +468,7 @@ export function HomeEditor({ docked = false, input }: { docked?: boolean; input?
                   agentName={provider?.name ?? tx("Agent")}
                   agentPicker={(phone) => (
                     <>
-                      {!remote && !phone && <SwarmToggle on={swarmOn} onChange={setSwarm} />}
+                      {!phone && <SwarmToggle on={swarmOn} onChange={setSwarm} />}
                       <span
                         className={styles.agentPicker}
                         {...tooltipAttrs(swarmOn ? `${tx("Coordinator")}: ${agentTitle}` : agentTitle, undefined, true)}
@@ -503,7 +497,7 @@ export function HomeEditor({ docked = false, input }: { docked?: boolean; input?
                         provider={provider?.id}
                         onChange={(id) => updateDraft({ provider: id, config: {} })}
                       />
-                      {!remote && phone && <SwarmToggle phone on={swarmOn} onChange={setSwarm} />}
+                      {phone && <SwarmToggle phone on={swarmOn} onChange={setSwarm} />}
                     </>
                   )}
                   config={config}

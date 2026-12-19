@@ -1,7 +1,6 @@
 import { emit } from "@tauri-apps/api/event";
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { afterEach, expect, it, vi } from "vitest";
-import { setMachineRoute } from "@/platform/tauriCore";
 import { executeAction } from "@/platform/actions";
 import { registerFontZoomSurface } from "@/workbench/contributions";
 import { activateDiffWindow, showDiffWindow } from "../DiffWindow";
@@ -22,20 +21,6 @@ vi.mock("@/editor/core/embeddedDocuments", () => ({
 }));
 
 afterEach(clearMocks);
-
-it("keeps the diff in the phone workbench", async () => {
-  const fallback = vi.fn();
-  const launch = vi.fn();
-  mockIPC(launch);
-  setMachineRoute(() => null);
-  try {
-    expect(await showDiffWindow(workingDiffData("/repo/a.ts"), fallback)).toBe(true);
-    expect(fallback).toHaveBeenCalledOnce();
-    expect(launch).not.toHaveBeenCalled();
-  } finally {
-    setMachineRoute(null);
-  }
-});
 
 it("sends agent bases as text to the separate window", async () => {
   const launch = vi.fn();

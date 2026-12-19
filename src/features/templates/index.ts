@@ -115,8 +115,8 @@ const templateProjectTypes: Partial<Record<string, readonly ProjectType[]>> = {
   "cpp-header": ["cmake", "make", "unreal"],
   php: ["php"],
   "php-class": ["php"],
-  java: ["maven", "gradle", "android"],
-  kotlin: ["maven", "gradle", "android"],
+  java: ["maven", "gradle"],
+  kotlin: ["maven", "gradle"],
 };
 
 /** New popup / New › entries: the enabled templates ("File" is the project view's own entry), then From Template…. */

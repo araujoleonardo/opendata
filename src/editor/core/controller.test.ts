@@ -30,7 +30,6 @@ import {
 import { registerActions } from "@/platform/actions";
 import { IpcError, type ErrorKind } from "@/platform/ipc";
 import { useProject } from "@/platform/project";
-import { useRemote } from "@/platform/remote";
 import { hideContextMenu, resolveMenuItems, useContextMenuStore } from "@/ui";
 import { evaluateWhen, getContext, setContext } from "@/platform/context";
 import { installKeyboardDispatcher } from "@/platform/keymap";
@@ -1234,11 +1233,6 @@ describe("EditorController", () => {
     const openIn = () => resolveMenuItems(resolveMenuItems(tabMenu()).find((i) => i.label === "Open In")!.submenu!);
     const reveal = "project.revealInFinder|/p/a.ts";
     expect(openIn().map((i) => i.key)).toContain(reveal);
-    useRemote.setState({
-      session: { target: { kind: "ssh", config: "box" }, root: "/p", host: "box", os: "linux", commands: [] },
-    });
-    expect(openIn().map((i) => i.key)).not.toContain(reveal);
-    useRemote.setState({ session: null });
     dispose();
     useProject.setState({ project: null, settings: null });
   });

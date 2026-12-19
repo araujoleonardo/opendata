@@ -245,19 +245,9 @@ function useStructure(): [ProjectStructureValid, (next: ProjectStructureValid) =
   return [ps, set];
 }
 
-function useBuildModelData(root: string | null): BuildModel | null {
-  const [model, setModel] = useState<BuildModel | null>(null);
-  useEffect(() => {
-    if (!root || !isTauri()) return;
-    let live = true;
-    call(commands.buildModel())
-      .then((m) => live && setModel(m))
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [root]);
-  return root && isTauri() ? model : null;
+/** Maven and Gradle are retired (T6): no build model, so the sections below list only the declared modules. */
+function useBuildModelData(): BuildModel | null {
+  return null;
 }
 
 /** "+ Add Content Root" and the content roots, the project folder first (IDEA's module Sources tab). */
@@ -880,7 +870,7 @@ function MemberDependencies({ members }: { members: readonly string[] }) {
 function ModulesSection() {
   const root = useProject((s) => s.project?.root ?? null);
   const projectName = useProject((s) => s.project?.name ?? "");
-  const model = useBuildModelData(root);
+  const model = useBuildModelData();
   const [modulesMap, setModulesMap] = useProjectSetting<Record<string, ModuleStructureValid> | undefined>(
     "projectStructure.modules",
   );
@@ -1719,8 +1709,7 @@ function FacetEditor({
 }
 
 function FacetsSection() {
-  const root = useProject((s) => s.project?.root ?? null);
-  const model = useBuildModelData(root);
+  const model = useBuildModelData();
   const [rawFacets, setRawFacets] = useProjectSetting<FacetConfigValid[] | undefined>("projectStructure.facets");
   const facets = rawFacets ?? [];
   const [selectedIdx, setSelectedIdx] = useState<number>(0);
@@ -1863,7 +1852,7 @@ function ArtifactsSection() {
   const [webArtifacts, setWebArtifacts] = useState<WebArtifact[]>([]);
   // Maven and Gradle package their own archives; the IDE builds these only without a build tool
   // (Build › Build Artifacts, and Tomcat's "Deploy at the server startup").
-  const model = useBuildModelData(root);
+  const model = useBuildModelData();
   const byBuildTool = !!model && (!!model.maven || (model.gradle?.length ?? 0) > 0);
   const nameId = useId();
   const outId = useId();

@@ -8,19 +8,15 @@
 import { registerActions } from "@/platform/actions";
 import { getContext } from "@/platform/context";
 import { onFileTypesChange } from "@/platform/fileTypes";
-import { onIdeEvent } from "@/platform/ipc";
 import { basename } from "@/platform/project";
 import { lazyComponent, type MenuItem } from "@/ui";
 import {
   maybeEditorService,
   registerEditorBanner,
   registerMenuGroup,
-  registerOverlay,
   registerTextEditorWrapper,
   useTextEditorWrappers,
 } from "@/workbench/contributions";
-import { FileApiConfirmHost } from "./FileApiConfirmDialog";
-import { dropFileApiConfirm, enqueueFileApiConfirm, useFileApiConfirm } from "./fileApiConfirm";
 import { activeEditor, registerEditorContribution } from "@/editor/api";
 import { djangoContentWatcher, djangoTemplateBanner } from "./djangoTemplates";
 import {
@@ -84,11 +80,6 @@ export function activate(): () => void {
   void loadBrowsers();
   const disposers = [
     syncWebSettingsFromStorage(),
-    registerOverlay({ id: "web.fileApiConfirm", component: FileApiConfirmHost }),
-    onIdeEvent("fileApiConfirm", (e) =>
-      enqueueFileApiConfirm({ id: e.id, source: e.source, path: e.path, line: e.line }),
-    ),
-    onIdeEvent("fileApiConfirmDone", (e) => dropFileApiConfirm(e.id)),
     // Open tabs gain or lose the browser bar and preview when File Types change.
     onFileTypesChange(() => useTextEditorWrappers.setState((w) => ({ wrappers: new Map(w.wrappers) }))),
     registerEditorBanner(djangoTemplateBanner),
@@ -158,6 +149,5 @@ export function activate(): () => void {
   ];
   return () => {
     disposers.reverse().forEach((d) => d());
-    useFileApiConfirm.setState({ queue: [] });
   };
 }

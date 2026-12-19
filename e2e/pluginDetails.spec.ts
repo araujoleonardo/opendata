@@ -27,12 +27,6 @@ for (const kind of ["tree", "list"]) {
     await page.getByText("alpha", { exact: true }).click();
     await page.getByRole("button", { name: "Refresh details" }).click();
     await expect(page.locator("#root").getByRole("document")).toContainText("Revision 1");
-    await page.getByRole("button", { name: "Switch remote host" }).click();
-    await expect(page.getByLabel("Remote host")).toHaveText("two");
-    await expect(page.getByText("Select an item to view details")).toBeVisible();
-    await expect(page.locator("#root").getByRole("document")).toHaveCount(0);
-    await page.getByText("alpha", { exact: true }).click();
-    await expect(page.locator("#root").getByRole("document")).toContainText(`${kind}: alpha`);
     await page.getByRole("button", { name: "Remove alpha" }).click();
     await expect(page.getByText("Select an item to view details")).toBeVisible();
     await expect(page.locator("#root").getByRole("document")).toHaveCount(0);

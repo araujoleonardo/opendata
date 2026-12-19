@@ -23,61 +23,6 @@ test("a touch screen gets finger-sized rows and a long press opens the context m
   await page.screenshot({ path: test.info().outputPath("touch-long-press.png"), animations: "disabled" });
 });
 
-test.describe("phone", () => {
-  test.use({ viewport: { width: 390, height: 844 } });
-
-  test("shows one page at a time above a bottom bar of tool windows", async ({ page }) => {
-    await page.goto("/");
-    const bar = page.getByRole("navigation", { name: "Tool Windows" });
-    await expect(bar.getByRole("button")).toHaveText(["Agents", "Project", "Git", "Database", "More"]);
-    await expect(bar.getByRole("button", { name: "Project" })).toHaveAttribute("aria-current", "page");
-
-    await bar.getByRole("button", { name: "Git" }).tap();
-    await expect(page.getByRole("region", { name: "Commit", exact: true })).toBeVisible();
-    await page.getByRole("tab", { name: "Log" }).tap();
-    await expect(page.getByRole("region", { name: "Git", exact: true })).toBeVisible();
-
-    await bar.getByRole("button", { name: "Project" }).tap();
-    const project = page.getByRole("region", { name: "Project", exact: true });
-    await expect(project.getByRole("tree", { name: "Project" })).toBeVisible();
-    await expect(project.getByRole("button", { name: "Hide" })).toHaveCount(0);
-    await page.screenshot({ path: test.info().outputPath("phone-project.png"), animations: "disabled" });
-
-    await bar.getByRole("button", { name: "More" }).tap();
-    const editTabs = page.getByRole("button", { name: "Edit Tab Bar", exact: true });
-    await expect(editTabs).toBeVisible();
-    await editTabs.tap();
-    const more = page.getByRole("main");
-    const database = more.getByRole("button", { name: "Database", exact: true });
-    await expect(database).toHaveAttribute("aria-pressed", "true");
-    await database.tap();
-    const editorTab = more.getByRole("button", { name: "Editor", exact: true });
-    await editorTab.tap();
-    await expect(editorTab).toHaveAttribute("aria-pressed", "true");
-    await more.getByRole("button", { name: "Done", exact: true }).tap();
-    await expect(bar.getByRole("button")).toHaveText(["Agents", "Project", "Git", "Editor", "More"]);
-    await editTabs.tap();
-    await editorTab.tap();
-    await more.getByRole("button", { name: "Done", exact: true }).tap();
-    await expect(bar.getByRole("button")).toHaveText(["Agents", "Project", "Git", "More"]);
-    await expect(editorTab).toBeVisible();
-  });
-
-  test("Android Back returns from Editor to More", async ({ page }) => {
-    await page.goto("/");
-    const bar = page.getByRole("navigation", { name: "Tool Windows" });
-    await bar.getByRole("button", { name: "More" }).tap();
-    await page.getByRole("button", { name: "Editor", exact: true }).tap();
-    await expect(page.locator("[data-editor-area]")).toBeVisible();
-    await expect(bar.getByRole("button", { name: "More" })).toHaveAttribute("aria-current", "page");
-    const back = () =>
-      page.evaluate(() => window.dispatchEvent(new Event("openidea:android-back", { cancelable: true })));
-    expect(await back()).toBe(false);
-    await expect(page.getByRole("button", { name: "Edit Tab Bar", exact: true })).toBeVisible();
-    expect(await back()).toBe(true);
-  });
-});
-
 // A keyboard on a dock or a tablet's keyboard cover: the editor opens for reading, and the first
 // key typed turns editing on and is typed, once.
 test("a hardware keyboard types into an editor opened for reading", async ({ workbench: page }) => {

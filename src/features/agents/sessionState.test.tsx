@@ -2370,29 +2370,6 @@ describe("conversation loading", () => {
     expect(within(stream()).queryByRole("status", { name: "Loading" })).toBeNull();
   });
 
-  it("bounds a request that never answers, then permits retry without applying its late result", async () => {
-    vi.useFakeTimers();
-    let finish!: () => void;
-    backend.entryWait = new Promise<void>((resolve) => {
-      finish = resolve;
-    });
-    render(<SessionEditor input={input("A")} />);
-    expect(within(stream()).getByRole("status", { name: "Loading" })).toBeInTheDocument();
-    await act(() => vi.advanceTimersByTimeAsync(35_000));
-    expect(
-      screen.getByText("Couldn't load the conversation: Loading the conversation timed out. Try again."),
-    ).toBeInTheDocument();
-    expect(within(stream()).queryByRole("status", { name: "Loading" })).toBeNull();
-    backend.entryWait = null;
-    backend.entries.set("A", [{ type: "agent", text: "Retried history" }]);
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    await act(async () => {});
-    expect(screen.getByText("Retried history")).toBeInTheDocument();
-    backend.entries.set("A", [{ type: "agent", text: "Stale history" }]);
-    await act(async () => finish());
-    expect(screen.queryByText("Stale history")).toBeNull();
-  });
-
   it("keeps subagent failures separate and retries that subagent", async () => {
     useAgents.setState({
       entries: new Map([["A", backend.entries.get("A")!]]),

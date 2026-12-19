@@ -4,7 +4,6 @@
  */
 import type { AgentTask } from "@/bindings";
 import { tx } from "@/platform/i18n";
-import { parseRemoteLocation } from "@/platform/remote";
 import {
   compareTaskCreated,
   compareTaskUpdated,
@@ -143,9 +142,7 @@ export function parseOrganize(saved: unknown): TaskOrganize {
 export function loadOrganize(root: string | null | undefined): TaskOrganize {
   if (!root) return EMPTY_ORGANIZE;
   try {
-    const legacy = parseRemoteLocation(root)?.path;
-    const raw =
-      globalThis.localStorage?.getItem(key(root)) ?? (legacy ? globalThis.localStorage?.getItem(key(legacy)) : null);
+    const raw = globalThis.localStorage?.getItem(key(root));
     return raw == null ? EMPTY_ORGANIZE : parseOrganize(JSON.parse(raw));
   } catch {
     return EMPTY_ORGANIZE;

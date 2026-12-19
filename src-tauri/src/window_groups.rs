@@ -17,16 +17,12 @@ mod frames;
 type Group = ide_workspace::window_groups::WindowGroup;
 
 fn is_project_window(app: &AppHandle, label: &str) -> bool {
-    let state = app.state::<AppState>();
-    state.remote_dev.get(label).is_some() || state.project(label).is_ok_and(|p| !p.light)
+    app.state::<AppState>().project(label).is_ok_and(|p| !p.light)
 }
 
 fn is_project_or_opening_window(app: &AppHandle, label: &str) -> bool {
     is_project_window(app, label)
-        || app
-            .try_state::<WindowsState>()
-            .and_then(|s| s.pending(label))
-            .is_some_and(|l| l.project.is_some() || l.remote.is_some())
+        || app.try_state::<WindowsState>().and_then(|s| s.pending(label)).is_some_and(|l| l.project.is_some())
 }
 
 pub fn open_in_tab_enabled(app: &AppHandle) -> bool {
@@ -111,8 +107,6 @@ pub struct WindowTab {
     pub name: String,
     pub root: Option<ide_core::IpcPath>,
     pub current: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub remote_host: Option<String>,
 }
 
 pub fn current(app: &AppHandle, caller: &str) -> Vec<WindowTab> {
@@ -124,41 +118,21 @@ pub fn current(app: &AppHandle, caller: &str) -> Vec<WindowTab> {
         .iter()
         .filter_map(|label| {
             let window = app.get_webview_window(label)?;
-            let (name, root, remote_host) = if let Some(c) = host.remote_dev.get(label) {
-                let loc = crate::remote_dev::remote_location(&c.target, &c.root);
-                (c.display_name.clone(), Some(PathBuf::from(loc).into()), Some(c.host.clone()))
-            } else if let Ok(p) = host.project(label) {
-                (ide_host::ops::project::info(&p).display_name, Some(p.root.clone().into()), None)
+            let (name, root) = if let Ok(p) = host.project(label) {
+                (ide_host::ops::project::info(&p).display_name, Some(p.root.clone().into()))
             } else if let Some(launch) = state.pending(label) {
-                if let Some(remote) = launch.remote {
-                    let loc = crate::remote_dev::remote_location(&remote.target, &remote.path);
-                    let name = remote
-                        .path
-                        .trim_end_matches('/')
-                        .rsplit('/')
-                        .next()
-                        .filter(|s| !s.is_empty())
-                        .map(str::to_owned)
-                        .unwrap_or_else(|| window.title().unwrap_or_default());
-                    (name, Some(PathBuf::from(loc).into()), None)
-                } else {
-                    let name = launch
-                        .project
-                        .as_ref()
-                        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
-                        .unwrap_or_else(|| window.title().unwrap_or_default());
-                    (name, launch.project, None)
-                }
+                let name = launch
+                    .project
+                    .as_ref()
+                    .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+                    .unwrap_or_else(|| window.title().unwrap_or_default());
+                (name, launch.project)
             } else {
-                (window.title().unwrap_or_default(), None, None)
+                (window.title().unwrap_or_default(), None)
             };
-            Some(WindowTab { label: label.clone(), name, root, current: label == caller, remote_host })
+            Some(WindowTab { label: label.clone(), name, root, current: label == caller })
         })
         .collect()
-}
-
-pub(crate) fn notify_changed(app: &AppHandle) {
-    changed(app);
 }
 
 fn changed(app: &AppHandle) {
@@ -782,14 +756,8 @@ pub async fn persist(app: &AppHandle) -> IdeResult<()> {
         if let Some(path) = windows::window_project_path(app, label) {
             return Some(path);
         }
-        // Taken its launch, not finished opening: keep the remote location or local folder.
-        state.pending(label).and_then(|launch| {
-            launch
-                .remote
-                .as_ref()
-                .map(|remote| PathBuf::from(crate::remote_dev::remote_location(&remote.target, &remote.path)))
-                .or_else(|| launch.project.clone().map(Into::into))
-        })
+        // Taken its launch, not finished opening: keep its local folder.
+        state.pending(label).and_then(|launch| launch.project.clone().map(Into::into))
     };
     let Some(saved) = ide_workspace::window_groups::session(&groups, &windows, project_of) else {
         return Ok(());
@@ -824,8 +792,8 @@ pub async fn restore(app: &AppHandle, caller: &str) -> IdeResult<()> {
     }
     let state = app.state::<WindowsState>();
     let host = app.state::<AppState>();
-    // A remote window has no local project. Leave the flag clear until this window has
-    // one, so the call that runs once the connection is up can still restore its siblings.
+    // Leave the flag clear until this window has a local project, so a later call can still
+    // restore its siblings.
     let Some(root) = windows::window_project_path(app, caller) else {
         return Ok(());
     };

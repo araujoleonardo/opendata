@@ -13,10 +13,6 @@ import type {
 } from "@/bindings";
 import { IpcError, commands as ipcCommands } from "@/platform/ipc";
 import * as openUrlMod from "@/platform/openUrl";
-import { disableRemote, enableRemote } from "@/platform/remote";
-import { setMachineRoute } from "@/platform/tauriCore";
-import { usePairedHost } from "@/platform/hostCommands";
-import { ModelServicesPage } from "./ModelServicesPage";
 import { setLocale, tx } from "@/platform/i18n";
 import { iconMarkup } from "@/ui/icons";
 import { MessagesHost } from "@/workbench/messages";
@@ -120,6 +116,16 @@ const row = (name: string) => {
   return screen.getByRole("region", { name });
 };
 const item = (name: string) => screen.getByRole("option", { name: new RegExp(`^${name}`) });
+
+// Auto-Enter after a device-code prompt is sent only in the web client (remote windows are gone).
+const webMode = vi.hoisted(() => ({ on: false }));
+vi.mock("@/platform/webBridge", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/platform/webBridge")>()),
+  isWebMode: () => webMode.on,
+}));
+afterEach(() => {
+  webMode.on = false;
+});
 
 describe("registry helpers", () => {
   it("matches every word of the query against name, id, description and authors", () => {
@@ -483,68 +489,6 @@ const claudeProvider = (command: string): AgentProvider => ({
   source: { kind: "builtin" },
 });
 
-describe("Providers on the phone", () => {
-  function Providers() {
-    const form = useSettingsFormFor("agents.modelServices", "global");
-    return (
-      <SettingsFormContext.Provider value={form}>
-        <ModelServicesPage />
-      </SettingsFormContext.Provider>
-    );
-  }
-
-  afterEach(() => {
-    setMachineRoute(null);
-    usePairedHost.setState(null, true);
-    vi.restoreAllMocks();
-  });
-
-  it.each([true, false])("identifies the host to update and loads after reconnect (direct: %s)", async (host) => {
-    const load = vi.spyOn(ipcCommands, "agentModelServices").mockResolvedValue({
-      status: "ok",
-      data: { revision: "r", services: [], bindings: {} },
-    });
-    const providers = vi.spyOn(ipcCommands, "agentProviders").mockResolvedValue({ status: "ok", data: [] });
-    setMachineRoute(() => null);
-    usePairedHost.setState({ host, commands: ["agent_providers"] }, true);
-    render(<Providers />);
-    expect(
-      screen.getByText(host ? /Update the remote OpenData server/ : /Update OpenData on the paired computer/),
-    ).toBeVisible();
-    expect(load).not.toHaveBeenCalled();
-
-    // Recovery clears the session while the phone route remains installed.
-    act(() => usePairedHost.setState(null, true));
-    expect(load).not.toHaveBeenCalled();
-    expect(providers).not.toHaveBeenCalled();
-    act(() =>
-      usePairedHost.setState(
-        {
-          host,
-          commands: [
-            "agent_model_services",
-            "agent_set_model_services",
-            "agent_test_model_service",
-            "agent_test_model",
-          ],
-        },
-        true,
-      ),
-    );
-    expect(await screen.findByText("No providers")).toBeVisible();
-    expect(load).toHaveBeenCalledOnce();
-    expect(providers).toHaveBeenCalledOnce();
-
-    const session = usePairedHost.getState()!;
-    act(() => usePairedHost.setState(null, true));
-    expect(screen.queryByText("No providers")).toBeNull();
-    act(() => usePairedHost.setState({ ...session }, true));
-    expect(await screen.findByText("No providers")).toBeVisible();
-    expect(load).toHaveBeenCalledTimes(2);
-    expect(providers).toHaveBeenCalledTimes(2);
-  });
-});
-
 describe("Built-in executable overrides", () => {
   let dispose = () => {};
   beforeEach(() => openSettings(REGISTRY_PAGE));
@@ -569,53 +513,6 @@ describe("Built-in executable overrides", () => {
   };
   const apply = () => screen.getByRole("button", { name: "Apply" });
   const field = () => screen.getByRole("combobox", { name: "Executable" });
-
-  it("shows the remote command before installing and enables sign-in once the CLI is found", async () => {
-    enableRemote({
-      target: { kind: "ssh", config: "devbox" },
-      root: "/home/alice/repo",
-      host: "devbox",
-      os: "linux",
-      commands: ["agent_cli_install"],
-    });
-    try {
-      const commands = new FakeCommands();
-      const provider = claudeProvider("claude");
-      const command = "npm install -g --prefix /home/alice/.openidea/data/agents/cli/claude @anthropic-ai/claude-code";
-      commands.list = [{ ...provider, installed: false, cliInstallCommand: command }];
-      commands.installCli.mockResolvedValueOnce({ status: "nodeRequired" });
-      let finish!: () => void;
-      commands.installCli.mockImplementationOnce(
-        () =>
-          new Promise((resolve) => {
-            finish = () => {
-              commands.list = [{ ...provider, canSignIn: true }];
-              resolve({ status: "installed" });
-            };
-          }),
-      );
-      const panel = within(await openCommands(commands));
-      expect(panel.getByText("Claude Code is not installed on devbox.")).toBeInTheDocument();
-      expect(panel.getByText(command)).toBeInTheDocument();
-      expect(panel.getByRole("button", { name: "Sign In…" })).toBeDisabled();
-      expect(commands.installCli).not.toHaveBeenCalled();
-
-      fireEvent.click(panel.getByRole("button", { name: "Install CLI" }));
-      expect(await panel.findByRole("alert")).toHaveTextContent("Install Node.js with npm on the project host");
-      const install = panel.getByRole("button", { name: "Install CLI" });
-      install.focus();
-      fireEvent.click(install);
-      install.blur();
-      expect(panel.getByRole("progressbar")).toBeInTheDocument();
-      expect(commands.installCli).toHaveBeenLastCalledWith(provider.id, command, expect.any(Number));
-      act(finish);
-      await waitFor(() => expect(panel.getByRole("button", { name: "Sign In…" })).toHaveFocus());
-      expect(panel.getByRole("button", { name: "Sign In…" })).toBeEnabled();
-      expect(panel.getByRole("button", { name: "Check for updates" })).toBeEnabled();
-    } finally {
-      disableRemote();
-    }
-  });
 
   it("checks only on click and updates only after the user chooses the offered version", async () => {
     const commands = new FakeCommands();
@@ -1141,7 +1038,8 @@ describe("Built-in executable overrides", () => {
     }
   });
 
-  it("surfaces a device-code banner in Sign In dialog, copies locally, opens browser, and advances remote gh login", async () => {
+  it("surfaces a device-code banner in Sign In dialog, copies locally, opens browser, and advances gh login in web mode", async () => {
+    webMode.on = true;
     provideEmbeddedTerminal(async () => ({
       write: vi.fn(),
       clear: vi.fn(),
@@ -1155,13 +1053,6 @@ describe("Built-in executable overrides", () => {
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
       value: { writeText },
-    });
-    enableRemote({
-      target: { kind: "ssh", configId: "devbox" } as never,
-      root: "/home/alice/repo",
-      host: "devbox",
-      os: "linux",
-      commands: ["agent_gh_login_spawn", "term_write", "term_resize", "term_kill"],
     });
     let onLoginEvent: ((e: AgentLoginEvent) => void) | null = null;
     try {
@@ -1224,7 +1115,6 @@ describe("Built-in executable overrides", () => {
       });
       expect(termWriteSpy).not.toHaveBeenCalled();
     } finally {
-      disableRemote();
       openSpy.mockRestore();
       termWriteSpy.mockRestore();
       provideEmbeddedTerminal(undefined);
@@ -1232,6 +1122,7 @@ describe("Built-in executable overrides", () => {
   });
 
   it("drops OSC 10/11/12 color-query replies, buffers pre-spawn replies in FIFO order, and keeps auto-Enter intact", async () => {
+    webMode.on = true;
     const emitTermData: { current: ((data: string) => void) | null } = { current: null };
     provideEmbeddedTerminal(async (_host, options) => {
       emitTermData.current = options.onData;
@@ -1257,13 +1148,6 @@ describe("Built-in executable overrides", () => {
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
       value: { writeText: vi.fn().mockResolvedValue(undefined) },
-    });
-    enableRemote({
-      target: { kind: "ssh", configId: "devbox" } as never,
-      root: "/home/alice/repo",
-      host: "devbox",
-      os: "linux",
-      commands: ["agent_gh_login_spawn", "term_write", "term_resize", "term_kill"],
     });
     let resolveSpawn!: (id: number) => void;
     let onLoginEvent: ((e: AgentLoginEvent) => void) | null = null;
@@ -1339,7 +1223,6 @@ describe("Built-in executable overrides", () => {
       });
       await waitFor(() => expect(termWriteSpy).toHaveBeenCalledWith(303, "\r"));
     } finally {
-      disableRemote();
       openSpy.mockRestore();
       termWriteSpy.mockRestore();
       provideEmbeddedTerminal(undefined);

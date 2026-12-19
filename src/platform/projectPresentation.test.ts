@@ -1,9 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { buildPresentation, isModuleFolder, moduleFolderIcon } from "./projectPresentation";
-import type { BuildModel } from "./ipc";
+import { isModuleFolder, moduleFolderIcon } from "./projectPresentation";
 
-const model = (partial: unknown) => ({ maven: null, gradle: [], ...(partial as object) }) as BuildModel;
-describe("build presentation context", () => {
+describe("build presentation folders", () => {
   it.each(["maven", "gradle"] as const)("uses the %s folder glyphs for roots and nested modules", (tool) => {
     const modules = new Map([
       ["", tool],
@@ -29,112 +27,4 @@ describe("build presentation context", () => {
     expect(isModuleFolder("services", false, modules)).toBe(false);
     expect(isModuleFolder("core/src", false, modules)).toBe(false);
   });
-  it("includes Maven aggregators and modules without source roots", () => {
-    const context = buildPresentation(
-      model({
-        maven: {
-          projects: [
-            { dir: "", dependencies: [], plugins: [] },
-            { dir: "app", dependencies: [{ groupId: "org.springframework.boot" }], plugins: [] },
-          ],
-        },
-      }),
-    );
-    expect([...context.modules]).toEqual([
-      ["", "maven"],
-      ["app", "maven"],
-    ]);
-    expect(context.spring).toBe(true);
-  });
-  it("includes Gradle root and nested project directories", () => {
-    const context = buildPresentation(
-      model({
-        gradle: [
-          {
-            projects: [
-              { dir: "", tasks: [] },
-              { dir: "lib/core", tasks: [] },
-            ],
-          },
-        ],
-      }),
-    );
-    expect([...context.modules]).toEqual([
-      ["", "gradle"],
-      ["lib/core", "gradle"],
-    ]);
-    expect(context.spring).toBe(false);
-  });
-  it("detects Spring build plugins and Gradle Boot tasks", () => {
-    expect(
-      buildPresentation(
-        model({
-          maven: { projects: [{ dir: "", dependencies: [], plugins: [{ groupId: "org.springframework.boot" }] }] },
-        }),
-      ).spring,
-    ).toBe(true);
-    expect(
-      buildPresentation(model({ gradle: [{ projects: [{ dir: "", tasks: [{ name: "bootRun" }] }] }] })).spring,
-    ).toBe(true);
-  });
-  it("keeps plain folders plain", () => expect(buildPresentation(model({})).modules.size).toBe(0));
-});
-
-it("includes modules and Spring tasks from every independently linked Gradle build", () => {
-  const context = buildPresentation(
-    model({
-      gradle: [
-        {
-          projects: [
-            { dir: "first", tasks: [] },
-            { dir: "first/app", tasks: [] },
-          ],
-        },
-        { projects: [{ dir: "second", tasks: [{ name: "bootRun" }] }] },
-      ],
-    }),
-  );
-  expect([...context.modules.keys()]).toEqual(["first", "first/app", "second"]);
-  expect(context.spring).toBe(true);
-});
-
-it("extracts module display names for Maven, Gradle, and sbt projects", () => {
-  const context = buildPresentation(
-    model({
-      maven: {
-        projects: [
-          { dir: "", displayName: "Root App", artifactId: "root-app", dependencies: [], plugins: [] },
-          { dir: "basemdm", displayName: "", artifactId: "BASEMDM", dependencies: [], plugins: [] },
-        ],
-      },
-      gradle: [
-        {
-          projects: [
-            { dir: "billing", name: "billing-core", tasks: [] },
-            { dir: "basemdm", name: "ignored-dup", tasks: [] },
-          ],
-        },
-      ],
-      sbt: [
-        {
-          dir: "",
-          projects: [{ id: "scalaRoot", dir: "" }],
-        },
-        {
-          dir: "services",
-          projects: [
-            { id: "servicesRoot", dir: "" },
-            { id: "worker", dir: "worker-sub" },
-          ],
-        },
-      ],
-    }),
-  );
-  expect([...(context.moduleNames ?? new Map())]).toEqual([
-    ["", "Root App"],
-    ["basemdm", "ignored-dup"],
-    ["billing", "billing-core"],
-    ["services", "servicesRoot"],
-    ["services/worker-sub", "worker"],
-  ]);
 });

@@ -78,7 +78,7 @@ describe("project types", () => {
     const replacements = (Object.keys(PROJECT_TYPES) as (keyof typeof PROJECT_TYPES)[]).filter(
       (id) => !projectTypeFolderBadge(id),
     );
-    expect(replacements).toEqual(["flutter", "vite", "android", "gradle", "maven"]);
+    expect(replacements).toEqual(["flutter", "vite", "gradle", "maven"]);
     expect(badges).toContain("python");
     for (const id of badges) expect(PROJECT_TYPES[id].icon.startsWith("file-")).toBe(true);
     for (const id of replacements) expect(PROJECT_TYPES[id].icon.startsWith("file-")).toBe(false);

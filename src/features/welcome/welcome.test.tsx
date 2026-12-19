@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import type { RecentProject, RemoteTarget, Settings } from "@/platform/ipc";
+import type { RecentProject, Settings } from "@/platform/ipc";
 
 const settingsSet = vi.fn();
 const removeRecentProject = vi.fn();
@@ -34,10 +34,8 @@ vi.mock("@tauri-apps/api/webview", () => ({
 
 import { setLocale } from "@/platform/i18n";
 import { registerActions } from "@/platform/actions";
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { usePlatform } from "@/platform/platformInfo";
 import { useProject } from "@/platform/project";
-import { remoteLocation, useRemote } from "@/platform/remote";
 import { ContextMenuHost, resolveMenuItems } from "@/ui";
 import { notifications, provideNotificationService, registerSettingsPage } from "@/workbench/contributions";
 import { MessagesHost } from "@/workbench/messages";
@@ -249,16 +247,11 @@ describe("Welcome › Projects", () => {
     }
   });
 
-  it.each<{ entry: string; target: RemoteTarget | null; shown: boolean }>([
-    { entry: "a local project", target: null, shown: true },
-    { entry: "an SSH project", target: { kind: "ssh", config: "box" }, shown: false },
-    {
-      entry: "a dev-container project",
-      target: { kind: "devContainer", folder: "/Users/me/app", config: "" },
-      shown: false,
-    },
-  ])("offers the file manager for $entry only when this desktop has its folder", ({ target, shown }) => {
-    const path = target ? remoteLocation(target, "/home/me/app") : "/Users/me/app";
+  it.each<{ entry: string; path: string; shown: boolean }>([
+    { entry: "a local project", path: "/Users/me/app", shown: true },
+    { entry: "an SSH project", path: "ssh://box/home/me/app", shown: false },
+    { entry: "a dev-container project", path: "devcontainer://app/home/me/app", shown: false },
+  ])("offers the file manager for $entry only when this desktop has its folder", ({ path, shown }) => {
     const items = resolveMenuItems(recentMenu(p("app", path)));
     expect(items.some((i) => i.key === "reveal")).toBe(shown);
   });
@@ -272,17 +265,17 @@ describe("Welcome › Projects", () => {
     local.find((i) => i.key === "color")!.run!();
     expect(useTabColorPicker.getState().target).toMatchObject({ root: "/Users/me/app", name: "app" });
     useTabColorPicker.setState({ target: null });
-    const remote = resolveMenuItems(recentMenu(p("app", remoteLocation({ kind: "ssh", config: "box" }, "/srv/app"))));
+    const remote = resolveMenuItems(recentMenu(p("app", "ssh://box/srv/app")));
     expect(remote.map((i) => i.key)).toContain("color");
     expect(remote.map((i) => i.key)).not.toContain("icon");
   });
 
-  it("keeps a remote recent when Open in New Window is unavailable", async () => {
+  it("keeps a remote recent, with a notice, when Open in New Window is chosen", async () => {
     const previous = notifications();
     const notify = vi.fn();
     provideNotificationService({ notify });
     try {
-      const path = remoteLocation({ kind: "ssh", config: "box" }, "/srv/app");
+      const path = "ssh://box/srv/app";
       const opened = vi.fn();
       const menu = resolveMenuItems(recentMenu(p("app", path), opened));
       menu.find((item) => item.key === "openInNewWindow")!.run!();
@@ -300,19 +293,6 @@ describe("Welcome › Projects", () => {
     }
   });
 
-  it("reveals a local recent project from an SSH window's project switcher", async () => {
-    useRemote.setState({
-      session: { target: { kind: "ssh", config: "box" }, root: "/srv/app", host: "box", os: "linux", commands: [] },
-    });
-    try {
-      resolveMenuItems(recentMenu(p("app", "/Users/me/app"))).find((i) => i.key === "reveal")!.run!();
-      await act(async () => {});
-      expect(revealItemInDir).toHaveBeenCalledExactlyOnceWith("/Users/me/app");
-    } finally {
-      useRemote.setState({ session: null });
-    }
-  });
-
   it("shows the landing page without recent projects", async () => {
     recent = [];
     await renderWelcome();
@@ -320,49 +300,23 @@ describe("Welcome › Projects", () => {
     expect(screen.queryByLabelText("Search projects")).toBeNull();
   });
 
-  it("shows local and remote projects in one MRU list, ignoring old collapsed hosts", async () => {
+  it("shows local and remote recent projects in one MRU list, ignoring old collapsed hosts", async () => {
     recent = [
+      { name: "openidea_all", path: "ssh://devbox/home/coder/git/openidea_all", branch: null, openedAtMs: 100 },
       { name: "gocommon", path: "/Users/me/git/gocommon", branch: "main", openedAtMs: 70 },
+      { name: "gocommon", path: "ssh://devbox/home/coder/git/gocommon", branch: null, openedAtMs: 50 },
       { name: "openidea_all", path: "/Users/me/git/openidea_all", branch: null, openedAtMs: 40 },
     ];
-    localStorage.setItem(
-      "openidea.remote.recent",
-      JSON.stringify([
-        {
-          target: { kind: "ssh", config: "devbox" },
-          path: "/home/coder/git/openidea_all",
-          name: "openidea_all",
-          host: "dev@devbox:22",
-          openedAtMs: 100,
-        },
-        {
-          target: { kind: "ssh", config: "devbox" },
-          path: "/home/coder/git/gocommon",
-          name: "gocommon",
-          host: "dev@devbox:22",
-          openedAtMs: 50,
-        },
-        {
-          target: { kind: "wsl", distro: "Ubuntu" },
-          path: "/home/me/git/openidea_all",
-          name: "openidea_all",
-          host: "Ubuntu",
-          openedAtMs: 30,
-        },
-      ]),
-    );
     // Previously collapsed hosts must not hide any projects in the flat list.
     localStorage.setItem("openidea.recent.collapsedHosts", JSON.stringify(["local", "ssh:dev@devbox:22"]));
     await renderWelcome();
     const options = () => screen.getAllByRole("option");
     expect(options().map((o) => o.textContent)).toEqual([
-      expect.stringContaining("openidea_allSSHdev@devbox:22:/home/coder/git/openidea_all"),
+      expect.stringContaining("openidea_allssh://devbox/home/coder/git/openidea_all"),
       expect.stringContaining("gocommon~/git/gocommonmain"),
-      expect.stringContaining("gocommonSSHdev@devbox:22:/home/coder/git/gocommon"),
+      expect.stringContaining("gocommonssh://devbox/home/coder/git/gocommon"),
       expect.stringContaining("openidea_all~/git/openidea_all"),
-      expect.stringContaining("openidea_allWSLUbuntu:/home/me/git/openidea_all"),
     ]);
-    expect(options().map((o) => !!o.querySelector("[data-remote-badge]"))).toEqual([true, false, true, false, true]);
     expect(options().every((o) => !o.hasAttribute("aria-expanded"))).toBe(true);
 
     const search = screen.getByLabelText("Search projects");
@@ -370,39 +324,25 @@ describe("Welcome › Projects", () => {
     expect(options()[1]!.getAttribute("aria-selected")).toBe("true");
     fireEvent.change(search, { target: { value: "devbox" } });
     expect(options()).toHaveLength(2);
-    expect(options()[0]!.textContent).toContain("dev@devbox:22:/home/coder/git/openidea_all");
+    expect(options()[0]!.textContent).toContain("ssh://devbox/home/coder/git/openidea_all");
     fireEvent.change(search, { target: { value: "" } });
-    expect(options()).toHaveLength(5);
+    expect(options()).toHaveLength(4);
   });
 
-  it("excludes only the active remote location in RecentProjectsPopup, not a local folder at the same path", async () => {
+  it("excludes the open project in RecentProjectsPopup", async () => {
     const { RecentProjectsPopup, showRecentProjectsPopup, useRecentPopup } = await import("./RecentProjectsPopup");
-    recent = [{ name: "openidea_all", path: "/Users/me/git/openidea_all", branch: null, openedAtMs: 50 }];
-    const target: RemoteTarget = { kind: "ssh", config: "mbp" };
-    localStorage.setItem(
-      "openidea.remote.recent",
-      JSON.stringify([
-        {
-          target,
-          path: "/Users/me/git/openidea_all",
-          name: "openidea_all",
-          host: "mbp.local",
-          openedAtMs: 100,
-        },
-        {
-          target,
-          path: "/Users/me/git/gocommon",
-          name: "gocommon",
-          host: "mbp.local",
-          openedAtMs: 80,
-        },
-      ]),
-    );
+    recent = [
+      { name: "openidea_all", path: "/Users/me/git/openidea_all", branch: null, openedAtMs: 50 },
+      { name: "gocommon", path: "/Users/me/git/gocommon", branch: null, openedAtMs: 40 },
+    ];
     useProject.setState({
-      project: { root: "/Users/me/git/openidea_all", name: "openidea_all", trusted: true, isGit: false, settings: {} },
-    });
-    useRemote.setState({
-      session: { target, root: "/Users/me/git/openidea_all", host: "mbp.local", os: "macos", commands: [] },
+      project: {
+        root: "/Users/me/git/openidea_all",
+        name: "openidea_all",
+        trusted: true,
+        isGit: false,
+        settings: {},
+      },
     });
     try {
       render(<RecentProjectsPopup />);
@@ -412,49 +352,10 @@ describe("Welcome › Projects", () => {
       const texts = within(list)
         .getAllByRole("option")
         .map((o) => o.textContent);
-      expect(texts).toEqual([
-        expect.stringContaining("gocommonSSHmbp.local:/Users/me/git/gocommon"),
-        expect.stringContaining("openidea_all~/git/openidea_all"),
-      ]);
+      expect(texts).toEqual([expect.stringContaining("gocommon~/git/gocommon")]);
     } finally {
       useRecentPopup.setState({ open: false });
-      useRemote.setState({ session: null });
     }
-  });
-
-  it("differentiates SSH and P2P entries for the same project with transport tags and avatar kinds", async () => {
-    recent = [];
-    localStorage.setItem(
-      "openidea.remote.recent",
-      JSON.stringify([
-        {
-          target: { kind: "ssh", config: "workstation" },
-          path: "/home/dev/git/openidea_all",
-          name: "openidea_all",
-          host: "dev@dev-workstation.local",
-          openedAtMs: 200,
-        },
-        {
-          target: { kind: "iroh", host: "abcd1234" },
-          path: "/home/dev/git/openidea_all",
-          name: "openidea_all",
-          host: "dev-workstation",
-          openedAtMs: 100,
-        },
-      ]),
-    );
-    await renderWelcome();
-    const options = screen.getAllByRole("option");
-    expect(options).toHaveLength(2);
-    expect(options[0]!.querySelector('[data-remote-badge][data-remote-kind="ssh"]')).not.toBeNull();
-    expect(within(options[0]!).getByText("SSH")).toBeTruthy();
-    expect(options[1]!.querySelector('[data-remote-badge][data-remote-kind="iroh"]')).not.toBeNull();
-    expect(within(options[1]!).getByText("P2P")).toBeTruthy();
-
-    const search = screen.getByLabelText("Search projects");
-    fireEvent.change(search, { target: { value: "p2p" } });
-    expect(screen.getAllByRole("option")).toHaveLength(1);
-    expect(within(screen.getAllByRole("option")[0]!).getByText("P2P")).toBeTruthy();
   });
 });
 

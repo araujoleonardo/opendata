@@ -11,14 +11,12 @@ const state = vi.hoisted(() => ({
   tabsChanged: () => {},
   paths: ["/p/a.txt"],
   selection: { from: 3, to: 5 },
-  remote: false,
   root: "/p",
   trusted: true as boolean | undefined,
   registryChanged: () => {},
   editorChanged: () => {},
   projectChanged: () => {},
   trustChanged: () => {},
-  remoteChanged: () => {},
   uiReady: vi.fn(async () => undefined),
   reportOpen: vi.fn(async () => undefined),
   reportFocused: vi.fn(async () => undefined),
@@ -48,15 +46,6 @@ vi.mock("@/platform/project", () => ({
           { project: { root: state.root, trusted: state.trusted } },
           { project: { root: state.root, trusted: false } },
         );
-      return () => {};
-    },
-  },
-}));
-vi.mock("@/platform/remote", () => ({
-  isRemoteWindow: () => state.remote,
-  useRemote: {
-    subscribe: (fn: (s: unknown, prev: unknown) => void) => {
-      state.remoteChanged = () => fn({ session: {} }, { session: {} });
       return () => {};
     },
   },
@@ -95,7 +84,6 @@ describe("MCP editor reports", () => {
     state.kind = "file";
     state.paths = ["/p/a.txt"];
     state.selection = { from: 3, to: 5 };
-    state.remote = false;
     state.root = "/p";
     state.trusted = true;
     vi.spyOn(document, "hasFocus").mockReturnValue(true);
@@ -191,16 +179,6 @@ describe("MCP editor reports", () => {
     expect(state.reportOpen).toHaveBeenCalledTimes(2);
     expect(state.reportFocused).toHaveBeenCalledTimes(2);
   });
-  it("resends unchanged editors and marks UI ready after reconnecting at the same root", async () => {
-    state.remote = true;
-    await vi.advanceTimersByTimeAsync(300);
-    state.uiReady.mockClear();
-    state.remoteChanged();
-    await vi.advanceTimersByTimeAsync(300);
-    expect(state.uiReady).toHaveBeenCalledWith(true);
-    expect(state.reportOpen).toHaveBeenCalledTimes(2);
-    expect(state.reportFocused).toHaveBeenCalledTimes(2);
-  });
   it("registers UI readiness once a restricted project is trusted", async () => {
     stop();
     state.trusted = false;
@@ -234,12 +212,10 @@ describe("MCP editor reports", () => {
     await vi.advanceTimersByTimeAsync(600);
     expect(state.reportOpen).toHaveBeenCalledTimes(2);
   });
-  it("forwards remote editor reports and stops after disposal", async () => {
-    state.remote = true;
+  it("stops reporting editors after disposal", async () => {
     await vi.advanceTimersByTimeAsync(300);
     expect(state.reportOpen).toHaveBeenCalledWith(["/p/a.txt"]);
     state.reportOpen.mockClear();
-    state.remote = false;
     state.registryChanged();
     stop();
     await vi.advanceTimersByTimeAsync(300);

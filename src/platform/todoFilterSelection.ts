@@ -1,12 +1,10 @@
 import { create } from "zustand";
-import type { RemoteTarget } from "@/bindings";
 import { useProject } from "./project";
-import { useRemote } from "./remote";
 
 type TodoFilterContext = "commit" | "view";
 
-function storageKey(context: TodoFilterContext, root: string | undefined, remote: RemoteTarget | undefined) {
-  return root ? `openidea.todo.filter.${context}:${JSON.stringify([remote ?? null, root])}` : null;
+function storageKey(context: TodoFilterContext, root: string | undefined) {
+  return root ? `openidea.todo.filter.${context}:${root}` : null;
 }
 
 const useSelections = create<Record<string, string | null>>(() => ({}));
@@ -21,7 +19,7 @@ function readSelection(key: string | null, cached: string | null | undefined): s
 }
 
 function currentKey(context: TodoFilterContext) {
-  return storageKey(context, useProject.getState().project?.root, useRemote.getState().session?.target);
+  return storageKey(context, useProject.getState().project?.root);
 }
 
 export function todoFilterSelection(context: TodoFilterContext): string | null {
@@ -31,8 +29,7 @@ export function todoFilterSelection(context: TodoFilterContext): string | null {
 
 export function useTodoFilterSelection(context: TodoFilterContext) {
   const root = useProject((state) => state.project?.root);
-  const target = useRemote((state) => state.session?.target);
-  const key = storageKey(context, root, target);
+  const key = storageKey(context, root);
   const cached = useSelections((state) => (key ? state[key] : undefined));
   return readSelection(key, cached);
 }

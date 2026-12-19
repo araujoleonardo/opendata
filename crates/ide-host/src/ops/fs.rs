@@ -597,6 +597,12 @@ pub(crate) fn inside_any_root(path: &Path, roots: &[PathBuf]) -> bool {
     roots.iter().any(|root| path.starts_with(root))
 }
 
+/// The first of `base`, `base1`, `base2`, … that names nothing in `location` yet.
+#[command(trust = always)]
+pub async fn fs_free_name(location: PathBuf, base: String) -> IdeResult<String> {
+    super::blocking_value(move || ide_scaffold::free_name(&location, &base)).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::{copy_entry, fs_canonicalize, inside_any_root, window_project};
@@ -704,6 +710,7 @@ ide_command::domain!(
     fs_delete_many,
     fs_delete_with_undo,
     fs_entry_kind,
+    fs_free_name,
     fs_has_trash,
     fs_read_dir,
     fs_read_text,

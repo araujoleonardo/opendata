@@ -1,7 +1,7 @@
 //! API 1.23 `[[contributes.webTabs]]` and `views.{open,update,close}-web-tab` /
 //! `views.post-tab-message` end-to-end tests against a real Wasm component.
 use ide_core::error::ErrorKind;
-use ide_host::plugins::{Consent, PluginEvent, PluginHost, remote_host};
+use ide_host::plugins::{Consent, PluginEvent, PluginHost};
 use ide_plugin::{Invocation, Limits, TabBadge, TabPlacement, ViewEvent};
 use std::{
     path::{Path, PathBuf},
@@ -384,122 +384,6 @@ fn web_tabs_reject_unsanitized_package_svg_icon() {
     let err = host.run_command(ID, "update-icon", Some("ch:big|web/icons/expanded.svg|-"), win("main")).unwrap_err();
     assert_eq!(err.kind, ErrorKind::InvalidInput);
     assert!(err.message.contains("64 KiB"), "{}", err.message);
-}
-
-#[test]
-fn web_tab_events_are_forwarded_for_remote_projects() {
-    let tab = ide_plugin::WebTab {
-        tab_id: "conversation".into(),
-        key: "ch:C1".into(),
-        title: "#general".into(),
-        icon: Some("web/icons/brand.svg".into()),
-        icon_data: Some(VALID_1X1_PNG.into()),
-        params: None,
-        badge: None,
-        badge_tooltip: None,
-        focus: true,
-        placement: TabPlacement::Active,
-    };
-    let clean_svg =
-        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5"/></svg>"#;
-    assert!(remote_host::forwarded(&PluginEvent::OpenWebTab {
-        plugin_id: ID.into(),
-        tab: tab.clone(),
-        icon_svg: Some(clean_svg.into()),
-    }));
-    // Remote SVG carrying stripped metadata (`<desc><style>...`) MUST be replaced with sanitized output.
-    let sneaky_svg = "<svg><desc><style>html{display:none}</style></desc></svg>";
-    let sanitized_open = remote_host::sanitize_forwarded(PluginEvent::OpenWebTab {
-        plugin_id: ID.into(),
-        tab: tab.clone(),
-        icon_svg: Some(sneaky_svg.into()),
-    })
-    .expect("sneaky OpenWebTab sanitized");
-    let PluginEvent::OpenWebTab { icon_svg: open_svg, .. } = sanitized_open else {
-        panic!("expected OpenWebTab");
-    };
-    assert_eq!(open_svg.as_deref(), Some("<svg></svg>"));
-    assert!(!open_svg.as_deref().unwrap().contains("<style>"));
-    assert!(!open_svg.as_deref().unwrap().contains("<desc>"));
-
-    let sanitized_update = remote_host::sanitize_forwarded(PluginEvent::UpdateWebTab {
-        plugin_id: ID.into(),
-        tab_id: "conversation".into(),
-        key: "ch:C1".into(),
-        patch: ide_plugin::WebTabPatch { icon: Some("web/icons/brand.svg".into()), ..Default::default() },
-        icon_svg: Some(sneaky_svg.into()),
-    })
-    .expect("sneaky UpdateWebTab sanitized");
-    let PluginEvent::UpdateWebTab { icon_svg: update_svg, .. } = sanitized_update else {
-        panic!("expected UpdateWebTab");
-    };
-    assert_eq!(update_svg.as_deref(), Some("<svg></svg>"));
-
-    // Expanding past 64 KiB during re-sanitization is refused.
-    let expanding_svg = format!(r#"<svg data-x='{}'/>"#, "\"".repeat(12_000));
-    assert!(
-        remote_host::sanitize_forwarded(PluginEvent::OpenWebTab {
-            plugin_id: ID.into(),
-            tab: tab.clone(),
-            icon_svg: Some(expanding_svg),
-        })
-        .is_none()
-    );
-
-    // Unsanitized SVG or mislabeled raster data from a remote server is refused.
-    assert!(!remote_host::forwarded(&PluginEvent::OpenWebTab {
-        plugin_id: ID.into(),
-        tab: tab.clone(),
-        icon_svg: Some("<svg><script>alert(1)</script></svg>".into()),
-    }));
-    assert!(!remote_host::forwarded(&PluginEvent::OpenWebTab {
-        plugin_id: ID.into(),
-        tab: ide_plugin::WebTab { icon_data: Some("data:image/png;base64,iVBORw0KGgo=".into()), ..tab.clone() },
-        icon_svg: None,
-    }));
-    assert!(remote_host::forwarded(&PluginEvent::UpdateWebTab {
-        plugin_id: ID.into(),
-        tab_id: "conversation".into(),
-        key: "ch:C1".into(),
-        patch: ide_plugin::WebTabPatch::default(),
-        icon_svg: None,
-    }));
-    assert!(!remote_host::forwarded(&PluginEvent::UpdateWebTab {
-        plugin_id: ID.into(),
-        tab_id: "conversation".into(),
-        key: "ch:C1".into(),
-        patch: ide_plugin::WebTabPatch { icon: Some("web/icons/brand.svg".into()), ..Default::default() },
-        icon_svg: Some("<svg><script>alert(1)</script></svg>".into()),
-    }));
-    assert!(!remote_host::forwarded(&PluginEvent::UpdateWebTab {
-        plugin_id: ID.into(),
-        tab_id: "conversation".into(),
-        key: "ch:C1".into(),
-        patch: ide_plugin::WebTabPatch { badge_text: Some("12345".into()), ..Default::default() },
-        icon_svg: None,
-    }));
-    assert!(remote_host::forwarded(&PluginEvent::UpdateWebTab {
-        plugin_id: ID.into(),
-        tab_id: "conversation".into(),
-        key: "ch:C1".into(),
-        patch: ide_plugin::WebTabPatch {
-            badge: Some(TabBadge::Accent),
-            badge_text: Some("3".into()),
-            ..Default::default()
-        },
-        icon_svg: None,
-    }));
-    assert!(remote_host::forwarded(&PluginEvent::CloseWebTab {
-        plugin_id: ID.into(),
-        tab_id: "conversation".into(),
-        key: "ch:C1".into(),
-    }));
-    assert!(remote_host::forwarded(&PluginEvent::WebTabMessage {
-        plugin_id: ID.into(),
-        tab_id: "conversation".into(),
-        key: "ch:C1".into(),
-        message: "hi".into(),
-    }));
 }
 
 #[test]

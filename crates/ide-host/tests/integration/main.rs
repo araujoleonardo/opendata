@@ -12,7 +12,6 @@ mod android_problems;
 #[cfg(unix)]
 mod android_resources;
 mod attached_excludes;
-mod binary_args;
 #[cfg(unix)]
 mod close_project;
 mod container_php_real;
@@ -80,9 +79,7 @@ mod python_rename_comments;
 mod python_signature;
 mod python_signature_ops;
 #[cfg(unix)]
-mod remote_daemon;
 #[cfg(unix)]
-mod remote_plugins;
 mod replace_all;
 mod roslyn_doc_comment;
 mod roslyn_editorconfig;
@@ -90,7 +87,6 @@ mod roslyn_hints;
 mod roslyn_metadata_as_source;
 mod roslyn_project_references;
 mod roslyn_unity;
-mod rpc;
 mod run_configs;
 mod sbt_linkage;
 mod search_encoding;

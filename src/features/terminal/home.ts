@@ -1,13 +1,10 @@
 /**
  * The home folder `~` stands for in terminal links: the home of the machine the
- * terminal's shell runs on. In a remote window (SSH, WSL, dev container) that is
- * the remote user's home, never this desktop's.
+ * terminal's shell runs on, which is this desktop.
  */
-import { commands, isTauri } from "@/platform/ipc";
-import { useRemote } from "@/platform/remote";
+import { isTauri } from "@/platform/ipc";
 
-let cached: { key: object; home: Promise<string | null> } | null = null;
-const LOCAL = {};
+let cached: Promise<string | null> | null = null;
 
 /** `~`, `~/…` or `~\…`. */
 export function isHomePath(path: string): boolean {
@@ -19,28 +16,19 @@ async function localHome(): Promise<string> {
   return homeDir();
 }
 
-/** `$HOME` (else `%USERPROFILE%`) of the project host, which serves `run_system_env` in a remote window. */
-async function remoteHome(): Promise<string | null> {
-  const env = await commands.runSystemEnv();
-  return env.HOME || env.USERPROFILE || null;
-}
-
 /** The home folder for `~` in this window's terminals; `null` while it can't be read. */
 export function terminalHome(): Promise<string | null> {
   if (!isTauri()) return Promise.resolve(null);
-  const session = useRemote.getState().session;
-  // Per remote session: a reconnect, or another container behind the same host name, reads it again.
-  const key = session ?? LOCAL;
-  if (cached?.key === key) return cached.home;
-  const home: Promise<string | null> = (session ? remoteHome() : localHome())
+  if (cached) return cached;
+  const home: Promise<string | null> = localHome()
     .then((h) => h?.replace(/[\\/]+$/, "") || null)
     .catch(() => null)
     .then((h) => {
       // Not readable now: ask again next time.
-      if (!h && cached?.home === home) cached = null;
+      if (!h && cached === home) cached = null;
       return h;
     });
-  cached = { key, home };
+  cached = home;
   return home;
 }
 

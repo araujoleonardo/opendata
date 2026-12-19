@@ -279,33 +279,3 @@ test("editing the Properties defaults preserves the per-database override", asyn
   const [save] = await ipcCalls(page, "db_save_sources");
   expect(save).toMatchObject({ sources: [{ introspection: { schemasByDatabase, objectFilter: "order*" } }] });
 });
-
-test("an older remote server refuses the picker save without falling back", async ({ workbench: page }) => {
-  const panel = await openTree(page, [{ id: "pg", name: "PostgreSQL Demo", driver: "postgres" }]);
-  const count = panel.getByRole("button", { name: "Choose databases for PostgreSQL Demo" });
-  await count.click();
-  const dialog = page.getByRole("dialog", { name: "Choose databases for PostgreSQL Demo" });
-  await dialog.getByRole("checkbox", { name: "sandbox", exact: true }).uncheck();
-  await page.evaluate(async () => {
-    const remotePath = "/src/platform/remote.ts";
-    const { enableRemote } = await import(remotePath);
-    window.__ipc.handlers.remote_invoke = () => {
-      throw { kind: "protocol", message: "command db_save_source_visibility is not available remotely", data: null };
-    };
-    enableRemote({
-      target: { kind: "ssh", config: "synthetic" },
-      root: "/project",
-      host: "test.invalid",
-      os: "linux",
-      commands: ["db_save_source_visibility"],
-    });
-  });
-  await dialog.getByRole("button", { name: "Apply", exact: true }).click();
-  await expect(dialog.getByRole("alert")).toHaveText(
-    "Update the remote OpenData server to edit visibility from the tree.",
-  );
-  expect(await ipcCalls(page, "remote_invoke")).toMatchObject([{ cmd: "db_save_source_visibility" }]);
-  expect(await ipcCalls(page, "db_save_sources")).toHaveLength(0);
-  expect(await ipcCalls(page, "db_disconnect")).toHaveLength(0);
-  await expect(count).toHaveText("3 of 3");
-});

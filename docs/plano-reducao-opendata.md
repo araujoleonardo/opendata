@@ -27,7 +27,7 @@ T1 concluído. O [registro da linha de base](linha-base-reducao-opendata.md) doc
 - [ ] **T6 — Excluir código e ajustar distribuição.** Em andamento. Depois de T4, T5, T8 e T9, usar `cargo tree -i`, busca por referências e `pnpm knip` para validar a exclusão dos módulos e crates sem consumidores. Limpar registros, catálogos de texto, fixtures, scripts, artefatos e jobs exclusivos das áreas retiradas. Atualizar `PRODUCT.md`, READMEs, ajuda e navegação da documentação, preservando avisos de licença aplicáveis. Aceite: builds e CI sem referências órfãs, com documentação e instaladores condizentes com os recursos entregues. A [classificação de remoção](#classificação-de-remoção-de-t6) define o que é seguro excluir, em que ordem e o que depende de decisão. Dividido em:
   - [x] **T6.0 — Decisões.** Aprovadas em 18 de dezembro de 2026. Ver [decisões de T6](#decisões-de-t6).
   - [x] **T6.1 — Telefone e o que não tem consumidor mantido.** Telefone e pareamento mobile primeiro, porque `src/features/phone.ts` é o único importador de várias features. Depois, depuração JVM, cobertura, profiler, notebooks e análise estrutural, mais as features de frontend sem importadores.
-  - [ ] **T6.2 — Desacoplar o código compartilhado.** Remover as chamadas a ferramentas de desenvolvimento em projeto, boas-vindas, configurações, plataforma e workbench. _Parcial:_ o código órfão já saiu (ver [estado de T6.1 e T6.2](#estado-de-t61-e-t62)); faltam as chamadas listadas ali.
+  - [x] **T6.2 — Desacoplar o código compartilhado.** Remover as chamadas a ferramentas de desenvolvimento em projeto, boas-vindas, configurações, plataforma e workbench. _Concluído em 18 de dezembro de 2026, exceto `remote_list`, mantido para o Swarm (ver [estado de T6.1 e T6.2](#estado-de-t61-e-t62))._
   - [ ] **T6.3 — Excluir a infraestrutura desacoplada.** Build, run, SDK, Docker, Android/Flutter, scaffold, servidor e desenvolvimento remotos, Java embutido e a parte de `ide-ssh` que só servia ao desenvolvimento remoto. Os túneis e o cofre ficam.
   - [ ] **T6.4 — Excluir as áreas decididas.** SVN, Perforce, revisão de PRs do GitHub, HTTP client e GraphQL.
   - [ ] **T6.5 — Testes, fixtures, scripts e CI.** Remover specs, fixtures, smoke, perf, evals e jobs exclusivos, com `pnpm knip` e o catálogo de texto limpos.
@@ -116,17 +116,26 @@ Concluído em 18 de dezembro de 2026.
 
 **Fica para T6.3 (parte Rust do telefone).** `src-tauri/src/mobile.rs`, `remote_iroh.rs`, `remote_dev.rs`, os campos `mobile` e `iroh` de `state.rs`, `crates/ide-pair`, `ide-host/src/phones.rs` e, em `ops/agent.rs`, `agent_subscribe_mobile`, `agent_entries_mobile`, `agent_entry_image`. Saem junto com o desenvolvimento remoto, que os usa. Também: a paginação de histórico e as imagens móveis de agentes (`mobileImages.ts`, `historyPage.ts`), as primitivas de formato de tela em `src/ui` e `ide_core::IdeEvent::{Debug, NotebookKernel}` com `McpUiRequest::*Breakpoint`, que ficaram sem emissor.
 
-**T6.2 (parcial).** `pnpm knip` removeu 10 arquivos e 49 exportações sem uso (`platform/android`, `javaLaunch`, `buildModel`, `flutterDevices`, `iosSimulators` e outros), e o Knip fica limpo. Ainda chamam comandos aposentados, e cada um deve sair de `RETAINED` ao ser desacoplado:
+**T6.2 (concluído).** `pnpm knip` removeu 10 arquivos e 49 exportações sem uso no T6.1. No T6.2, as chamadas restantes foram removidas ou movidas para domínios mantidos:
 
-| Comando                         | Chamador mantido                                                                   |
-| ------------------------------- | ---------------------------------------------------------------------------------- |
-| `android_modules`               | `platform/android.ts`, usado por `project-tree/projectTypes.ts`                    |
-| `build_model`                   | `platform/projectPresentation.ts`, `settings/languages/ProjectStructurePage.tsx`   |
-| `run_configs`                   | `code-insight/bytecode.ts`                                                         |
-| `run_system_env`                | `terminal/home.ts` (mover para um domínio mantido, é o `HOME` do terminal)         |
-| `scaffold_free_name`            | `app/NewProject.tsx`, `app/WorkspaceDialog.tsx` (mover para o domínio de arquivos) |
-| `remote_current`, `remote_list` | `platform/remote.ts`, `settings/components/SshFolderDialog.tsx`, `deployment/*`    |
-| `http_execute`                  | `features/graphql` (sai em T6.4)                                                   |
+| Comando                                  | Situação                                                                                                                                   |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `run_system_env`                         | Movido para `term_system_env` (domínio `term`), que fornece o `$HOME` dos terminais.                                                       |
+| `scaffold_free_name`                     | Movido para `fs_free_name` (domínio `fs`), usado por Novo Projeto e Workspace.                                                             |
+| `android_modules`                        | Sem chamada. Saíram `platform/android.ts`, o tipo de projeto `android`, o ícone e o SVG. Java e Kotlin deixam de oferecer modelos Android. |
+| `build_model`                            | Sem chamada. `projectPresentation.ts` e `ProjectStructurePage.tsx` ficam sem modelo; os ramos Maven/Gradle ficam inertes até o T6.3.       |
+| `run_configs`                            | Sem chamada. Show Bytecode usa só os caminhos do módulo.                                                                                   |
+| `remote_current`                         | Sem chamada. `restoreRemote` saiu de Editor, Comparação e Diff, porque o desktop recusa sessões remotas desde o T4.                        |
+| `remote_list`                            | **Mantido** para `SshFolderDialog`, usado por Agents › Swarm. Decisão de 18 de dezembro de 2026 (ver [SSH](#ssh-o-que-fica)).              |
+| `http_execute`, `proxy_check_connection` | Mantidos até o T6.4, conforme a tabela de decisões.                                                                                        |
+
+O gate `RETAINED` ficou com 3 entradas. `e2e/attachProcessLayout.spec.ts` saiu, porque testava o Attach to Process removido no T6.1 e quebrava o `pnpm typecheck` desde aquele commit.
+
+**Verificação de T6.2.** Bindings regeneradas com `cargo test -p openidea --test export_bindings`, sem mudanças além das renomeações e remoções. `pnpm typecheck`, `pnpm lint`, `pnpm format:check` e `pnpm knip` passaram. `cargo clippy -p ide-host -p openidea --all-targets` não tem avisos. `cargo test -p ide-host --lib` passou com 1.063 testes. `cargo test -p openidea --lib` passou com 264 testes; um teste de log falhou só na rodada paralela e passou isolado.
+
+Na suíte Vitest, restam 32 falhas em 9 arquivos, todas fora do T6.2. Eles exigem o CLI do `dotnet`, que não está instalado nesta máquina. `authorLens` depende do fuso horário e `smoke-paths` pertence ao T6.5. Seis testes de Project Structure e VCS, em quatro arquivos, falharam por dependerem do modelo Maven/Gradle e foram reescritos: as asserções de módulos declarados continuam, e as de Maven/Gradle saíram. No HEAD, esses quatro arquivos passavam.
+
+Nos E2E de fluxos tocados (Novo Projeto, popup New, Project Structure, Maven, Run gutter, tipos de projeto no workspace), 16 de 22 cenários falham. O mesmo conjunto de 16 falha no HEAD, então a falha é anterior ao T6.2 e fica registrada para T7 e T6.5.
 
 **Verificação.** `cargo check --workspace --all-targets` e `cargo clippy --workspace --all-targets -- -D warnings` sem avisos, `cargo test -p ide-host` (1.063 de biblioteca e 626 de integração) e `cargo test -p openidea --lib commands`, `pnpm exec tsrs --noEmit`, `oxlint`, `oxfmt --check` e `pnpm knip` limpos. No `vitest` completo restam falhas que não vêm desta mudança: `authorLens` (fuso horário da máquina, UTC-4) e `scripts/smoke-paths.test.ts`, que verifica o workflow `language-smoke.yml` e fica para T6.5, junto com a remoção de `smoke/run.test.ts` e `smoke/debug.test.ts` do workflow.
 
@@ -211,7 +220,7 @@ Aprovadas em 18 de dezembro de 2026. A conexão SSH para bancos é requisito e f
 
 `ide-db` usa de `ide-ssh` o `SshManager`, o `SshTarget`, a `Session`, o `Tunnel`, o cofre (`secrets`, com `SecretFile` e `Vault`) e `expand`. O host usa `askpass` e `git_creds` para Git por SSH, e `ops/ssh.rs` e `src-tauri/commands/ssh.rs` para a tela de configurações SSH. Tudo isso fica, com a feature `ssh` do frontend e os comandos `ssh_*`.
 
-Sai com o desenvolvimento remoto, e só depois de `cargo tree` mostrar que nada mantido o usa: `ftp.rs`, `filesystem.rs` (`RemoteFs`, `FsConnection`) e `sftp.rs` (cerca de 1,4 mil linhas), `SshFiles` e `openssh_args` de `target.rs`, e `SshFolderDialog` no frontend. `ide-remote` (implantação SFTP e alvos de execução SSH, Docker e Compose) sai inteiro. O teste de aceite de T5 (banco por túnel SSH, em `crates/ide-db/tests/integration/ssh_tunnel.rs`) deve passar antes e depois de cada PR que toque `ide-ssh`.
+Sai com o desenvolvimento remoto, e só depois de `cargo tree` mostrar que nada mantido o usa: `ftp.rs`, `filesystem.rs` (`RemoteFs`, `FsConnection`) e `sftp.rs` (cerca de 1,4 mil linhas), `SshFiles` e `openssh_args` de `target.rs`, e `SshFolderDialog` no frontend, exceto `remote_list` e o seletor de pastas, que ficam para o Swarm (decisão de 18 de dezembro de 2026, ver [estado de T6.1 e T6.2](#estado-de-t61-e-t62)). `ide-remote` (implantação SFTP e alvos de execução SSH, Docker e Compose) sai inteiro. O teste de aceite de T5 (banco por túnel SSH, em `crates/ide-db/tests/integration/ssh_tunnel.rs`) deve passar antes e depois de cada PR que toque `ide-ssh`.
 
 #### Telefone e servidor remoto
 

@@ -3,7 +3,6 @@ import { registerAction } from "@/platform/actions";
 import { _resetI18nForTests, setLocale } from "@/platform/i18n";
 import { useKeymap } from "@/platform/keymap";
 import * as ipc from "@/platform/ipc";
-import { setMachineRoute } from "@/platform/tauriCore";
 import { resetDistractionFree, setDistractionFree } from "@/workbench/distractionFree";
 import { useFullscreen } from "@/workbench/zenMode";
 import { registerStatusItem, registerToolWindow } from "@/workbench/contributions";
@@ -27,23 +26,6 @@ vi.mock("@tauri-apps/api/webviewWindow", () => ({
 }));
 
 describe("menu state from the frontend", () => {
-  it("does not configure the native window menu on a phone paired with the desktop", async () => {
-    vi.useFakeTimers();
-    vi.spyOn(ipc, "isTauri").mockReturnValue(true);
-    const configure = vi.spyOn(ipc.commands, "menuConfigure").mockResolvedValue();
-    setMachineRoute(() => null);
-    const dispose = installMenuBridge();
-    try {
-      await vi.advanceTimersByTimeAsync(120);
-      expect(configure).not.toHaveBeenCalled();
-    } finally {
-      dispose();
-      setMachineRoute(null);
-      vi.useRealTimers();
-      vi.restoreAllMocks();
-    }
-  });
-
   it("refreshes the focused window's enablement even if context changes during the debounce", async () => {
     vi.useFakeTimers();
     vi.spyOn(ipc, "isTauri").mockReturnValue(true);
@@ -51,10 +33,21 @@ describe("menu state from the frontend", () => {
     vi.spyOn(ipc.commands, "appBuildInfo").mockRejectedValue(new Error("No build info in tests"));
     vi.spyOn(ipc.commands, "menuConfigure").mockResolvedValue();
     vi.spyOn(ipc.commands, "menuModel").mockResolvedValue([
-      { kind: "action", id: "test.menuFocus", label: "Test", hint: null, arg: null, checked: null },
+      {
+        kind: "action",
+        id: "test.menuFocus",
+        label: "Test",
+        hint: null,
+        arg: null,
+        checked: null,
+      },
     ]);
     const pushDisabled = vi.spyOn(ipc.commands, "menuSetDisabled").mockResolvedValue();
-    const offAction = registerAction({ id: "test.menuFocus", title: "Test", run: () => {} });
+    const offAction = registerAction({
+      id: "test.menuFocus",
+      title: "Test",
+      run: () => {},
+    });
     const dispose = installMenuBridge();
     try {
       await vi.advanceTimersByTimeAsync(120);
@@ -82,10 +75,22 @@ describe("menu state from the frontend", () => {
     vi.spyOn(ipc.commands, "appBuildInfo").mockRejectedValue(new Error("No build info in tests"));
     vi.spyOn(ipc.commands, "menuConfigure").mockResolvedValue();
     vi.spyOn(ipc.commands, "menuModel").mockResolvedValue([
-      { kind: "action", id: "test.menuBlur", label: "Test", hint: null, arg: null, checked: null },
+      {
+        kind: "action",
+        id: "test.menuBlur",
+        label: "Test",
+        hint: null,
+        arg: null,
+        checked: null,
+      },
     ]);
     const pushDisabled = vi.spyOn(ipc.commands, "menuSetDisabled").mockResolvedValue();
-    const offAction = registerAction({ id: "test.menuBlur", title: "Test", when: "testMenuBlurEditor", run: () => {} });
+    const offAction = registerAction({
+      id: "test.menuBlur",
+      title: "Test",
+      when: "testMenuBlurEditor",
+      run: () => {},
+    });
     setContext("testMenuBlurEditor", true);
     const dispose = installMenuBridge();
     try {
@@ -157,8 +162,20 @@ describe("menu state from the frontend", () => {
     localStorage.clear();
     _reloadLayouts();
     const offs = [
-      registerToolWindow({ id: "zeta", title: "Terminal", icon: "terminal", anchor: "bottom", component: () => null }),
-      registerToolWindow({ id: "alpha", title: "Problems", icon: "problems", anchor: "bottom", component: () => null }),
+      registerToolWindow({
+        id: "zeta",
+        title: "Terminal",
+        icon: "terminal",
+        anchor: "bottom",
+        component: () => null,
+      }),
+      registerToolWindow({
+        id: "alpha",
+        title: "Problems",
+        icon: "problems",
+        anchor: "bottom",
+        component: () => null,
+      }),
     ];
     saveLayout("Focus");
     saveLayout("Review");
@@ -168,8 +185,18 @@ describe("menu state from the frontend", () => {
       ["toolwindow.zeta", "Terminal"],
     ]);
     expect(dyn.toolWindowLayouts).toEqual([
-      { action: "layout.restore", arg: "Focus", label: "Focus", checked: false },
-      { action: "layout.restore", arg: "Review", label: "Review", checked: true },
+      {
+        action: "layout.restore",
+        arg: "Focus",
+        label: "Focus",
+        checked: false,
+      },
+      {
+        action: "layout.restore",
+        arg: "Review",
+        label: "Review",
+        checked: true,
+      },
     ]);
     expect(buildMenuConfig("macos").dynamic).toEqual(dyn);
     offs.forEach((d) => d());
@@ -180,7 +207,12 @@ describe("menu state from the frontend", () => {
   it("disables the registered actions that cannot run now", () => {
     const offs = [
       registerAction({ id: "test.menu.always", title: "A", run: () => {} }),
-      registerAction({ id: "test.menu.whenEditor", title: "B", when: "testMenuEditor", run: () => {} }),
+      registerAction({
+        id: "test.menu.whenEditor",
+        title: "B",
+        when: "testMenuEditor",
+        run: () => {},
+      }),
     ];
     const ids = menuActionIds([
       {
@@ -188,11 +220,32 @@ describe("menu state from the frontend", () => {
         id: "x",
         label: "X",
         children: [
-          { kind: "action", id: "test.menu.whenEditor", label: "B", hint: null, arg: null, checked: null },
-          { kind: "action", id: "test.menu.always", label: "A", hint: null, arg: null, checked: null },
+          {
+            kind: "action",
+            id: "test.menu.whenEditor",
+            label: "B",
+            hint: null,
+            arg: null,
+            checked: null,
+          },
+          {
+            kind: "action",
+            id: "test.menu.always",
+            label: "A",
+            hint: null,
+            arg: null,
+            checked: null,
+          },
         ],
       },
-      { kind: "action", id: "not.registered", label: "C", hint: null, arg: null, checked: null },
+      {
+        kind: "action",
+        id: "not.registered",
+        label: "C",
+        hint: null,
+        arg: null,
+        checked: null,
+      },
     ]);
     expect([...ids].sort()).toEqual(["not.registered", "test.menu.always", "test.menu.whenEditor"]);
     // Unregistered ids stay enabled: the action may register later (lazy features).
@@ -275,7 +328,12 @@ describe("menu event routing", () => {
 
   it("does not run disabled actions", async () => {
     const run = vi.fn();
-    const off = registerAction({ id: "test.gatedMenu", title: "T", when: "neverTrueKey", run });
+    const off = registerAction({
+      id: "test.gatedMenu",
+      title: "T",
+      when: "neverTrueKey",
+      run,
+    });
     await expect(routeMenuEvent({ action: "test.gatedMenu" })).resolves.toBe(false);
     expect(run).not.toHaveBeenCalled();
     off();
@@ -409,8 +467,18 @@ describe("View › Appearance check marks", () => {
   it("sends the toggle actions that are on", () => {
     let on = true;
     const offs = [
-      registerAction({ id: "test.menu.toggleOn", title: "On", toggled: () => on, run: () => {} }),
-      registerAction({ id: "test.menu.toggleOff", title: "Off", toggled: () => false, run: () => {} }),
+      registerAction({
+        id: "test.menu.toggleOn",
+        title: "On",
+        toggled: () => on,
+        run: () => {},
+      }),
+      registerAction({
+        id: "test.menu.toggleOff",
+        title: "Off",
+        toggled: () => false,
+        run: () => {},
+      }),
     ];
     const checked = () => buildMenuConfig("macos").checked!.filter((id) => id.startsWith("test.menu."));
     expect(checked()).toEqual(["test.menu.toggleOn"]);
@@ -421,7 +489,14 @@ describe("View › Appearance check marks", () => {
 
   it("lists titled status bar widgets in bar order with their visibility", () => {
     const widget = (id: string, align: "left" | "right", priority: number, title?: string, defaultVisible?: boolean) =>
-      registerStatusItem({ id, align, priority, title, defaultVisible, component: () => null });
+      registerStatusItem({
+        id,
+        align,
+        priority,
+        title,
+        defaultVisible,
+        component: () => null,
+      });
     const offs = [
       widget("w.encoding", "right", 2, "File Encoding"),
       widget("w.caret", "right", 1, "Line:Column Number"),
@@ -429,12 +504,36 @@ describe("View › Appearance check marks", () => {
       widget("w.memory", "right", 3, "Memory Indicator", false),
       widget("plugin.demo.w", "left", 1, "Demo Widget"),
     ];
-    useProject.setState({ settings: { appearance: { statusBarWidgets: { "w.caret": false } } } as never });
+    useProject.setState({
+      settings: {
+        appearance: { statusBarWidgets: { "w.caret": false } },
+      } as never,
+    });
     expect(dynamicMenuItems().statusBarWidgets).toEqual([
-      { action: "view.toggleStatusBarWidget", arg: "plugin.demo.w", label: "Demo Widget", checked: true },
-      { action: "view.toggleStatusBarWidget", arg: "w.caret", label: "Line:Column Number", checked: false },
-      { action: "view.toggleStatusBarWidget", arg: "w.encoding", label: "File Encoding", checked: true },
-      { action: "view.toggleStatusBarWidget", arg: "w.memory", label: "Memory Indicator", checked: false },
+      {
+        action: "view.toggleStatusBarWidget",
+        arg: "plugin.demo.w",
+        label: "Demo Widget",
+        checked: true,
+      },
+      {
+        action: "view.toggleStatusBarWidget",
+        arg: "w.caret",
+        label: "Line:Column Number",
+        checked: false,
+      },
+      {
+        action: "view.toggleStatusBarWidget",
+        arg: "w.encoding",
+        label: "File Encoding",
+        checked: true,
+      },
+      {
+        action: "view.toggleStatusBarWidget",
+        arg: "w.memory",
+        label: "Memory Indicator",
+        checked: false,
+      },
     ]);
     useProject.setState({ settings: null });
     offs.forEach((d) => d());
@@ -450,7 +549,13 @@ describe("View › Appearance check marks", () => {
         lightEdit: true,
         component: () => null,
       }),
-      registerStatusItem({ id: "w.branch", align: "right", priority: 2, title: "Git Branch", component: () => null }),
+      registerStatusItem({
+        id: "w.branch",
+        align: "right",
+        priority: 2,
+        title: "Git Branch",
+        component: () => null,
+      }),
     ];
     useProject.setState({ project: null, lightEdit: true });
     expect(dynamicMenuItems().statusBarWidgets!.map((i) => i.arg)).toEqual(["w.caret"]);
