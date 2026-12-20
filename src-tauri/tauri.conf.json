@@ -2,7 +2,7 @@
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "OpenData",
   "version": "0.1.60",
-  "identifier": "ai.l0ng.openidea",
+  "identifier": "dev.opendata.app",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
@@ -39,12 +39,32 @@
     "license": "Apache-2.0",
     "shortDescription": "An open-source SQL IDE",
     "longDescription": "Connect to databases, explore schemas, run SQL and edit table data in OpenData.",
+    "fileAssociations": [
+      {
+        "ext": ["sql"],
+        "name": "SQL Script",
+        "description": "SQL script file",
+        "role": "Editor"
+      },
+      {
+        "ext": ["db", "sqlite", "sqlite3"],
+        "name": "SQLite Database",
+        "description": "SQLite database file",
+        "role": "Editor"
+      },
+      {
+        "ext": ["duckdb"],
+        "name": "DuckDB Database",
+        "description": "DuckDB database file",
+        "role": "Editor"
+      }
+    ],
     "macOS": {
       "entitlements": "./Entitlements.plist",
       "minimumSystemVersion": "11.0"
     }
   },
-  "mainBinaryName": "openidea",
+  "mainBinaryName": "opendata",
   "plugins": {
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDFCOUU0MUFFOUY4NzZCNkQKUldSdGE0ZWZya0dlRzNnRFJUR2loUVdNZ1BmamxkNzFoaWNPUTBsRmI0cjhxZFRqQURybkMwakEK",

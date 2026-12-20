@@ -52,7 +52,7 @@ import {
   type LocalSort,
   type SearchOptions,
 } from "./resultView";
-import { openDialog } from "./store";
+import { openDialog, type ExportStreamTarget } from "./store";
 import { hasLineBreak } from "./cellPreview";
 import {
   initialJsonText,
@@ -69,9 +69,18 @@ import { tx, txPart } from "@/platform/i18n";
 export type DataPanel = "record" | "value" | "aggregates";
 
 /** The Export button's menu: the Export Data dialog (with the toolbar's extractor), then IDEA's quick Copy as… extractors. */
-export function exportMenu(data: ExportData, source: string, format?: ExportFormat): MenuItem[] {
+export function exportMenu(
+  data: ExportData,
+  source: string,
+  format?: ExportFormat,
+  streamTarget?: ExportStreamTarget,
+): MenuItem[] {
   return [
-    { label: "Export Data…", icon: "export", run: () => openDialog({ kind: "export", data, source, format }) },
+    {
+      label: "Export Data…",
+      icon: "export",
+      run: () => openDialog({ kind: "export", data, source, format, streamTarget }),
+    },
     { kind: "separator" },
     ...EXPORT_FORMATS.map((f): MenuItem => ({
       label: tx`Copy as ${txPart(f.label)}`,

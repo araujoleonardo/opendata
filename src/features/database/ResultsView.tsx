@@ -454,7 +454,8 @@ export function Result({ tab, onClose }: { tab: ResultTab; onClose?: () => void 
         (row, col) =>
           cutLength(r, row, col) === null &&
           sources[col] === resultNames[col] &&
-          canCompareOriginal(driver, gridColumns[col]?.type ?? ""),
+          canCompareOriginal(driver, gridColumns[col]?.type ?? "") &&
+          (!r.columns[col]?.typeName || canCompareOriginal(driver, r.columns[col]!.typeName)),
       );
       // The Output log shows what the submit is about to change.
       const kindOf = (column: string) =>

@@ -47,6 +47,7 @@ import {
   type Folder,
   type Group,
 } from "./nodes";
+import { catalogStatusSummary } from "./introspection";
 import {
   connect,
   detailsKey,
@@ -188,6 +189,7 @@ export function DatabaseView() {
       foldersLoaded: s.foldersLoaded,
       connected: s.connected,
       databases: s.databases,
+      catalogs: s.catalogs,
       schemas: s.schemas,
       tables: s.tables,
       tableSizes: s.tableSizes,
@@ -626,7 +628,11 @@ export function DatabaseView() {
   };
 
   const tooltip = (n: Node): string | undefined => {
-    if (n.kind === "source") return n.source.comment || undefined;
+    if (n.kind === "source") {
+      const id = n.source.id ?? "";
+      const catalog = catalogStatusSummary(st.catalogs[id])?.tooltip;
+      return [n.source.comment, catalog].filter(Boolean).join("\n") || undefined;
+    }
     if (n.kind !== "table") return undefined;
     const comment = st.showTableComments ? n.table.comment?.trim() : undefined;
     const size = tableSize(n);
@@ -690,10 +696,12 @@ export function DatabaseView() {
   const detail = (n: Node): string | undefined => {
     switch (n.kind) {
       case "source": {
-        if (n.source.driver !== "sqlite") return undefined;
         const id = n.source.id ?? "";
-        const s = st.schemas[id];
-        return s?.status === "ok" ? String(shownSchemas(id, s.value, null).length) : undefined;
+        if (n.source.driver === "sqlite") {
+          const s = st.schemas[id];
+          return s?.status === "ok" ? String(shownSchemas(id, s.value, null).length) : undefined;
+        }
+        return catalogStatusSummary(st.catalogs[id])?.badge;
       }
       case "sourceFolder":
         return String(n.folder.sources.length);

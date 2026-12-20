@@ -666,6 +666,33 @@ export function registerDatabaseTreeActions(): () => void {
       },
     }),
     tree({
+      id: "db.compareData",
+      title: "Compare Data…",
+      description: "Compare the rows of two tables by primary key and generate a SQL synchronization script",
+      icon: "diff-side-by-side",
+      keywords: ["data compare", "diff", "sync", "compare rows", "table data"],
+      run: ({ arg }) => {
+        const n = nodeFrom(arg);
+        const t = n ? tableOf(n) : null;
+        openDialog({
+          kind: "compareData",
+          source: t ? { id: t.id, schema: t.schema, table: t.table } : null,
+        });
+      },
+    }),
+    tree({
+      id: "db.activeSessions",
+      title: "Active Sessions…",
+      description: "Inspect active sessions and running queries on the database server",
+      icon: "db-console",
+      keywords: ["sessions", "processlist", "pg_stat_activity", "running queries", "kill query"],
+      run: ({ arg }) => {
+        const n = nodeFrom(arg);
+        const id = n && nodeTarget(n);
+        if (id) openDialog({ kind: "sessions", id });
+      },
+    }),
+    tree({
       id: "db.newColumn",
       title: "Column",
       icon: "db-column",

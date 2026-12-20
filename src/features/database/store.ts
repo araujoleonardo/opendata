@@ -23,6 +23,7 @@ import {
   type DbObjectKind,
   type DbPlanNode,
   type DbSchemaObjects,
+  type DbSortKey,
   type DbSourceFolder,
   type DbQueryResult,
   type DbStatementOutcome,
@@ -149,6 +150,14 @@ const MAX_OUTPUT = 2000;
 /** Load state of a tree level. */
 export type Loaded<T> = { status: "loading" } | { status: "error"; message: string } | { status: "ok"; value: T };
 
+export interface ExportStreamTarget {
+  id: string;
+  schema: string;
+  table: string;
+  filter?: string;
+  sort?: DbSortKey[];
+}
+
 export type DialogState =
   /** Data source properties; `preset` seeds a new one (New › Data Source › PostgreSQL). */
   | { kind: "source"; source: DataSource | null; preset?: Partial<DataSource>; password?: string | null }
@@ -177,7 +186,7 @@ export type DialogState =
   /** Values of query parameters (`null`: cancelled). */
   | { kind: "params"; names: string[]; resolve: (values: Record<string, string> | null) => void }
   /** Export Data of a result or table page; `source` names it (`main.customers`). */
-  | { kind: "export"; data: ExportData; source: string; format?: ExportFormat }
+  | { kind: "export"; data: ExportData; source: string; format?: ExportFormat; streamTarget?: ExportStreamTarget }
   | { kind: "ddlPreview"; text: string }
   /** Browse Query History of target `id`; Paste goes to console `path`. */
   | { kind: "history"; id: string; path: string | null }
@@ -185,6 +194,10 @@ export type DialogState =
   | { kind: "import"; id: string; schema: string; table: string }
   /** Compare Structure: `source` starts as the schema the action was invoked on. */
   | { kind: "compareSchemas"; source: { id: string; schema: string } | null }
+  /** Compare Data by primary key between two tables. */
+  | { kind: "compareData"; source: { id: string; schema: string; table: string } | null }
+  /** Active sessions / running queries monitor for a data source. */
+  | { kind: "sessions"; id: string }
   /** Export with 'pg_dump' of a database, schema or table. */
   | { kind: "dump"; target: string; database: string; schemas?: string; tables?: string; serverVersion: number | null }
   /** Restore with 'pg_restore' / 'psql' into a database. */

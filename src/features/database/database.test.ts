@@ -6,6 +6,7 @@ import { parseJetbrainsDataSources } from "./jetbrainsDataSources";
 import {
   activeSchema,
   buildRowEdits,
+  canCompareOriginal,
   colorVar,
   connectRemedy,
   emptyEdits,
@@ -145,6 +146,38 @@ describe("table edits", () => {
       { kind: "delete", key: [{ column: "id", value: "2" }] },
       { kind: "insert", values: [{ column: "name", value: "cy" }] },
     ]);
+  });
+
+  it("compares original values for safe discrete types across editable drivers", () => {
+    for (const [driver, yes, no] of [
+      ["sqlite", ["INTEGER", "INT", "BIGINT", "TEXT", "VARCHAR(40)", "CHAR(2)"], ["REAL", "BLOB", "NUMERIC", ""]],
+      [
+        "postgres",
+        ["smallint", "integer", "bigint", "boolean", "text", "uuid", "character varying(80)", "date", "inet"],
+        ["double precision", "numeric(10,2)", "bytea", "jsonb", "timestamptz"],
+      ],
+      [
+        "mysql",
+        ["int(11)", "bigint unsigned", "tinyint(1)", "varchar(255)", "text", "enum('a','b')", "date"],
+        ["double", "decimal(10,2)", "blob", "json", "datetime"],
+      ],
+      [
+        "sqlServer",
+        ["int", "bigint", "bit", "nvarchar(max)", "varchar(100)", "uniqueidentifier", "date"],
+        ["float", "decimal(10,2)", "varbinary(max)", "datetime2"],
+      ],
+      [
+        "oracle",
+        ["VARCHAR2(100 CHAR)", "NVARCHAR2(50)", "INTEGER", "NUMBER(10)", "NUMBER(10, 0)"],
+        ["NUMBER(10, 2)", "BINARY_DOUBLE", "BLOB", "CLOB", "TIMESTAMP"],
+      ],
+      ["clickhouse", [], ["Int64", "String"]],
+      ["snowflake", [], ["NUMBER", "VARCHAR"]],
+      ["jdbc", [], ["INTEGER", "TEXT"]],
+    ] as const) {
+      for (const type of yes) expect(canCompareOriginal(driver, type), `${driver}:${type}`).toBe(true);
+      for (const type of no) expect(canCompareOriginal(driver, type), `${driver}:${type}`).toBe(false);
+    }
   });
 });
 

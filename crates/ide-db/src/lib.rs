@@ -14,11 +14,13 @@ mod route;
 mod tunnel_approval;
 pub use jdbc::{DbJdbcDriver, JdbcRuntime, LocateJdbcRuntime, jdbc_driver_classes, set_jdbc_runtime};
 pub mod conn;
+pub mod export_stream;
 pub mod history;
 mod oracle;
 pub mod plan;
 pub mod plugin;
 pub mod secrets;
+pub mod sessions;
 mod snowflake;
 pub mod source;
 pub mod split;
@@ -31,8 +33,10 @@ pub mod workspace_input;
 
 pub use catalog::{CatalogDatabase, CatalogSchema, SourceCatalog};
 pub use conn::{Held, Pool, QueryResult, ResultColumn, TruncatedCell};
+pub use export_stream::{DbExportFormat, DbExportProgress, DbExportResult, DbExportStreamOptions};
 pub use history::HistoryEntry;
 pub use plan::{PlanNode, PlanProperty};
+pub use sessions::DbActiveSession;
 pub use source::{
     DataSource, DbAuth, DbColor, DbDriver, DbDuckLake, DbDuckLakeKind, DbExternalTunnel, DbIntrospection, DbOptions,
     DbProperty, DbSchemaSelection, DbSnowflake, DbSnowflakeAuth, DbSourceFolder, DbSsh, DbSshAuth, DbSslMode, DbTxMode,

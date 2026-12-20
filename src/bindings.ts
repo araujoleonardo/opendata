@@ -502,11 +502,13 @@ export const commands = {
 	/**  Writes text locally, without WebView user-activation requirements. */
 	clipboardWriteText: (text: string) => typedError<null, IdeError>(__TAURI_INVOKE("clipboard_write_text", { text })),
 	closeProject: () => __TAURI_INVOKE<void>("close_project"),
+	dbActiveSessions: (request: RequestId, id: string) => typedError<DbActiveSession[], IdeError>(__TAURI_INVOKE("db_active_sessions", { request, id })),
 	dbApplyEdits: (id: string, schema: string, table: string, edits: DbRowEdit[]) => typedError<number | null, IdeError>(__TAURI_INVOKE("db_apply_edits", { id, schema, table, edits })),
 	dbApproveDucklakeSource: (source: DataSource_Deserialize) => typedError<null, IdeError>(__TAURI_INVOKE("db_approve_ducklake_source", { source })),
 	/**  Records the exact helper and destination reviewed in the local data-source dialog. */
 	dbApproveExternalTunnel: (source: DataSource_Deserialize) => typedError<null, IdeError>(__TAURI_INVOKE("db_approve_external_tunnel", { source })),
 	dbApproveJdbcSource: (source: DataSource_Deserialize) => typedError<null, IdeError>(__TAURI_INVOKE("db_approve_jdbc_source", { source })),
+	dbCancelServerSession: (request: RequestId, id: string, sessionId: string, terminate: boolean) => typedError<null, IdeError>(__TAURI_INVOKE("db_cancel_server_session", { request, id, sessionId, terminate })),
 	dbCatalogTableDetails: (id: string, catalog: string, schema: string, table: string) => typedError<DbTableDetails, IdeError>(__TAURI_INVOKE("db_catalog_table_details", { id, catalog, schema, table })),
 	dbCatalogTablePage: (request: RequestId, id: string, catalog: string, schema: string, table: string, filter: string | null, sort: DbSortKey[], offset: number, limit: number) => typedError<DbTablePage, IdeError>(__TAURI_INVOKE("db_catalog_table_page", { request, id, catalog, schema, table, filter, sort, offset, limit })),
 	dbCompletion: (id: string) => typedError<DbCompletion, IdeError>(__TAURI_INVOKE("db_completion", { id })),
@@ -535,6 +537,7 @@ export const commands = {
 	 *  window exports through its local fs commands instead.
 	 */
 	dbExportFile: (path: string, text: string) => typedError<null, IdeError>(__TAURI_INVOKE("db_export_file", { path, text })),
+	dbExportTableStream: (request: RequestId, id: string, schema: string, table: string, filter: string | null, sort: DbSortKey[], path: IpcPath, options: DbExportStreamOptions, onProgress: Channel<DbExportProgress>) => typedError<DbExportResult, IdeError>(__TAURI_INVOKE("db_export_table_stream", { request, id, schema, table, filter, sort, path, options, onProgress })),
 	dbFinishConsoleTransaction: (id: string, console: string, commit: boolean) => typedError<null, IdeError>(__TAURI_INVOKE("db_finish_console_transaction", { id, console, commit })),
 	dbFinishTransaction: (id: string, commit: boolean) => typedError<null, IdeError>(__TAURI_INVOKE("db_finish_transaction", { id, commit })),
 	dbHistory: (id: string) => typedError<DbHistoryEntry[], IdeError>(__TAURI_INVOKE("db_history", { id })),
@@ -6950,6 +6953,16 @@ export type DateFormatSettings = {
 	pretty?: boolean,
 };
 
+export type DbActiveSession = {
+	id: string,
+	user: string | null,
+	database: string | null,
+	state: string | null,
+	durationMs: number | null,
+	query: string | null,
+	client: string | null,
+};
+
 /**  How a data source signs in (DataGrip's Authentication choice). */
 export type DbAuth = 
 /**  The user and password of the data source. */
@@ -7080,6 +7093,26 @@ export type DbDumpKind =
 "mysqlSql" | "unknown";
 
 export type DbDumpStatements = "copy" | "inserts" | "columnInserts";
+
+export type DbExportFormat = "csv" | "tsv" | "json" | "sqlInsert";
+
+export type DbExportProgress = {
+	rowsWritten: number | null,
+	done: boolean,
+};
+
+export type DbExportResult = {
+	rowsWritten: number | null,
+	bytesWritten: number | null,
+	path: string,
+};
+
+export type DbExportStreamOptions = {
+	format: DbExportFormat,
+	header?: boolean,
+	/**  Optional batch size (clamped to 100..=10_000, defaults to 1_000). */
+	batchSize?: number | null,
+};
 
 /**  A foreground program that forwards an IDE-assigned loopback port to the database. */
 export type DbExternalTunnel = {

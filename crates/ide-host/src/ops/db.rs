@@ -9,9 +9,9 @@ use ide_core::{CancellationToken, IdeError, IdeResult, IpcPath, RequestId};
 use ide_db::split::SqlStatement;
 use ide_db::workspace::WorkspaceJoinPlan;
 use ide_db::{
-    CompletionModel, ConsoleId, DataSource, Databases, DbObjectKind, DbRowEdit, DbSourceFolder, DbVisibilityChange,
-    HistoryEntry, PlanNode, QueryResult, SchemaObjects, SortKey, TableDetails, TableGrant, TableInfo, TablePage,
-    TableSize,
+    CompletionModel, ConsoleId, DataSource, Databases, DbActiveSession, DbExportProgress, DbExportResult,
+    DbExportStreamOptions, DbObjectKind, DbRowEdit, DbSourceFolder, DbVisibilityChange, HistoryEntry, PlanNode,
+    QueryResult, SchemaObjects, SortKey, TableDetails, TableGrant, TableInfo, TablePage, TableSize,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -881,9 +881,75 @@ pub async fn server_version(host: &Host, window: &str, id: &str) -> IdeResult<u3
     host.project(window)?.db.server_version(id).await
 }
 
+#[allow(clippy::too_many_arguments)]
+#[command(trust = trusted)]
+pub async fn db_export_table_stream(
+    host: &Host,
+    window: &str,
+    request: RequestId,
+    id: String,
+    schema: String,
+    table: String,
+    filter: Option<String>,
+    sort: Vec<SortKey>,
+    path: IpcPath,
+    options: DbExportStreamOptions,
+    on_progress: Channel<DbExportProgress>,
+) -> IdeResult<DbExportResult> {
+    let cancel = host.begin_project_request(window, request);
+    let result = async {
+        let db = host.project(window)?.db.clone();
+        db.export_table_stream(&id, &schema, &table, filter.as_deref(), &sort, &path.0, options, &cancel, move |p| {
+            let _ = on_progress.send(p);
+        })
+        .await
+    }
+    .await;
+    host.end_request(request);
+    result
+}
+
+#[command(trust = trusted)]
+pub async fn db_active_sessions(
+    host: &Host,
+    window: &str,
+    request: RequestId,
+    id: String,
+) -> IdeResult<Vec<DbActiveSession>> {
+    let cancel = host.begin_project_request(window, request);
+    let result = async {
+        let db = host.project(window)?.db.clone();
+        db.active_sessions(&id, &cancel).await
+    }
+    .await;
+    host.end_request(request);
+    result
+}
+
+#[command(trust = trusted)]
+pub async fn db_cancel_server_session(
+    host: &Host,
+    window: &str,
+    request: RequestId,
+    id: String,
+    session_id: String,
+    terminate: bool,
+) -> IdeResult<()> {
+    let cancel = host.begin_project_request(window, request);
+    let result = async {
+        let db = host.project(window)?.db.clone();
+        db.cancel_server_session(&id, &session_id, terminate, &cancel).await
+    }
+    .await;
+    host.end_request(request);
+    result
+}
+
 ide_command::domain!(
     db:
+    db_active_sessions,
     db_apply_edits,
+    db_cancel_server_session,
     db_workspace_join,
     db_completion,
     db_connect,
@@ -903,6 +969,7 @@ ide_command::domain!(
     db_execute,
     db_execute_stream,
     db_explain,
+    db_export_table_stream,
     db_finish_transaction,
     db_finish_console_transaction,
     db_history,

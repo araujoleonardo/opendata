@@ -199,9 +199,33 @@ export function revertRows(e: PendingEdits, rows: readonly number[], loaded: num
 
 /** Column types whose displayed values round-trip through the edit predicates. */
 export function canCompareOriginal(driver: DbDriver, type: string): boolean {
-  const name = type.toLowerCase();
-  if (driver === "sqlite") return ["integer", "text"].includes(name);
-  if (driver === "postgres") return /^(smallint|integer|bigint|text|uuid|character varying(?:\(\d+\))?)$/.test(name);
+  const name = type.trim().toLowerCase();
+  if (!name) return false;
+  if (driver === "sqlite") {
+    return /^(?:tinyint|smallint|mediumint|int|integer|bigint|int2|int8|text|varchar|nvarchar|character varying|char|nchar|character)(?:\(\d+\))?$/.test(
+      name,
+    );
+  }
+  if (driver === "postgres") {
+    return /^(?:smallint|integer|bigint|int2|int4|int8|boolean|bool|text|uuid|name|citext|date|inet|cidr|macaddr8?|(?:character varying|varchar|character|char|bpchar)(?:\(\d+\))?)$/.test(
+      name,
+    );
+  }
+  if (driver === "mysql") {
+    return /^(?:(?:tinyint|smallint|mediumint|int|integer|bigint)(?:\(\d+\))?(?:\s+unsigned)?|bool|boolean|tinytext|text|mediumtext|date|(?:char|varchar)(?:\(\d+\))?|enum\([^)]+\))$/.test(
+      name,
+    );
+  }
+  if (driver === "sqlServer") {
+    return /^(?:tinyint|smallint|int|bigint|bit|uniqueidentifier|date|(?:n?char|n?varchar)(?:\((?:\d+|max)\))?)$/.test(
+      name,
+    );
+  }
+  if (driver === "oracle") {
+    return /^(?:integer|int|smallint|number(?:\(\d+(?:,\s*0)?\))?|(?:n?varchar2|n?char)(?:\(\d+(?:\s+(?:byte|char))?\))?)$/.test(
+      name,
+    );
+  }
   return false;
 }
 

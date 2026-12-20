@@ -698,14 +698,16 @@ pub async fn plugin_set_secret(
     blocking(move || host.set_secret(&plugin_id, &name, value.as_deref())).await
 }
 
-/// Plugin secrets in the login keychain (service `ai.l0ng.openidea.plugin.<id>`).
+/// Plugin secrets in the login keychain (service `dev.opendata.app.plugin.<id>`).
 #[cfg(target_os = "macos")]
 struct KeychainSecrets;
 
 #[cfg(target_os = "macos")]
 impl ide_host::plugins::SecretStore for KeychainSecrets {
     fn get(&self, plugin: &str, name: &str) -> Option<String> {
-        let bytes = security_framework::passwords::get_generic_password(&Self::service(plugin), name).ok()?;
+        let bytes = security_framework::passwords::get_generic_password(&Self::service(plugin), name)
+            .or_else(|_| security_framework::passwords::get_generic_password(&Self::legacy_service(plugin), name))
+            .ok()?;
         String::from_utf8(bytes).ok()
     }
 
@@ -726,6 +728,10 @@ impl ide_host::plugins::SecretStore for KeychainSecrets {
 #[cfg(target_os = "macos")]
 impl KeychainSecrets {
     fn service(plugin: &str) -> String {
+        format!("dev.opendata.app.plugin.{plugin}")
+    }
+
+    fn legacy_service(plugin: &str) -> String {
         format!("ai.l0ng.openidea.plugin.{plugin}")
     }
 }

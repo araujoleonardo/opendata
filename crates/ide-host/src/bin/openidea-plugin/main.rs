@@ -428,7 +428,7 @@ fn plugins_dir() -> Result<PathBuf, String> {
     if let Some(dir) = std::env::var_os("OPENIDEA_PLUGINS_DIR") {
         return Ok(PathBuf::from(dir));
     }
-    ide_host::data_dirs::data_dir("ai.l0ng.openidea")
+    ide_host::data_dirs::data_dir("dev.opendata.app")
         .map(|d| d.join("plugins"))
         .map_err(|error| format!("{error}; set OPENIDEA_PLUGINS_DIR"))
 }

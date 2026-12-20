@@ -368,6 +368,9 @@ function builtinNodeMenu(n: DbNode | null, selection: readonly DbNode[] = []): M
         navigation(),
         sep,
         ...(driver === "jdbc" ? [act("db.runSqlScript", n)] : [sqlScripts(n, false), act("db.compareSchemas", n)]),
+        ...(driver && ["postgres", "mysql", "sqlServer", "oracle", "clickhouse"].includes(driver)
+          ? [act("db.activeSessions", n)]
+          : []),
         ...importExport(dumpItems(n, true)),
         sep,
         act("db.drop", n, { label: "Remove Data Source…" }),
@@ -423,6 +426,7 @@ function builtinNodeMenu(n: DbNode | null, selection: readonly DbNode[] = []): M
         }),
         { label: "Copy/Paste", submenu: [copyRef] },
         act("db.editData", n),
+        ...(!view && !column ? [act("db.compareData", n)] : []),
         refresh,
         sep,
         rename,

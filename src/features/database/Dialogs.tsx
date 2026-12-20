@@ -16,6 +16,8 @@ const ExportDialog = lazyComponent(() => import("./ExportDialog").then((m) => m.
 const HistoryDialog = lazyComponent(() => import("./DataDialogs").then((m) => m.HistoryDialog));
 const ImportDialog = lazyComponent(() => import("./DataDialogs").then((m) => m.ImportDialog));
 const SchemaCompareDialog = lazyComponent(() => import("./SchemaCompareDialog").then((m) => m.SchemaCompareDialog));
+const DataCompareDialog = lazyComponent(() => import("./DataCompareDialog").then((m) => m.DataCompareDialog));
+const SessionsDialog = lazyComponent(() => import("./SessionsDialog").then((m) => m.SessionsDialog));
 const DumpDialog = lazyComponent(() => import("./DumpDialogs").then((m) => m.DumpDialog));
 const RestoreDialog = lazyComponent(() => import("./DumpDialogs").then((m) => m.RestoreDialog));
 const MysqlDumpDialog = lazyComponent(() => import("./MysqlDumpDialogs").then((m) => m.MysqlDumpDialog));
@@ -237,8 +239,17 @@ export function DatabaseDialogs() {
       </Dialog>
     );
   if (dialog.kind === "export")
-    return <ExportDialog data={dialog.data} source={dialog.source} initialFormat={dialog.format} />;
+    return (
+      <ExportDialog
+        data={dialog.data}
+        source={dialog.source}
+        initialFormat={dialog.format}
+        streamTarget={dialog.streamTarget}
+      />
+    );
   if (dialog.kind === "compareSchemas") return <SchemaCompareDialog initial={dialog.source} />;
+  if (dialog.kind === "compareData") return <DataCompareDialog initial={dialog.source} />;
+  if (dialog.kind === "sessions") return <SessionsDialog id={dialog.id} />;
   if (dialog.kind === "history") return <HistoryDialog key={dialog.id} id={dialog.id} path={dialog.path} />;
   if (dialog.kind === "import")
     return (

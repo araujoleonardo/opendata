@@ -8,7 +8,7 @@ import { call, commands } from "@/platform/ipc";
 import { tx } from "@/platform/i18n";
 import { notifications } from "@/workbench/contributions";
 import { shownNames, splitTarget } from "./model";
-import { loadDatabases, sourceById, useDatabase } from "./store";
+import { loadDatabases, sourceById, useDatabase, type SourceCatalog } from "./store";
 import { databaseRequest } from "./requests";
 
 const ACCEPTED_KEY = "openidea.database.introspect";
@@ -36,7 +36,65 @@ function remember(id: string) {
 const notice = (id: string) => `db-introspect-${id}`;
 
 /** A saved catalog older than this is read again on the next connect. */
-const STALE_MS = 24 * 60 * 60 * 1000;
+export const STALE_MS = 24 * 60 * 60 * 1000;
+
+export interface CatalogSummary {
+  badge?: string;
+  tooltip: string;
+  stale: boolean;
+}
+
+function formatCatalogAge(ageMs: number): string {
+  if (ageMs < 60_000) return tx("just now");
+  if (ageMs < 3_600_000) {
+    const minutes = Math.floor(ageMs / 60_000);
+    return tx`${minutes}m ago`;
+  }
+  if (ageMs < 86_400_000) {
+    const hours = Math.floor(ageMs / 3_600_000);
+    return tx`${hours}h ago`;
+  }
+  const days = Math.floor(ageMs / 86_400_000);
+  return tx`${days}d ago`;
+}
+
+/** Coverage and freshness of a data source's saved or running catalog for the explorer tree. */
+export function catalogStatusSummary(catalog: SourceCatalog | undefined, now = Date.now()): CatalogSummary | null {
+  if (!catalog) return null;
+  if (catalog.status === "running") {
+    return {
+      badge: catalog.total > 0 ? `${catalog.done}/${catalog.total}` : tx("Introspecting…"),
+      tooltip:
+        catalog.total > 0
+          ? tx`Introspecting catalog (${catalog.done}/${catalog.total} databases)…`
+          : tx("Introspecting catalog…"),
+      stale: false,
+    };
+  }
+  const dbList = Object.values(catalog.databases);
+  const databases = dbList.length;
+  if (!databases) return null;
+  let schemas = 0;
+  let objects = 0;
+  for (const list of dbList) {
+    schemas += list.length;
+    for (const s of list) objects += s.tables.length;
+  }
+  const ageMs = catalog.readAt !== undefined && catalog.readAt > 0 ? Math.max(0, now - catalog.readAt) : null;
+  const stale = ageMs !== null && ageMs >= STALE_MS;
+  const age = ageMs !== null ? formatCatalogAge(ageMs) : null;
+  const tooltip =
+    age !== null
+      ? stale
+        ? tx`Saved catalog: ${databases} database(s), ${schemas} schema(s), ${objects} object(s) · Updated ${age} (stale)`
+        : tx`Saved catalog: ${databases} database(s), ${schemas} schema(s), ${objects} object(s) · Updated ${age}`
+      : tx`Saved catalog: ${databases} database(s), ${schemas} schema(s), ${objects} object(s)`;
+  return {
+    badge: stale ? tx("stale") : undefined,
+    tooltip,
+    stale,
+  };
+}
 const loading = new Map<string, { current: () => boolean; promise: Promise<void> }>();
 
 /**

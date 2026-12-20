@@ -22,6 +22,7 @@ import { FilterHistoryMenu } from "./FilterHistoryMenu";
 import { clearHistory, historyEntries, recordHistory, removeHistory, type FilterHistoryKind } from "./filterHistory";
 import { ColumnsPopup } from "./ColumnsPopup";
 import { DataView, ExtractorSelect, PanelToggle, copyFormatOf, exportMenu, type DataPanel } from "./DataView";
+import { cutLength } from "./cutCells";
 import { tableTarget, type ExportData, type ExportFormat } from "./export";
 import {
   buildRowEdits,
@@ -290,8 +291,14 @@ export function TableEditor({ input }: { input: EditorInput }) {
     submitting.current = true;
     setSaving(true);
     try {
-      const list = buildRowEdits(names, page.result.rows, pk, edits, (_row, col) =>
-        canCompareOriginal(source?.driver ?? "sqlite", gridColumns[col]?.type ?? ""),
+      const list = buildRowEdits(
+        names,
+        page.result.rows,
+        pk,
+        edits,
+        (row, col) =>
+          cutLength(page.result, row, col) === null &&
+          canCompareOriginal(source?.driver ?? "sqlite", gridColumns[col]?.type ?? ""),
       );
       const n = await call(commands.dbApplyEdits(ref.id, ref.schema, ref.table, list));
       notifications().notify({ level: "info", title: `${ref.table}: ${n} row(s) changed`, key: "db-submit" });
@@ -443,7 +450,18 @@ export function TableEditor({ input }: { input: EditorInput }) {
     return { columns: gridColumns, rows: p.result.rows, table: ref.table, target, driver };
   };
   const showExport = (at: { x: number; y: number }) =>
-    page && showContextMenu(at, exportMenu(exportSource(page), `${ref.schema}.${ref.table}`, extractor));
+    page &&
+    showContextMenu(
+      at,
+      exportMenu(
+        exportSource(page),
+        `${ref.schema}.${ref.table}`,
+        extractor,
+        ref.catalog
+          ? undefined
+          : { id: ref.id, schema: ref.schema, table: ref.table, filter: filter || undefined, sort },
+      ),
+    );
   const canPrevious = offset > 0 && !loading && !saving;
   const canNext = !!page?.result.hasMore && !loading && !saving;
   handle.commands = {

@@ -195,4 +195,49 @@ describe("Snowflake introspection", () => {
     expect(run.useDatabase.getState().catalogs.sf?.databases.ANALYTICS).toEqual(schemas("ANALYTICS_T"));
     expect(backend.retain).toHaveBeenCalledOnce();
   });
+
+  it("summarizes saved and running catalog coverage and staleness", async () => {
+    const { catalogStatusSummary, STALE_MS } = await import("./introspection");
+    expect(catalogStatusSummary(undefined)).toBeNull();
+    expect(catalogStatusSummary({ status: "done", done: 0, total: 0, databases: {} })).toBeNull();
+
+    expect(catalogStatusSummary({ status: "running", done: 2, total: 5, databases: {} })).toEqual({
+      badge: "2/5",
+      tooltip: "Introspecting catalog (2/5 databases)…",
+      stale: false,
+    });
+
+    const now = 1_700_000_000_000;
+    const fresh = catalogStatusSummary(
+      {
+        status: "done",
+        done: 1,
+        total: 1,
+        readAt: now - 5 * 60_000,
+        databases: { ANALYTICS: schemas("ORDERS") },
+      },
+      now,
+    );
+    expect(fresh).toEqual({
+      badge: undefined,
+      tooltip: "Saved catalog: 1 database(s), 1 schema(s), 1 object(s) · Updated 5m ago",
+      stale: false,
+    });
+
+    const stale = catalogStatusSummary(
+      {
+        status: "done",
+        done: 1,
+        total: 1,
+        readAt: now - STALE_MS - 60_000,
+        databases: { ANALYTICS: schemas("ORDERS") },
+      },
+      now,
+    );
+    expect(stale).toEqual({
+      badge: "stale",
+      tooltip: "Saved catalog: 1 database(s), 1 schema(s), 1 object(s) · Updated 1d ago (stale)",
+      stale: true,
+    });
+  });
 });

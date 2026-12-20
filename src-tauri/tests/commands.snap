@@ -164,10 +164,12 @@ clipboard_text                               always             desktop      bin
 clipboard_write_image                        always             desktop      bindings async
 clipboard_write_text                         always             desktop      bindings async
 close_project                                always             project_host bindings spawn
+db_active_sessions                           trusted            project_host bindings async
 db_apply_edits                               trusted            project_host bindings async
 db_approve_ducklake_source                   trusted            project_host bindings sync
 db_approve_external_tunnel                   trusted            desktop      bindings async
 db_approve_jdbc_source                       trusted            project_host bindings sync
+db_cancel_server_session                     trusted            project_host bindings async
 db_catalog_table_details                     trusted            project_host bindings async
 db_catalog_table_page                        trusted            project_host bindings async
 db_completion                                trusted            project_host bindings async
@@ -188,6 +190,7 @@ db_execute                                   trusted            project_host bin
 db_execute_stream                            trusted            project_host bindings async
 db_explain                                   trusted            project_host bindings async
 db_export_file                               always             desktop      bindings async
+db_export_table_stream                       trusted            project_host bindings async
 db_finish_console_transaction                trusted            project_host bindings async
 db_finish_transaction                        trusted            project_host bindings async
 db_history                                   trusted            project_host bindings async
