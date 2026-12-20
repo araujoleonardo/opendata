@@ -188,7 +188,7 @@ it("updates SVG icons without changing tab order and withdraws registrations on 
 });
 
 it("shows plugin tab labels verbatim in a translated IDE", async () => {
-  await act(() => setLocale("zh"));
+  await act(() => setLocale("pt"));
   try {
     add("spring", { id: "routes", title: "Refresh", group: "framework" });
     const window = useContributions.getState().toolWindows.get(id)!;

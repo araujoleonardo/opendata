@@ -413,7 +413,7 @@ describe("update channel", () => {
 
   it("is translated wherever the update source is", async () => {
     const { hint } = (await channelOption()).channel as { hint: string };
-    const langs = ["zh", "zh-TW", "ru", "tr"];
+    const langs = ["pt", "es", "fr"];
     const texts = await Promise.all(langs.map((lang) => import(`@/platform/locales/text/${lang}.json`)));
     texts.forEach(({ default: text }: { default: Record<string, string> }, i) => {
       for (const key of ["Update channel", "Stable", "Nightly", hint])

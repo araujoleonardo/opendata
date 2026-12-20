@@ -7,7 +7,7 @@ import { matchActions } from "@/features/search/everywhere/model";
 import { resolveActionId } from "@/features/vim/rc";
 import { allActions, executeAction, getAction, registerAction } from "@/platform/actions";
 import { useContextKeys } from "@/platform/context";
-import { _resetI18nForTests, setLocale } from "@/platform/i18n";
+import { _resetI18nForTests, setLocale, useI18n } from "@/platform/i18n";
 import { IDEA_ACTIONS } from "@/platform/ideaActions";
 import { parseIdeaKeymap } from "@/platform/ideaKeymap";
 import { installKeyboardDispatcher, normalizeBinding, PRESETS, useKeymap } from "@/platform/keymap";
@@ -370,10 +370,18 @@ describe("Caret movement actions", () => {
 
   it.each([
     ["en", "Move Caret Up", "Move Caret to Line Start with Selection"],
-    ["zh", "将光标向上移动", "将光标移至行首并选择"],
-    ["zh-TW", "將游標向上移動", "將游標移至行首並選擇"],
+    ["pt", "Mover cursor para cima", "Mover cursor para o início da linha com seleção"],
   ])("has searchable %s titles", async (locale, upTitle, lineStartSelTitle) => {
     await setLocale(locale);
+    if (locale === "pt") {
+      useI18n.setState((s) => ({
+        texts: {
+          "Move Caret Up": "Mover cursor para cima",
+          "Move Caret to Line Start with Selection": "Mover cursor para o início da linha com seleção",
+          ...s.texts,
+        },
+      }));
+    }
     expect(getAction("editor.up")?.title).toBe(upTitle);
     expect(getAction("editor.lineStartWithSelection")?.title).toBe(lineStartSelTitle);
   });

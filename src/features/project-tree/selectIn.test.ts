@@ -69,13 +69,13 @@ describe("Select In (⌥F1)", () => {
     }
   });
 
-  it("retranslates the file manager action after registering in Chinese", async () => {
+  it("retranslates the file manager action after registering in Portuguese", async () => {
     const previous = usePlatform.getState().os;
     try {
       usePlatform.setState({ os: "windows" });
-      await setLocale("zh");
+      await setLocale("pt");
       disposers.push(registerProjectActions());
-      expect(getAction("project.revealInFinder")?.title).toBe("在资源管理器中显示");
+      expect(getAction("project.revealInFinder")?.title).toBe("Mostrar no Explorer");
       await setLocale("en");
       expect(getAction("project.revealInFinder")?.title).toBe("Show in Explorer");
     } finally {

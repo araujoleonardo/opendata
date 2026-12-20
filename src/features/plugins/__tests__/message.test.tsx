@@ -109,13 +109,13 @@ describe("plugin message dialogs", () => {
   });
 
   it("keeps plugin text as written while translating the IDE's buttons", async () => {
-    await setLocale("zh");
+    await setLocale("pt");
     render(<MessagesHost />);
-    showMessage("info", "Pick", "Refresh");
-    const dialog = await screen.findByRole("dialog", { name: "Pick" });
+    showMessage("info", "Settings", "Refresh");
+    const dialog = await screen.findByRole("dialog", { name: "Settings" });
     expect(within(dialog).getByText("Refresh")).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "关闭" })).toBeInTheDocument();
-    await act(async () => void fireEvent.click(within(dialog).getByRole("button", { name: "确定" })));
+    expect(within(dialog).getByRole("button", { name: "Fechar" })).toBeInTheDocument();
+    await act(async () => void fireEvent.click(within(dialog).getByRole("button", { name: "OK" })));
     await waitFor(() => expect(answerPrompt).toHaveBeenCalledWith("message", []));
   });
 

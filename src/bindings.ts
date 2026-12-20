@@ -524,6 +524,7 @@ export const commands = {
 	dbDatabaseCatalog: (id: string, database: string) => typedError<DbCatalogSchema[], IdeError>(__TAURI_INVOKE("db_database_catalog", { id, database })),
 	dbDatabases: (id: string) => typedError<DbDatabases, IdeError>(__TAURI_INVOKE("db_databases", { id })),
 	dbDdl: (id: string, schema: string, table: string) => typedError<string, IdeError>(__TAURI_INVOKE("db_ddl", { id, schema, table })),
+	dbDefaultWorkspace: () => typedError<IpcPath, IdeError>(__TAURI_INVOKE("db_default_workspace")),
 	dbDisconnect: (id: string, wholeSource: boolean | null) => typedError<null, IdeError>(__TAURI_INVOKE("db_disconnect", { id, wholeSource })),
 	dbDropDatabase: (id: string, database: string, statement: string) => typedError<null, IdeError>(__TAURI_INVOKE("db_drop_database", { id, database, statement })),
 	/**  What made the dump at `path` and whether it creates its own database (from its first bytes). */
@@ -540,6 +541,7 @@ export const commands = {
 	dbExportTableStream: (request: RequestId, id: string, schema: string, table: string, filter: string | null, sort: DbSortKey[], path: IpcPath, options: DbExportStreamOptions, onProgress: Channel<DbExportProgress>) => typedError<DbExportResult, IdeError>(__TAURI_INVOKE("db_export_table_stream", { request, id, schema, table, filter, sort, path, options, onProgress })),
 	dbFinishConsoleTransaction: (id: string, console: string, commit: boolean) => typedError<null, IdeError>(__TAURI_INVOKE("db_finish_console_transaction", { id, console, commit })),
 	dbFinishTransaction: (id: string, commit: boolean) => typedError<null, IdeError>(__TAURI_INVOKE("db_finish_transaction", { id, commit })),
+	dbGlobalSources: () => typedError<DataSource_Serialize[], IdeError>(__TAURI_INVOKE("db_global_sources")),
 	dbHistory: (id: string) => typedError<DbHistoryEntry[], IdeError>(__TAURI_INVOKE("db_history", { id })),
 	dbImportGlobalSources: (sources: DataSource_Deserialize[]) => typedError<number, IdeError>(__TAURI_INVOKE("db_import_global_sources", { sources })),
 	dbJdbcDriverClasses: (jars: string[]) => typedError<string[], IdeError>(__TAURI_INVOKE("db_jdbc_driver_classes", { jars })),
@@ -6920,10 +6922,16 @@ export type DataSource_Serialize = {
 	pluginSourceId?: string | null,
 };
 
+/**  Database › CSV Formats: when values are wrapped in quotes. */
+export type DatabaseCsvQuote = "whenNeeded" | "always" | "never";
+
+/**  Database › Query Execution: what runs when the caret is inside a statement. */
+export type DatabaseExecuteScope = "statement" | "all" | "ask";
+
 /**  Database › Query Output: where SQL results open. */
 export type DatabaseOutputDestination = "databaseOutput" | "services";
 
-/**  Database settings: Query Execution and SQL Resolution Scopes. */
+/**  Database settings: Query Execution, Data Editor and Viewer, CSV Formats, SQL Dialects and Resolution Scopes. */
 export type DatabaseSettings = {
 	/**
 	 *  A console's result sets show under the statements that produced them, in the editor,
@@ -6932,8 +6940,38 @@ export type DatabaseSettings = {
 	inEditorResults?: boolean,
 	/**  The tool window that receives SQL query output and plans. */
 	outputDestination?: DatabaseOutputDestination,
+	/**  What executes when invoking Run at the caret without a selection. */
+	executeScope?: DatabaseExecuteScope,
+	/**  Warn before running destructive statements (DELETE/UPDATE without WHERE, DROP, TRUNCATE). */
+	confirmUnsafeQueries?: boolean,
+	/**  Query execution timeout in seconds (0 disables the timeout). */
+	queryTimeoutSec?: number,
+	/**  Maximum number of unpinned result tabs kept per console. */
+	maxResultTabs?: number,
+	/**  Default number of rows fetched per page in the table editor and query results. */
+	pageSize?: number,
+	/**  Text shown in the grid for SQL NULL values. */
+	nullText?: string,
+	/**  Submit cell edits immediately instead of batching them until Submit. */
+	submitImmediately?: boolean,
+	/**  Sort table pages server-side with ORDER BY when clicking column headers. */
+	sortViaOrderBy?: boolean,
+	/**  Default field separator for CSV export and import. */
+	csvDelimiter?: string,
+	/**  Treat the first row of CSV files as column headers. */
+	csvFirstRowHeader?: boolean,
+	/**  Quoting mode for CSV fields. */
+	csvQuoteValues?: DatabaseCsvQuote,
+	/**  Representation of SQL NULL values in CSV exports. */
+	csvNullText?: string,
+	/**  Maximum number of entries kept in query history. */
+	historyLimit?: number,
+	/**  Refresh saved catalogs automatically after this many hours. */
+	autoIntrospectHours?: number,
+	/**  Open the default database workspace directly on startup instead of the Welcome screen. */
+	openDefaultWorkspaceOnStartup?: boolean,
 	/**
-	 *  Languages & Frameworks › SQL Resolution Scopes: the data source SQL in a file or folder
+	 *  Database › SQL Resolution Scopes: the data source SQL in a file or folder
 	 *  resolves against (completion, inspections, navigation), most specific path first.
 	 */
 	resolutionScopes?: SqlResolutionScope[],

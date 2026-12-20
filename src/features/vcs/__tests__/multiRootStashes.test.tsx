@@ -231,15 +231,15 @@ it("ignores stale file results when switching stashes", async () => {
   expect(screen.queryByText("stale.ts")).not.toBeInTheDocument();
 });
 
-it("shows repository names as written in Chinese", async () => {
+it("shows repository names as written in Portuguese", async () => {
   const { _resetI18nForTests, setLocale, tx } = await import("@/platform/i18n");
-  await setLocale("zh");
+  await setLocale("pt");
   try {
-    // Precondition: the zh catalog translates the word, so a translated label would differ.
-    expect(tx("dev")).not.toBe("dev");
-    useVcs.setState({ roots: ["/p/dev", "/p/test"], repo: "/p/dev" });
+    // Precondition: the pt catalog translates the word, so a translated label would differ.
+    expect(tx("test")).not.toBe("test");
+    useVcs.setState({ roots: ["/p/test", "/p/system"], repo: "/p/test" });
     render(<StashesPanel />);
-    expect(await screen.findByRole("button", { name: tx("Repository") })).toHaveTextContent(/^dev$/);
+    expect(await screen.findByRole("button", { name: tx("Repository") })).toHaveTextContent(/^test$/);
   } finally {
     _resetI18nForTests();
   }

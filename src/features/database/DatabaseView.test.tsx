@@ -194,8 +194,8 @@ describe("routine grouping", () => {
 });
 
 describe("localized folders", () => {
-  it("shows schema and table folder labels in Simplified Chinese", async () => {
-    await setLocale("zh");
+  it("shows schema and table folder labels in Portuguese", async () => {
+    await setLocale("pt");
     useDatabase.setState({
       tables: {
         [tablesKey("pg", "public")]: {
@@ -218,7 +218,7 @@ describe("localized folders", () => {
     });
     render(<DatabaseView />);
     const tree = within(screen.getByRole("tree"));
-    for (const label of ["表", "视图", "物化视图", "例程", "序列"]) {
+    for (const label of ["tabelas", "views", "views materializadas", "rotinas", "sequências"]) {
       expect(tree.getByText(label)).toBeInTheDocument();
     }
   });

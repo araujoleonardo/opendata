@@ -46,15 +46,15 @@ import { registerLspActions } from "@/editor/lsp/actions";
 import { matchActions } from "@/features/search/everywhere/model";
 import { _resetI18nForTests, setLocale } from "@/platform/i18n";
 
-it("finds the translated declaration action by 声明 and its English title", async () => {
+it("finds the translated declaration action by declaração and its English title", async () => {
   const dispose = registerLspActions();
   try {
-    await setLocale("zh");
-    for (const query of ["声明", "Go to Declaration or Usages"]) {
+    await setLocale("pt");
+    for (const query of ["declaração", "Go to Declaration or Usages"]) {
       const tree = buildKeymapTree(allActions(), { preset: "intellij-macos", overrides: {} }, query, "");
       const titles = (nodes: typeof tree): string[] =>
         nodes.flatMap((node) => (node.kind === "group" ? titles(node.children) : [node.action.title]));
-      expect(titles(tree)).toContain("转到声明或用法");
+      expect(titles(tree)).toContain("Ir para declaração ou usos");
     }
   } finally {
     dispose();

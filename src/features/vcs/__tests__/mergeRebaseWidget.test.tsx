@@ -30,12 +30,12 @@ describe("MergeRebaseWidget", () => {
   });
 
   it("translates operation button labels", async () => {
-    await setLocale("zh");
+    await setLocale("pt");
     try {
       useVcs.setState({ branch: { head: "x", operation: "rebase" } as never });
       render(<MergeRebaseWidget />);
-      expect(screen.getByLabelText("继续变基")).toHaveAttribute("title", "继续变基");
-      expect(screen.getByLabelText("中止变基")).toHaveAttribute("title", "中止变基");
+      expect(screen.getByLabelText("Continuar rebase")).toHaveAttribute("title", "Continuar rebase");
+      expect(screen.getByLabelText("Abortar rebase")).toHaveAttribute("title", "Abortar rebase");
     } finally {
       await setLocale("en");
     }

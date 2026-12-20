@@ -97,10 +97,25 @@ export interface ValidSettings extends WorkflowSettings {
   /** Languages & Frameworks › JSON Schema Mappings. */
   jsonSchemas: JsonSchemaMappingValid[];
   fileColors: FileColorSettings;
-  /** Database › Query Execution. */
+  /** Database › Query Execution, Data Editor and Viewer, CSV Formats, Other. */
   database: ReturnType<typeof validateSqlDialectSettings> & {
     inEditorResults: boolean;
     outputDestination: "databaseOutput" | "services";
+    executeScope: "statement" | "all" | "ask";
+    confirmUnsafeQueries: boolean;
+    queryTimeoutSec: number;
+    maxResultTabs: number;
+    pageSize: number;
+    nullText: string;
+    submitImmediately: boolean;
+    sortViaOrderBy: boolean;
+    csvDelimiter: string;
+    csvFirstRowHeader: boolean;
+    csvQuoteValues: "whenNeeded" | "always" | "never";
+    csvNullText: string;
+    historyLimit: number;
+    autoIntrospectHours: number;
+    openDefaultWorkspaceOnStartup: boolean;
     resolutionScopes: Array<{ path: string; dataSource: string; schema: string }>;
   };
   general: {
@@ -255,6 +270,21 @@ export const DEFAULT_SETTINGS: ValidSettings = {
   database: {
     inEditorResults: false,
     outputDestination: "databaseOutput",
+    executeScope: "statement",
+    confirmUnsafeQueries: true,
+    queryTimeoutSec: 0,
+    maxResultTabs: 12,
+    pageSize: 500,
+    nullText: "NULL",
+    submitImmediately: false,
+    sortViaOrderBy: true,
+    csvDelimiter: ",",
+    csvFirstRowHeader: true,
+    csvQuoteValues: "whenNeeded",
+    csvNullText: "",
+    historyLimit: 500,
+    autoIntrospectHours: 24,
+    openDefaultWorkspaceOnStartup: false,
     resolutionScopes: [],
     ...validateSqlDialectSettings(undefined),
   },
@@ -541,6 +571,37 @@ export function validateSettings(raw: Settings | unknown): ValidSettings {
       inEditorResults: bool(obj(root.database).inEditorResults, d.database.inEditorResults),
       outputDestination:
         obj(root.database).outputDestination === "services" ? "services" : d.database.outputDestination,
+      executeScope: oneOf(
+        obj(root.database).executeScope,
+        ["statement", "all", "ask"] as const,
+        d.database.executeScope,
+      ),
+      confirmUnsafeQueries: bool(obj(root.database).confirmUnsafeQueries, d.database.confirmUnsafeQueries),
+      queryTimeoutSec: num(obj(root.database).queryTimeoutSec, d.database.queryTimeoutSec, { min: 0, max: 3600 }, true),
+      maxResultTabs: num(obj(root.database).maxResultTabs, d.database.maxResultTabs, { min: 1, max: 50 }, true),
+      pageSize: num(obj(root.database).pageSize, d.database.pageSize, { min: 10, max: 10000 }, true),
+      nullText: str(obj(root.database).nullText, d.database.nullText),
+      submitImmediately: bool(obj(root.database).submitImmediately, d.database.submitImmediately),
+      sortViaOrderBy: bool(obj(root.database).sortViaOrderBy, d.database.sortViaOrderBy),
+      csvDelimiter: oneOf(obj(root.database).csvDelimiter, [",", ";", "\t", "|"] as const, d.database.csvDelimiter),
+      csvFirstRowHeader: bool(obj(root.database).csvFirstRowHeader, d.database.csvFirstRowHeader),
+      csvQuoteValues: oneOf(
+        obj(root.database).csvQuoteValues,
+        ["whenNeeded", "always", "never"] as const,
+        d.database.csvQuoteValues,
+      ),
+      csvNullText: str(obj(root.database).csvNullText, d.database.csvNullText),
+      historyLimit: num(obj(root.database).historyLimit, d.database.historyLimit, { min: 50, max: 10000 }, true),
+      autoIntrospectHours: num(
+        obj(root.database).autoIntrospectHours,
+        d.database.autoIntrospectHours,
+        { min: 1, max: 720 },
+        true,
+      ),
+      openDefaultWorkspaceOnStartup: bool(
+        obj(root.database).openDefaultWorkspaceOnStartup,
+        d.database.openDefaultWorkspaceOnStartup,
+      ),
       resolutionScopes: (Array.isArray(obj(root.database).resolutionScopes)
         ? (obj(root.database).resolutionScopes as unknown[])
         : []

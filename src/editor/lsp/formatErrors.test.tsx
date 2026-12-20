@@ -7,7 +7,7 @@ import { getAction, registerAction } from "@/platform/actions";
 import { commands, IpcError } from "@/platform/ipc";
 import { useEditorRegistry } from "@/editor/api";
 import { registerLspActions } from "./actions";
-import { _resetI18nForTests, setLocale } from "@/platform/i18n";
+import { _resetI18nForTests, setLocale, useI18n } from "@/platform/i18n";
 import { useProject } from "@/platform/project";
 import { provideNotificationService } from "@/workbench/contributions";
 import { Balloons } from "@/workbench/Notifications";
@@ -89,8 +89,11 @@ describe.each(["prettier", "oxfmt", "biome", "dprint", "ruff", "csharpier"])("%s
     }
   });
 
-  it("keeps stderr untranslated in a Chinese notification and replaces failures per file, including on save", async () => {
-    await setLocale("zh");
+  it("keeps stderr untranslated in a Portuguese notification and replaces failures per file, including on save", async () => {
+    await setLocale("pt");
+    useI18n.setState((s) => ({
+      texts: { [`${display} formatting failed`]: `Falha na formatação com ${display}`, ...s.texts },
+    }));
     const previous = useProject.getState().settings;
     useProject.setState({ settings: null });
     try {
@@ -103,11 +106,11 @@ describe.each(["prettier", "oxfmt", "biome", "dprint", "ruff", "csharpier"])("%s
       }
       const notes = useNotifications.getState().items;
       expect(notes).toHaveLength(1);
-      expect(notes[0]).toMatchObject({ sticky: false, title: `${display} 格式化失败` });
+      expect(notes[0]).toMatchObject({ sticky: false, title: `Falha na formatação com ${display}` });
       expect(balloonTimeout(notes[0]!)).toBe(10000);
       render(<Balloons />);
       expect(screen.getByRole("alert")).toHaveTextContent(stderr);
-      expect(screen.queryByText("格式化超时")).toBeNull();
+      expect(screen.queryByText("Tempo limite de formatação esgotado")).toBeNull();
       expect(view.state.doc.toString()).toBe(".card {");
       await act(async () => {
         await formatDocument(viewFor("/project/other.css"));
@@ -119,11 +122,17 @@ describe.each(["prettier", "oxfmt", "biome", "dprint", "ruff", "csharpier"])("%s
   });
 
   it("localizes the timeout explanation by kind and ignores cancellation", async () => {
-    await setLocale("zh");
+    await setLocale("pt");
+    useI18n.setState((s) => ({
+      texts: { [`${display} formatting timed out`]: `Tempo limite de formatação com ${display} esgotado`, ...s.texts },
+    }));
     const request = failWith({ kind: "timedOut", message: "arbitrary backend text", data: tool });
     const view = viewFor();
     await formatDocument(view);
-    expect(useNotifications.getState().items[0]).toMatchObject({ body: `${display} 格式化超时`, sticky: false });
+    expect(useNotifications.getState().items[0]).toMatchObject({
+      body: `Tempo limite de formatação com ${display} esgotado`,
+      sticky: false,
+    });
     clearNotifications();
     request.mockRejectedValue(new IpcError({ kind: "cancelled", message: "cancelled", data: tool }));
     await formatDocument(view);

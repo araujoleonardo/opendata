@@ -15,6 +15,7 @@ import {
   type DbTablePage,
   type RequestId,
 } from "@/platform/ipc";
+import { useProject } from "@/platform/project";
 import { Button, EmptyState, Icon, IconButton, Select, Spinner, Toolbar, showContextMenu, type MenuItem } from "@/ui";
 import { editorService, notifications, type EditorInput } from "@/workbench/contributions";
 import { SqlFilterInput } from "./SqlFilterInput";
@@ -73,6 +74,11 @@ function rememberViewState(key: string, state: TableViewState) {
 /** Filters of the table tabs that are open: a WHERE to show instead of theirs. */
 const filterRequests = new Map<string, (where: string) => void>();
 
+function defaultPageSize(): number {
+  const n = useProject.getState().settings?.database?.pageSize;
+  return typeof n === "number" && n >= 10 && n <= 10000 ? n : 500;
+}
+
 /** Opens a table's tab showing the rows `where` matches (Go to Related Rows). */
 export function openTableRows(id: string, schema: string, table: string, catalog: string | undefined, where: string) {
   const input = tableInput(id, schema, table, catalog);
@@ -81,7 +87,7 @@ export function openTableRows(id: string, schema: string, table: string, catalog
   else
     rememberViewState(input.key, {
       offset: 0,
-      limit: viewStates.get(input.key)?.limit ?? 500,
+      limit: viewStates.get(input.key)?.limit ?? defaultPageSize(),
       sort: [],
       filterText: where,
       filter: where,
@@ -99,7 +105,7 @@ export function TableEditor({ input }: { input: EditorInput }) {
   const ref = input.data as TableRef;
   const [initial] = useState(() => viewStates.get(input.key));
   const [offset, setOffset] = useState(initial?.offset ?? 0);
-  const [limit, setLimit] = useState(initial?.limit ?? 500);
+  const [limit, setLimit] = useState(() => initial?.limit ?? defaultPageSize());
   const [sort, setSort] = useState<DbSortKey[]>(initial?.sort ?? []);
   const [filterText, setFilterText] = useState(initial?.filterText ?? "");
   const [filter, setFilter] = useState(initial?.filter ?? "");

@@ -9,9 +9,9 @@ import { confirm, MessagesHost } from "@/workbench/messages";
 import { createMemoryPluginsBackend, setPluginsBackend } from "../backend";
 import { ServicePane } from "../views/ServicePane";
 
-// "Pick", "Refresh" and "Log" are IDE text too ("拣选", "刷新", "日志"); a plugin means its own.
+// "Settings" and "Refresh" are IDE text too ("Configurações", "Atualizar"); a plugin means its own.
 beforeEach(async () => {
-  await setLocale("zh");
+  await setLocale("pt");
 });
 
 afterEach(async () => {
@@ -27,31 +27,31 @@ describe("plugin text", () => {
         <Button>Refresh</Button>
         <VerbatimTextContext.Provider value={true}>
           <Button>Refresh</Button>
-          <EmptyState title="Log" />
+          <EmptyState title="Settings" />
         </VerbatimTextContext.Provider>
       </>,
     );
-    expect(screen.getByRole("button", { name: "刷新" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Atualizar" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Refresh" })).toBeTruthy();
-    expect(screen.getByText("Log")).toBeTruthy();
+    expect(screen.getByText("Settings")).toBeTruthy();
   });
 
   it("keeps a plugin command's title, translating its IDE category", () => {
     const disposers = [
-      registerAction({ id: "test.ide.pick", title: "Pick", category: "Tools", run: () => {} }),
-      registerAction({ id: "test.plugin.pick", title: "Pick", category: "Tools", verbatim: true, run: () => {} }),
+      registerAction({ id: "test.ide.refresh", title: "Refresh", category: "Tools", run: () => {} }),
+      registerAction({ id: "test.plugin.refresh", title: "Refresh", category: "Tools", verbatim: true, run: () => {} }),
     ];
-    expect(getAction("test.ide.pick")?.title).toBe(tx("Pick"));
-    expect(getAction("test.plugin.pick")?.title).toBe("Pick");
-    expect(getAction("test.plugin.pick")?.category).toBe(tx("Tools"));
+    expect(getAction("test.ide.refresh")?.title).toBe(tx("Refresh"));
+    expect(getAction("test.plugin.refresh")?.title).toBe("Refresh");
+    expect(getAction("test.plugin.refresh")?.category).toBe(tx("Tools"));
     for (const d of disposers) d();
   });
 
   it("shows a plugin's service tabs as written", async () => {
-    const tabs: ServiceTab[] = [{ id: "log", label: "Log", body: { kind: "text", value: "a: 1" } }];
+    const tabs: ServiceTab[] = [{ id: "settings", label: "Settings", body: { kind: "text", value: "a: 1" } }];
     setPluginsBackend({ ...createMemoryPluginsBackend([]), serviceDetail: async () => tabs });
     render(<ServicePane pluginId="kube" view="pods" itemKey="pod:a" />);
-    expect(await screen.findByRole("tab", { name: "Log" })).toBeTruthy();
+    expect(await screen.findByRole("tab", { name: "Settings" })).toBeTruthy();
   });
 
   it("asks a plugin's questions as written, with the IDE's own buttons translated", async () => {
@@ -62,19 +62,19 @@ describe("plugin text", () => {
       </>,
     );
     act(() => {
-      void pickItems({ title: "Pick", items: [{ key: "a", label: "Log" }], multiple: false, verbatim: true });
+      void pickItems({ title: "Settings", items: [{ key: "a", label: "Refresh" }], multiple: false, verbatim: true });
     });
-    expect(await screen.findByRole("dialog", { name: "Pick" })).toBeTruthy();
-    expect(screen.getByText("Log")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "确定" })).toBeTruthy();
+    expect(await screen.findByRole("dialog", { name: "Settings" })).toBeTruthy();
+    expect(screen.getByText("Refresh")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Cancelar" })).toBeTruthy();
     cleanup();
 
     render(<MessagesHost />);
     act(() => {
-      void confirm({ title: "Pick", message: "Refresh", ok: tx("OK"), verbatim: true });
+      void confirm({ title: "Settings", message: "Refresh", ok: tx("OK"), verbatim: true });
     });
-    expect(await screen.findByRole("dialog", { name: "Pick" })).toBeTruthy();
+    expect(await screen.findByRole("dialog", { name: "Settings" })).toBeTruthy();
     expect(screen.getByText("Refresh")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "确定" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Cancelar" })).toBeTruthy();
   });
 });

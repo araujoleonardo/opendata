@@ -80,36 +80,25 @@ describe("formatMessage", () => {
 
 describe("t / locales", () => {
   it("resolves locale tags", () => {
-    expect(resolveLocale("zh-CN")).toBe("zh");
-    expect(resolveLocale("zh_Hans")).toBe("zh");
-    expect(resolveLocale("zh-Hans-HK")).toBe("zh");
-    expect(resolveLocale("zh-TW")).toBe("zh-TW");
-    expect(resolveLocale("zh_tw")).toBe("zh-TW");
-    expect(resolveLocale("zh-HK")).toBe("zh-TW");
-    expect(resolveLocale("zh-Hant")).toBe("zh-TW");
-    expect(resolveLocale("zh-Hant-TW")).toBe("zh-TW");
-    expect(resolveLocale("ko-KR")).toBe("ko");
     expect(resolveLocale("pt-BR")).toBe("pt");
     expect(resolveLocale("pt_PT")).toBe("pt");
     expect(resolveLocale("EN-us")).toBe("en");
     expect(resolveLocale("fr")).toBe("fr");
     expect(resolveLocale("fr-CA")).toBe("fr");
-    expect(resolveLocale("pl_PL")).toBe("pl");
-    expect(resolveLocale("tr-TR")).toBe("tr");
-    expect(resolveLocale("pl-PL")).toBe("pl");
     expect(resolveLocale("es-MX")).toBe("es");
     expect(resolveLocale("es_MX")).toBe("es");
-    expect(resolveLocale("ru-RU")).toBe("ru");
-    expect(resolveLocale("ru_RU")).toBe("ru");
+    expect(resolveLocale("zh-CN")).toBe("en");
+    expect(resolveLocale("ko-KR")).toBe("en");
+    expect(resolveLocale("ru-RU")).toBe("en");
     expect(resolveLocale("xx")).toBe("en");
     expect(resolveLocale(undefined)).toBe(resolveLocale(navigator.language));
   });
 
   it("translates with English fallback, then the key itself", async () => {
     expect(t("common.cancel")).toBe("Cancel");
-    await setLocale("zh");
-    expect(useI18n.getState().locale).toBe("zh");
-    expect(t("common.cancel")).toBe("取消");
+    await setLocale("fr");
+    expect(useI18n.getState().locale).toBe("fr");
+    expect(t("common.cancel")).toBe("Annuler");
     registerMessages("en", { "test.onlyEnglish": "Only English" });
     expect(t("test.onlyEnglish")).toBe("Only English");
     expect(t("test.missing.key")).toBe("test.missing.key");
@@ -119,37 +108,30 @@ describe("t / locales", () => {
     expect(t("app.unsaved.body", { count: 1, project: "openidea" })).toBe(
       "1 file has unsaved changes in openidea. Save before closing?",
     );
-    await setLocale("zh-CN");
-    expect(t("app.keymap.count", { count: 1 })).toBe("1 个快捷键");
-    await setLocale("zh-Hant-TW");
-    expect(t("app.keymap.count", { count: 1 })).toBe("1 個快速鍵");
     await setLocale("pt-BR");
     expect(t("app.keymap.count", { count: 1 })).toBe("1 atalho");
     expect(t("app.keymap.count", { count: 5 })).toBe("5 atalhos");
-    await setLocale("ru-RU");
-    expect(t("app.keymap.count", { count: 1 })).toBe("1 сочетание");
-    expect(t("app.keymap.count", { count: 2 })).toBe("2 сочетания");
-    expect(t("app.keymap.count", { count: 5 })).toBe("5 сочетаний");
-  });
-
-  it("switches to Korean", async () => {
-    await setLocale("ko-KR");
-    expect(useI18n.getState().locale).toBe("ko");
-    expect(t("common.cancel")).toBe("취소");
-    expect(tx("Cancel")).toBe("취소");
+    await setLocale("es-MX");
+    expect(t("app.keymap.count", { count: 1 })).toBe("1 atajo");
+    expect(t("app.keymap.count", { count: 5 })).toBe("5 atajos");
+    await setLocale("fr-FR");
+    expect(t("app.keymap.count", { count: 0 })).toBe("0 raccourci");
+    expect(t("app.keymap.count", { count: 5 })).toBe("5 raccourcis");
   });
 
   it("falls back to English for unsupported locales", async () => {
     await setLocale("xx");
     expect(useI18n.getState().locale).toBe("en");
+    await setLocale("zh-CN");
+    expect(useI18n.getState().locale).toBe("en");
   });
 
   it("registerMessages adds and removes feature strings", async () => {
-    const off = registerMessages("zh", { "feature.hello": "你好" });
+    const off = registerMessages("pt", { "feature.hello": "Olá" });
     registerMessages("en", { "feature.hello": "Hello" });
     expect(t("feature.hello")).toBe("Hello");
-    await setLocale("zh");
-    expect(t("feature.hello")).toBe("你好");
+    await setLocale("pt");
+    expect(t("feature.hello")).toBe("Olá");
     off();
     expect(t("feature.hello")).toBe("Hello");
   });
@@ -157,62 +139,44 @@ describe("t / locales", () => {
   it("translates source text through the locale's text catalog", async () => {
     await setLocale("en");
     expect(tx("Sync with OS")).toBe("Sync with OS");
-    await setLocale("zh");
-    expect(tx("Sync with OS")).toBe("与操作系统同步");
+    await setLocale("pt");
+    expect(tx("Sync with OS")).toBe("Sincronizar com o SO");
     expect(tx("Some text nobody translated")).toBe("Some text nobody translated");
     expect(tx(undefined)).toBeUndefined();
   });
 
   it("translates a tx tag without values like the same text as a string", async () => {
-    await setLocale("zh");
-    expect(tx`Sync with OS`).toBe("与操作系统同步");
+    await setLocale("pt");
+    expect(tx`Sync with OS`).toBe("Sincronizar com o SO");
     expect(tx`Sync with OS`).toBe(tx("Sync with OS"));
     expect(tx`Some text nobody translated`).toBe("Some text nobody translated");
   });
 
   it("matches source-text templates, translating the substituted text", async () => {
     expect(txTemplate("Push failed")).toBe("Push failed");
-    await setLocale("zh");
-    expect(txTemplate("ruff is not installed")).toBe("ruff 未安装");
-    expect(txTemplate("Language server 'gopls' is not installed")).toBe("语言服务器 'gopls' 未安装");
-    expect(txTemplate("Retry failed")).toBe(`${tx("Retry")}失败`);
-    expect(txTemplate("Sync with OS")).toBe("与操作系统同步");
-    expect(txTemplate("Something else entirely")).toBe("Something else entirely");
-    expect(txTemplate("Laravel Pint: configuration file /work/shop/build/pint.json does not exist")).toBe(
-      "Laravel Pint：配置文件 /work/shop/build/pint.json 不存在",
+    await setLocale("pt");
+    expect(txTemplate("ruff is not installed")).toBe("ruff não está instalado");
+    expect(txTemplate("Language server 'gopls' is not installed")).toBe(
+      "O servidor de linguagem 'gopls' não está instalado",
     );
-    expect(txTemplate("Laravel Pint: PHP is not installed")).toBe("Laravel Pint：未安装 PHP");
-    expect(
-      txTemplate(
-        "Laravel Pint is selected to reformat PHP files, but the project has no vendor/bin/pint or no pint.json",
-      ),
-    ).toBe("已选择 Laravel Pint 重新格式化 PHP 文件，但项目中没有 vendor/bin/pint 或 pint.json");
-    expect(
-      txTemplate(
-        "The PHP language server can't rename this symbol; renaming only the plugin's indexed names would leave it half renamed",
-      ),
-    ).toBe("语言服务器无法重命名此符号（PHP）；仅重命名插件索引的名称会导致重命名不完整");
-    expect(
-      txTemplate(
-        "The Ruby language server can't rename this symbol; renaming only the plugin's indexed names would leave it half renamed",
-      ),
-    ).toBe("语言服务器无法重命名此符号（Ruby 语言）；仅重命名插件索引的名称会导致重命名不完整");
+    expect(txTemplate("Retry failed")).toBe(`${tx("Retry")} falhou`);
+    expect(txTemplate("Sync with OS")).toBe("Sincronizar com o SO");
+    expect(txTemplate("Something else entirely")).toBe("Something else entirely");
   });
 
   it("matches a count placeholder only with a number", async () => {
-    await setLocale("zh");
-    expect(txTemplate("12 found")).toBe("找到 12 项");
+    await setLocale("pt");
+    expect(txTemplate("12 found")).toBe("12 encontrados");
     expect(txTemplate("Nothing like this found")).toBe("Nothing like this found");
-    expect(txTemplate("No implementations found")).toBe("未找到实现");
   });
 
   it("keeps known text a locale lacks in English rather than matching it with a template", async () => {
-    await setLocale("zh-TW");
+    await setLocale("pt");
     const rearrange = "Nothing to rearrange: members are in order, or moving them could change the class";
     expect(txTemplate(rearrange)).toBe(rearrange);
-    expect(txTemplate("Open All Projects in Group")).toBe("Open All Projects in Group");
+    expect(txTemplate("1 memory read")).toBe("1 memory read");
     // Also when a `tx` tag has built the same text.
-    expect(tx`${txPart("Amend commit")} failed`).toBe("Amend commit失敗");
+    expect(tx`${txPart("Amend commit")} failed`).toBe("Amend commit falhou");
     expect(txTemplate("Amend commit failed")).toBe("Amend commit failed");
     expect(tx("Amend commit failed")).toBe("Amend commit failed");
     // Text built at runtime still matches templates.
@@ -225,22 +189,24 @@ describe("t / locales", () => {
     const built = tx`Cannot find usages of '${name}'`;
     expect(built).toBe("Cannot find usages of 'orders'");
     expect(tx`Unknown ${name} text`).toBe("Unknown orders text");
-    await setLocale("zh");
+    await setLocale("pt");
     // Built before the catalog loaded: primitives passing it through `tx` translate it.
-    expect(tx(built)).toBe("无法查找 'orders' 的用法");
-    expect(txTemplate(built)).toBe("无法查找 'orders' 的用法");
-    const zh = tx`Cannot find usages of '${name}'`;
-    expect(zh).toBe("无法查找 'orders' 的用法");
+    expect(tx(built)).toBe("Não é possível localizar usos de 'orders'");
+    expect(txTemplate(built)).toBe("Não é possível localizar usos de 'orders'");
+    const pt = tx`Cannot find usages of '${name}'`;
+    expect(pt).toBe("Não é possível localizar usos de 'orders'");
     // Values are inserted as written, even when the catalog has an entry for them…
-    expect(tx`Rename directory '${"tasks"}' and its usages to:`).toBe("将目录“tasks”及其用法重命名为：");
-    expect(tx`Cannot find usages of '${"Retry"}'`).toBe("无法查找 'Retry' 的用法");
+    expect(tx`Rename directory '${"tasks"}' and its usages to:`).toBe("Renomear diretório 'tasks' e seus usos para:");
+    expect(tx`Cannot find usages of '${"Retry"}'`).toBe("Não é possível localizar usos de 'Retry'");
     // …unless they are marked as UI text, which is translated again after a locale change.
     const marked = tx`Cannot find usages of '${txPart("Retry")}'`;
-    expect(marked).toBe(`无法查找 '${tx("Retry")}' 的用法`);
+    expect(marked).toBe(`Não é possível localizar usos de '${tx("Retry")}'`);
     // Values are inserted as they are, braces included.
-    expect(tx`Drop ${"stash@{0}"}? This cannot be undone.`).toBe("是否丢弃 stash@{0}？此操作无法撤消。");
+    expect(tx`Drop ${"stash@{0}"}? This cannot be undone.`).toBe(
+      "Descartar stash@{0}? Esta ação não pode ser desfeita.",
+    );
     await setLocale("en");
-    expect(tx(zh)).toBe("Cannot find usages of 'orders'");
+    expect(tx(pt)).toBe("Cannot find usages of 'orders'");
     expect(tx(marked)).toBe("Cannot find usages of 'Retry'");
   });
 
@@ -260,21 +226,6 @@ describe("t / locales", () => {
     expect(tx("Sync with OS")).toBe("Synchroniser avec le système");
     expect(tx`Cannot find usages of '${"orders"}'`).toBe("Impossible de rechercher les utilisations de 'orders'");
     expect(txTemplate("ruff is not installed")).toBe("ruff n'est pas installé");
-  });
-
-  it("loads the Polish catalogs", async () => {
-    await setLocale("pl-PL");
-    expect(useI18n.getState().locale).toBe("pl");
-    expect(t("common.cancel")).toBe("Anuluj");
-    expect(t("app.keymap.count", { count: 1 })).toBe("1 skrót");
-    expect(t("app.keymap.count", { count: 5 })).toBe("5 skrótów");
-  });
-
-  it("loads the Turkish catalogs", async () => {
-    await setLocale("tr-TR");
-    expect(useI18n.getState().locale).toBe("tr");
-    expect(t("common.cancel")).toBe("İptal");
-    expect(t("app.keymap.count", { count: 1 })).toBe("1 kısayol");
   });
 
   it("loads the Spanish catalogs", async () => {
@@ -308,9 +259,9 @@ describe("catalogs", () => {
   const texts = readCatalogs(join(LOCALES_DIR, "text"));
   const catalogs: Record<string, Catalog> = { en, ...translations };
   /** Must have every key; the other locales show English for keys they lack. */
-  const COMPLETE = ["zh"];
+  const COMPLETE = ["pt", "es", "fr"];
   /** Written in another script, so a text equal to its English source was not translated. */
-  const OWN_SCRIPT = new Set(["zh", "ko"]);
+  const OWN_SCRIPT = new Set<string>();
   /** Product names intentionally kept as written in every locale. */
   const SAME_AS_ENGLISH = new Set([
     // The product name (Open In › OpenData).

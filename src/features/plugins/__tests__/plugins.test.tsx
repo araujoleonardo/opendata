@@ -1526,28 +1526,38 @@ describe("secrets", () => {
     render(<PluginsPage initialTab="installed" />);
     expect(await screen.findByRole("heading", { name: "Secrets" })).toBeVisible();
     try {
-      await act(() => setLocale("zh"));
-      const details = within(screen.getByLabelText("Settings 详细信息"));
+      await act(() => setLocale("pt"));
+      act(() =>
+        useI18n.setState((s) => ({
+          texts: {
+            ...s.texts,
+            "Read files in the open project": "Ler arquivos no projeto aberto",
+            "Change text in the editor": "Alterar texto no editor",
+            "Read files under {path}, outside the project": "Ler arquivos em {path}, fora do projeto",
+          },
+        })),
+      );
+      const details = within(screen.getByLabelText("Detalhes de Settings"));
       for (const text of [
-        "已启用",
-        "未安装",
-        "低",
-        "中",
-        "高",
-        "读取当前项目中的文件",
-        "修改编辑器中的文本",
-        "读取项目外 Log 下的文件",
+        "Ativado",
+        "Não instalado",
+        "Baixo",
+        "Médio",
+        "Alto",
+        "Ler arquivos no projeto aberto",
+        "Alterar texto no editor",
+        "Ler arquivos em Log, fora do projeto",
       ]) {
         expect(details.getByText(text)).toBeVisible();
       }
-      for (const name of ["密钥", "权限", "语言", "Log"]) {
+      for (const name of ["Segredos", "Permissões", "Linguagens", "Log"]) {
         const region = screen.getByRole("region", { name });
         expect(within(region).getByRole("heading", { name })).toBeVisible();
       }
-      expect(screen.getByRole("list", { name: "密钥" })).toBeVisible();
+      expect(screen.getByRole("list", { name: "Segredos" })).toBeVisible();
       expect(screen.getByRole("heading", { name: "Settings" })).toBeVisible();
       expect(screen.getByText("Refresh")).toBeVisible();
-      expect(within(screen.getByRole("list", { name: "已安装的插件" })).getByText("已安装")).toBeVisible();
+      expect(within(screen.getByRole("list", { name: "Plugins instalados" })).getByText("Instalados")).toBeVisible();
     } finally {
       await act(() => setLocale("en"));
     }
@@ -1558,13 +1568,33 @@ describe("secrets", () => {
 
   it("translates plugin permission templates without translating their arguments", async () => {
     try {
-      await setLocale("zh");
+      await setLocale("pt");
+      useI18n.setState((s) => ({
+        texts: {
+          ...s.texts,
+          "Connect to {host} (from the machine the project is on)":
+            "Conectar a {host} (da máquina onde o projeto está)",
+          "Connect to the host set in the `{key}` setting (from the machine the project is on)":
+            "Conectar ao host definido na configuração `{key}` (da máquina onde o projeto está)",
+          "Connect to the host set in the `{key}` setting over unencrypted HTTP (from the machine the project is on)":
+            "Conectar ao host definido na configuração `{key}` por HTTP não criptografado (da máquina onde o projeto está)",
+          "Run {bin} — equivalent to running arbitrary code on this machine":
+            "Executar {bin} — equivalente a executar código arbitrário nesta máquina",
+          "Change files under {path}, outside the project": "Alterar arquivos em {path}, fora do projeto",
+        },
+      }));
       for (const [id, expected] of [
-        ["net:Settings", "连接到 Settings（从项目所在的计算机）"],
-        ["net:setting:Settings", "连接到 `Settings` 设置中指定的主机（从项目所在的计算机）"],
-        ["net.http:setting:Settings", "通过未加密的 HTTP 连接到 `Settings` 设置中指定的主机（从项目所在的计算机）"],
-        ["process:Run", "运行 Run — 等同于在此计算机上运行任意代码"],
-        ["fs.write:Log", "修改项目外 Log 下的文件"],
+        ["net:Settings", "Conectar a Settings (da máquina onde o projeto está)"],
+        [
+          "net:setting:Settings",
+          "Conectar ao host definido na configuração `Settings` (da máquina onde o projeto está)",
+        ],
+        [
+          "net.http:setting:Settings",
+          "Conectar ao host definido na configuração `Settings` por HTTP não criptografado (da máquina onde o projeto está)",
+        ],
+        ["process:Run", "Executar Run — equivalente a executar código arbitrário nesta máquina"],
+        ["fs.write:Log", "Alterar arquivos em Log, fora do projeto"],
       ] as const) {
         expect(capabilityDescription({ id, description: "", risk: "high", granted: false, optional: false })).toBe(
           expected,
@@ -1965,9 +1995,18 @@ describe("marketplace", () => {
       expect(reason.closest("p")).toHaveTextContent("The plugin says: Fetches the schema you pick.");
       expect(screen.getByText("Connect to api.example (from the machine the project is on)")).toBeInTheDocument();
       try {
-        await act(() => setLocale("zh"));
-        expect(screen.getByText("连接到 api.example（从项目所在的计算机）")).toBeVisible();
-        expect(screen.getByText("中")).toBeVisible();
+        await act(() => setLocale("pt"));
+        act(() =>
+          useI18n.setState((s) => ({
+            texts: {
+              ...s.texts,
+              "Connect to {host} (from the machine the project is on)":
+                "Conectar a {host} (da máquina onde o projeto está)",
+            },
+          })),
+        );
+        expect(screen.getByText("Conectar a api.example (da máquina onde o projeto está)")).toBeVisible();
+        expect(screen.getByText("Médio")).toBeVisible();
         expect(screen.getByText("Fetches the schema you pick.")).toBeVisible();
       } finally {
         await act(() => setLocale("en"));

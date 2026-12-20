@@ -99,6 +99,30 @@ pub fn db_remove_jdbc_driver(host: &Host, window: &str, id: String) -> IdeResult
     host.project(window)?.db.remove_jdbc_driver(&id)
 }
 
+#[command(trust = always)]
+pub fn db_global_sources(host: &Host) -> IdeResult<Vec<DataSource>> {
+    let mut all = ide_db::source::load_global(&host.data_dir)?;
+    let default_ws = host.data_dir.join("default-workspace");
+    if default_ws.is_dir()
+        && let Ok(ws_sources) = ide_db::source::load(&default_ws)
+    {
+        for s in ws_sources {
+            if all.iter().all(|existing| existing.id != s.id) {
+                all.push(s);
+            }
+        }
+    }
+    Ok(all)
+}
+
+#[command(trust = always)]
+pub fn db_default_workspace(host: &Host) -> IdeResult<IpcPath> {
+    let dir = host.data_dir.join("default-workspace");
+    std::fs::create_dir_all(&dir)?;
+    let _ = host.trust.decide(&dir, true, false);
+    Ok(IpcPath::from(dir))
+}
+
 #[command(trust = trusted)]
 pub fn db_sources(host: &Host, window: &str) -> IdeResult<Vec<DataSource>> {
     // The data sources configured for the project (the tree's roots).
@@ -964,6 +988,7 @@ ide_command::domain!(
     db_catalog_table_page,
     db_databases,
     db_ddl,
+    db_default_workspace,
     db_disconnect,
     db_drop_database,
     db_execute,
@@ -972,6 +997,7 @@ ide_command::domain!(
     db_export_table_stream,
     db_finish_transaction,
     db_finish_console_transaction,
+    db_global_sources,
     db_history,
     db_jdbc_driver_classes,
     db_jdbc_drivers,

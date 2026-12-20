@@ -160,23 +160,23 @@ it("opens Git Branches from the status bar's Git Branch widget, anchored to it",
   expect(status).toHaveAttribute("aria-expanded", "false");
 });
 
-it("shows repository names as written in Chinese", async () => {
+it("shows repository names as written in Portuguese", async () => {
   const { _resetI18nForTests, setLocale, tx } = await import("@/platform/i18n");
-  await setLocale("zh");
+  await setLocale("pt");
   try {
-    // Precondition: the zh catalog translates these words, so a translated label would differ.
-    expect(tx("dev")).not.toBe("dev");
+    // Precondition: the pt catalog translates these words, so a translated label would differ.
+    expect(tx("system")).not.toBe("system");
     expect(tx("test")).not.toBe("test");
     const branch = (name: string): Branch =>
       ({ name, remote: false, current: false, upstream: null, ahead: 0, behind: 0, lastCommitMs: null }) as Branch;
-    repoBranches.set("/work/dev", [branch("only-dev")]);
+    repoBranches.set("/work/system", [branch("only-system")]);
     repoBranches.set("/work/test", [branch("only-test")]);
     useVcs.setState({
       available: true,
       root: "/work",
-      repo: "/work/dev",
-      roots: ["/work/dev", "/work/test"],
-      heads: { "/work/dev": { head: "main", headCommit: "a" }, "/work/test": { head: "main", headCommit: "b" } },
+      repo: "/work/system",
+      roots: ["/work/system", "/work/test"],
+      heads: { "/work/system": { head: "main", headCommit: "a" }, "/work/test": { head: "main", headCommit: "b" } },
     });
     render(<BranchesPopupHost />);
     act(showBranchesPopup);
@@ -185,7 +185,7 @@ it("shows repository names as written in Chinese", async () => {
     const list = screen.getByRole("listbox");
     const headers = () => [...list.querySelectorAll('span[class*="section"]')].map((e) => e.textContent);
     await waitFor(() => expect(headers()).toHaveLength(2));
-    expect(headers()).toEqual(["dev", "test"]);
+    expect(headers()).toEqual(["system", "test"]);
   } finally {
     _resetI18nForTests();
   }

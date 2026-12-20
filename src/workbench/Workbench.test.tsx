@@ -211,7 +211,7 @@ describe("notifications", () => {
     uninstall();
   });
 
-  it.each(["en", "zh"])("adds Gradle JVM recovery before translating backend messages (%s)", async (locale) => {
+  it.each(["en", "pt"])("adds Gradle JVM recovery before translating backend messages (%s)", async (locale) => {
     await setLocale(locale);
     const uninstall = installNotifyEvents();
     try {
@@ -224,8 +224,10 @@ describe("notifications", () => {
         }),
       );
       const item = useNotifications.getState().items[0]!;
-      expect(item.actions?.map((a) => a.label)).toEqual([locale === "zh" ? "选择 Gradle JVM" : "Choose Gradle JVM"]);
-      expect(item.body).toContain(locale === "zh" ? "下载 JDK" : "Download JDK");
+      expect(item.actions?.map((a) => a.label)).toEqual([
+        locale === "pt" ? "Escolher JVM do Gradle" : "Choose Gradle JVM",
+      ]);
+      expect(item.body).toContain(locale === "pt" ? "Baixar JDK" : "Download JDK");
     } finally {
       uninstall();
       await setLocale("en");

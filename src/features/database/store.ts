@@ -2419,9 +2419,11 @@ function replaceResults(
   return capResults([...kept.slice(0, index), ...tabs, ...kept.slice(index)], fresh);
 }
 
-/** Drops older tabs beyond `MAX_TABS`, keeping pinned and newly arrived grids. */
+/** Drops older tabs beyond the configured unpinned tab limit, keeping pinned and newly arrived grids. */
 function capResults(results: ResultTab[], fresh: ReadonlySet<number>): ResultTab[] {
-  let extra = results.length - MAX_TABS;
+  const configured = useProject.getState().settings?.database?.maxResultTabs;
+  const maxTabs = typeof configured === "number" && configured >= 1 && configured <= 50 ? configured : MAX_TABS;
+  let extra = results.length - maxTabs;
   if (extra <= 0) return results;
   return results.filter((r) => r.pinned || fresh.has(r.id) || streamingResultTabs.has(r.id) || extra-- <= 0);
 }

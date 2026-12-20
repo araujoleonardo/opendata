@@ -85,6 +85,7 @@ const GROUP_DESCRIPTIONS: Record<string, string> = {
   "Appearance & Behavior":
     "Customize IDE appearance and behavior: change themes and font size, configure system settings and notifications.",
   Editor: "Configure code editing: completion, folding, tabs, fonts, colors, code style and inspections.",
+  Database: "Configure SQL query execution, data editor and viewer, CSV formats, SQL dialects and resolution scopes.",
   "Build, Execution, Deployment": "Configure build tools, run configurations, debugger and deployment.",
   "Languages & Frameworks": "Configure language servers, interpreters, SDKs and framework support.",
   Python: "Configure the project interpreter and its packages, every interpreter the IDE knows, and Ruff.",

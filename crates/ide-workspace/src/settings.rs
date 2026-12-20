@@ -8,16 +8,12 @@ use std::path::{Path, PathBuf};
 use toml_edit::{DocumentMut, Item, Table, TableLike};
 
 /// The UI languages the frontend ships (`LOCALES` in `src/platform/i18n.ts`).
-pub const UI_LOCALES: &[&str] = &["en", "zh", "zh-TW", "ko", "fr", "pl", "pt", "es", "tr", "ru"];
+pub const UI_LOCALES: &[&str] = &["en", "pt", "es", "fr"];
 
-/// Maps an OS language tag (`tr-TR`, `fr_CA.UTF-8`, `zh-Hant-HK`) to one of [`UI_LOCALES`], English otherwise.
+/// Maps an OS language tag (`pt-BR`, `es-ES`, `fr_CA.UTF-8`) to one of [`UI_LOCALES`], English otherwise.
 pub fn ui_locale_for(language: &str) -> &'static str {
     let normalized = language.trim().to_ascii_lowercase();
-    let mut parts = normalized.split(['-', '_', '.', '@']);
-    let base = parts.next().unwrap_or_default();
-    if base == "zh" {
-        return if matches!(parts.next(), Some("tw" | "hk" | "mo" | "hant")) { "zh-TW" } else { "zh" };
-    }
+    let base = normalized.split(['-', '_', '.', '@']).next().unwrap_or_default();
     UI_LOCALES.iter().copied().find(|locale| *locale == base).unwrap_or("en")
 }
 
@@ -1275,11 +1271,11 @@ mod tests {
     #[test]
     fn initializes_global_locale_once() {
         let config = tempfile::tempdir().unwrap();
-        initialize_global_locale(config.path(), || Some("tr-TR".into())).unwrap();
+        initialize_global_locale(config.path(), || Some("pt-BR".into())).unwrap();
         let written = std::fs::read_to_string(config.path().join("settings.toml")).unwrap();
-        assert_eq!(written, "[appearance]\nlocale = \"tr\"\n");
+        assert_eq!(written, "[appearance]\nlocale = \"pt\"\n");
         let store = SettingsStore::load(config.path(), None);
-        assert_eq!(store.effective().appearance.locale, "tr");
+        assert_eq!(store.effective().appearance.locale, "pt");
         store.set(SettingsScope::Global, "appearance.locale", Json::from("en")).unwrap();
         initialize_global_locale(config.path(), || panic!("existing profiles must skip detection")).unwrap();
         assert_eq!(store.reload().appearance.locale, "en");
@@ -1313,13 +1309,11 @@ mod tests {
     #[test]
     fn maps_os_languages_to_ui_locales() {
         for (language, expected) in [
-            ("tr-TR", "tr"),
-            ("fr_CA.UTF-8", "fr"),
             ("pt-BR", "pt"),
-            ("zh-Hant-HK", "zh-TW"),
-            ("zh_TW.UTF-8", "zh-TW"),
-            ("zh-Hans-HK", "zh"),
-            ("zh-Hans-CN", "zh"),
+            ("pt_PT.UTF-8", "pt"),
+            ("es-MX", "es"),
+            ("fr_CA.UTF-8", "fr"),
+            ("zh-Hans-CN", "en"),
             ("xx-XX", "en"),
             ("C", "en"),
             ("", "en"),

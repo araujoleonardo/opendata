@@ -707,21 +707,21 @@ describe("Settings dialog", () => {
 
   it("matches translated Project Structure labels and clears the filter for a direct navigation", async () => {
     try {
-      await act(async () => setLocale("zh"));
+      await act(async () => setLocale("pt"));
       useProject.setState({ project: { name: "demo", root: "/project" } as never });
       render(<ProjectStructureDialog />);
       await act(async () => executeAction("file.projectStructure"));
 
-      const nav = screen.getByRole("navigation", { name: "项目结构分区" });
-      const search = within(nav).getByRole("textbox", { name: "搜索设置" });
-      fireEvent.change(search, { target: { value: "测试输出路径" } });
-      expect(within(nav).getByRole("button", { name: "模块" })).toHaveAttribute("aria-current", "page");
-      expect(screen.getByRole("tab", { name: "路径" })).toHaveAttribute("aria-selected", "true");
-      expect(screen.getByLabelText("测试输出路径").closest("[data-search-match]")).toBeInTheDocument();
+      const nav = screen.getByRole("navigation", { name: "Seções da Estrutura do projeto" });
+      const search = within(nav).getByRole("textbox", { name: "Pesquisar configurações" });
+      fireEvent.change(search, { target: { value: "Caminho de saída de testes" } });
+      expect(within(nav).getByRole("button", { name: "Módulos" })).toHaveAttribute("aria-current", "page");
+      expect(screen.getByRole("tab", { name: "Caminhos" })).toHaveAttribute("aria-selected", "true");
+      expect(screen.getByLabelText("Caminho de saída de testes").closest("[data-search-match]")).toBeInTheDocument();
 
       await act(async () => executeAction("file.projectStructure", "project"));
       expect(search).toHaveValue("");
-      expect(within(nav).getByRole("button", { name: "项目" })).toHaveAttribute("aria-current", "page");
+      expect(within(nav).getByRole("button", { name: "Projeto" })).toHaveAttribute("aria-current", "page");
     } finally {
       await act(async () => setLocale("en"));
     }

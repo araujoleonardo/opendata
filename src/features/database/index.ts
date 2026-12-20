@@ -345,11 +345,15 @@ export function activate(): () => void {
         icon: "plus",
         keywords: ["database", "connection", "postgres", "mysql", "sqlite"],
         when: "projectOpen",
-        run: async () => {
+        run: async ({ arg }) => {
           const current = projectRequest();
           if (!useDatabase.getState().loaded) await loadSources();
           if (!current()) return;
-          openSourceDialog(null);
+          const opts =
+            arg && typeof arg === "object" && "global" in arg
+              ? { global: Boolean((arg as { global?: unknown }).global) }
+              : undefined;
+          openSourceDialog(null, opts);
         },
       },
       {
@@ -374,11 +378,14 @@ export function activate(): () => void {
           if (!s.loaded) await loadSources();
           if (!current()) return;
           const { sources, selectedSource } = useDatabase.getState();
-          // A tree node (New ▸ Query Console) opens its data source's console.
+          // A tree node (New ▸ Query Console) or explicit source id opens its data source's console.
+          const explicit = typeof arg === "string" && arg ? arg : null;
           const node = arg && typeof arg === "object" && "kind" in arg ? nodeTarget(arg as DbNode) : null;
-          const id = node ?? selectedSource ?? (sources.length === 1 ? sources[0]!.id : null);
-          if (id) await openConsole(id, consoleStartSchema(arg, id));
-          else toolWindowService().show(DB_TOOL_WINDOW, true);
+          const id = explicit ?? node ?? selectedSource ?? (sources.length === 1 ? sources[0]!.id : null);
+          if (id) {
+            if (explicit) useDatabase.setState({ selectedSource: explicit });
+            await openConsole(id, consoleStartSchema(arg, id));
+          } else toolWindowService().show(DB_TOOL_WINDOW, true);
         },
       },
       {

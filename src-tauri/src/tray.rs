@@ -13,7 +13,9 @@ const TRAY_ID: &str = "openidea";
 fn tray_label(locale: &str, key: &str) -> String {
     let catalogs: &[(&str, &str)] = &[
         ("en", include_str!("../../src/platform/locales/en.json")),
-        ("zh", include_str!("../../src/platform/locales/zh.json")),
+        ("pt", include_str!("../../src/platform/locales/pt.json")),
+        ("es", include_str!("../../src/platform/locales/es.json")),
+        ("fr", include_str!("../../src/platform/locales/fr.json")),
     ];
     for (lang, catalog) in catalogs {
         if !locale.starts_with(lang) {

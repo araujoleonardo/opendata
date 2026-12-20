@@ -1090,7 +1090,9 @@ mod tests {
         }
         for (locale, catalog) in [
             ("en", include_str!("../../src/platform/locales/en.json")),
-            ("zh", include_str!("../../src/platform/locales/zh.json")),
+            ("pt", include_str!("../../src/platform/locales/pt.json")),
+            ("es", include_str!("../../src/platform/locales/es.json")),
+            ("fr", include_str!("../../src/platform/locales/fr.json")),
         ] {
             let catalog: serde_json::Map<String, serde_json::Value> = serde_json::from_str(catalog).unwrap();
             let missing: Vec<_> = ids.iter().filter(|id| !catalog.contains_key(&format!("menu.{id}"))).collect();

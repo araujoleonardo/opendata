@@ -53,10 +53,10 @@ const p = (name: string, path: string, branch: string | null = null): RecentProj
   openedAtMs: null,
 });
 
-async function renderWelcome() {
+async function renderWelcome(initialPage: "connections" | "projects" = "projects") {
   const view = render(
     <>
-      <WelcomeView />
+      <WelcomeView initialPage={initialPage} />
       <ContextMenuHost />
       <MessagesHost />
     </>,
@@ -368,7 +368,21 @@ describe("Welcome › navigation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Plugins" }));
     expect(screen.getByText("plugin page")).toBeTruthy();
     act(() => dispose());
-    expect(screen.getByRole("button", { name: "Projects" }).getAttribute("aria-current")).toBe("page");
+    expect(screen.getByRole("button", { name: "Connections" }).getAttribute("aria-current")).toBe("page");
+  });
+
+  it("opens on Connections by default so users can connect or create a data source without a project", async () => {
+    render(
+      <>
+        <WelcomeView />
+        <ContextMenuHost />
+        <MessagesHost />
+      </>,
+    );
+    await act(async () => {});
+    expect(screen.getByRole("button", { name: "Connections" }).getAttribute("aria-current")).toBe("page");
+    expect(screen.getAllByRole("button", { name: "New Data Source…" }).length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "Open Workspace" })).toBeTruthy();
   });
 
   it("updates the navigation and selected page name when the language changes", async () => {
@@ -377,8 +391,8 @@ describe("Welcome › navigation", () => {
       await renderWelcome();
       const nav = screen.getByRole("navigation", { name: "Welcome" });
       expect(within(nav).getByRole("button", { name: "Projects" })).toBeVisible();
-      await act(() => setLocale("zh"));
-      for (const name of ["项目", "自定义", "插件"]) {
+      await act(() => setLocale("pt"));
+      for (const name of ["Conexões", "Projetos", "Personalizar", "Plugins"]) {
         const button = within(nav).getByRole("button", { name });
         fireEvent.click(button);
         expect(button).toHaveAttribute("aria-current", "page");

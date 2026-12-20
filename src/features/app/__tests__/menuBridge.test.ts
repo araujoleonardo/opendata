@@ -359,11 +359,11 @@ describe("menu config", () => {
     expect(buildMenuConfig("macos").labels["menu.app.quit"]).toBe("Quit OpenData");
     expect(buildMenuConfig("windows").labels["menu.app.quit"]).toBe("Exit");
     expect(buildMenuConfig("windows").labels["menu.help.showLog"]).toBe("Show Log in Explorer");
-    await setLocale("zh");
-    const zh = buildMenuConfig("macos");
-    expect(zh.locale).toBe("zh");
-    expect(zh.labels["menu.file"]).toBe("文件");
-    expect(zh.labels["menu.file.save"]).toBe("全部保存");
+    await setLocale("pt");
+    const pt = buildMenuConfig("macos");
+    expect(pt.locale).toBe("pt");
+    expect(pt.labels["menu.file"]).toBe("Arquivo");
+    expect(pt.labels["menu.file.save"]).toBe("Salvar tudo");
   });
 
   it("gives keys a native menu can show as they are", () => {
@@ -452,11 +452,11 @@ describe("window-scoped menu labels", () => {
       setContext("editorPath", "untitled:Untitled-1.java");
       expect(buildMenuConfig("macos").labels["menu.build.compileFile"]).toBe("Recompile");
 
-      await setLocale("zh");
+      await setLocale("pt");
       setContext("editorPath", null);
-      expect(buildMenuConfig("macos").labels["menu.build.compileFile"]).toBe("重新编译");
+      expect(buildMenuConfig("macos").labels["menu.build.compileFile"]).toBe("Recompilar");
       setContext("editorPath", "/p/src/Main.java");
-      expect(buildMenuConfig("macos").labels["menu.build.compileFile"]).toBe("重新编译 'Main.java'");
+      expect(buildMenuConfig("macos").labels["menu.build.compileFile"]).toBe("Recompilar 'Main.java'");
     } finally {
       clearContext("editorPath");
     }

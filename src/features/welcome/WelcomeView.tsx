@@ -10,6 +10,7 @@ import { useSettingsPages } from "@/workbench/contributions";
 import { ErrorBoundary, Slot } from "@/workbench/ErrorBoundary";
 import wordmark from "@/assets/opendata-wordmark.svg";
 import darkWordmark from "@/assets/opendata-wordmark-dark.svg";
+import { ConnectionsPage } from "./ConnectionsPage";
 import { CustomizePage } from "./CustomizePage";
 import { ProjectsPage } from "./ProjectsPage";
 import { loadRecent, useRecent } from "./recent";
@@ -17,12 +18,17 @@ import { cancelReopen, useSession } from "./session";
 import styles from "./Welcome.module.css";
 import { ipcPath } from "@/platform/paths";
 
-export type WelcomePage = "projects" | "customize" | "plugins";
+export type WelcomePage = "connections" | "projects" | "customize" | "plugins";
 
 /** Settings page id contributed by the plugins feature (embedded as Welcome › Plugins). */
 const PLUGINS_PAGE = "plugins";
 
-const PAGE_LABELS = { projects: "Projects", customize: "Customize", plugins: "Plugins" } as const;
+const PAGE_LABELS = {
+  connections: "Connections",
+  projects: "Projects",
+  customize: "Customize",
+  plugins: "Plugins",
+} as const;
 
 export const GEAR_MENU: MenuItem[] = [
   { kind: "action", action: "file.settings" },
@@ -127,16 +133,16 @@ function Reopening({ location }: { location: string }) {
   );
 }
 
-export function WelcomeView() {
+export function WelcomeView({ initialPage = "connections" }: { initialPage?: WelcomePage } = {}) {
   const t = useT();
   const tx = useTx();
   const version = useRecent((s) => s.version);
   const reopening = useSession((s) => s.reopening);
   const opening = useProject((s) => s.opening);
   const Plugins = useSettingsPages((s) => s.pages.get(PLUGINS_PAGE)?.component);
-  const [page, setPage] = useState<WelcomePage>("projects");
+  const [page, setPage] = useState<WelcomePage>(initialPage);
   const dropping = useFolderDrop();
-  const shown = page === "plugins" && !Plugins ? "projects" : page;
+  const shown = page === "plugins" && !Plugins ? "connections" : page;
 
   useEffect(() => {
     void loadRecent();
@@ -156,6 +162,7 @@ export function WelcomeView() {
         </div>
         <p className={styles.tagline}>{t("app.about.tagline")}</p>
         <nav className={styles.nav} aria-label={tx("Welcome")}>
+          <NavItem id="connections" page={shown} onSelect={setPage} />
           <NavItem id="projects" page={shown} onSelect={setPage} />
           <NavItem id="customize" page={shown} onSelect={setPage} />
           {Plugins && <NavItem id="plugins" page={shown} onSelect={setPage} />}
@@ -170,6 +177,7 @@ export function WelcomeView() {
         aria-label={tx(PAGE_LABELS[shown])}
         aria-busy={opening || undefined}
       >
+        {shown === "connections" && <ConnectionsPage />}
         {shown === "projects" && <ProjectsPage />}
         {shown === "customize" && <CustomizePage />}
         {shown === "plugins" && Plugins && (

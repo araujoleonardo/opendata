@@ -330,7 +330,7 @@ const UNTRANSLATED = new Set<string>([
 ]);
 
 /** Locales that must translate every UI text; the others show English for text they lack. */
-const COMPLETE_LOCALES = new Set(["zh"]);
+const COMPLETE_LOCALES = new Set<string>();
 
 /**
  * Template literals that reach an exact lookup on purpose: the text around the

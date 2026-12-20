@@ -696,12 +696,12 @@ describe("Find in Files module picker", () => {
     useProject.setState({ project: null });
   });
 
-  it("shows module names as written in Chinese and translates only the unnamed project", async () => {
+  it("shows module names as written in Portuguese and translates only the unnamed project", async () => {
     const { _resetI18nForTests, setLocale, tx } = await import("@/platform/i18n");
-    await setLocale("zh");
+    await setLocale("pt");
     try {
-      // Precondition: the zh catalog translates these words, so a translated label would differ.
-      expect(tx("dev")).not.toBe("dev");
+      // Precondition: the pt catalog translates these words, so a translated label would differ.
+      expect(tx("test")).not.toBe("test");
       expect(tx("Project")).not.toBe("Project");
       useFindPopup.setState({ scopeTab: "module", module: "" });
       render(<FindInFilesOverlay />);
@@ -720,9 +720,9 @@ describe("Find in Files module picker", () => {
             workspace: { version: 1, name: "Workspace", projects: ["/ws/dev", "/ws/test"] },
           } as ProjectInfo,
         });
-        useFindPopup.setState({ module: "/ws/dev" });
+        useFindPopup.setState({ module: "/ws/test" });
       });
-      expect(picker).toHaveTextContent(/^dev$/);
+      expect(picker).toHaveTextContent(/^test$/);
       fireEvent.click(picker);
       expect(
         within(screen.getByRole("listbox", { name: tx("Module") }))

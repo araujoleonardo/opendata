@@ -183,6 +183,7 @@ db_create_ducklake                           trusted            project_host bin
 db_database_catalog                          trusted            project_host bindings async
 db_databases                                 trusted            project_host bindings async
 db_ddl                                       trusted            project_host bindings async
+db_default_workspace                         always             project_host bindings sync
 db_disconnect                                trusted            project_host bindings async
 db_drop_database                             trusted            project_host bindings async
 db_dump_info                                 trusted            desktop      bindings async
@@ -193,6 +194,7 @@ db_export_file                               always             desktop      bin
 db_export_table_stream                       trusted            project_host bindings async
 db_finish_console_transaction                trusted            project_host bindings async
 db_finish_transaction                        trusted            project_host bindings async
+db_global_sources                            always             project_host bindings sync
 db_history                                   trusted            project_host bindings async
 db_import_global_sources                     always             desktop      bindings async
 db_jdbc_driver_classes                       trusted            project_host bindings async

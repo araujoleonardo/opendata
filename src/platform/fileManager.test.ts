@@ -36,10 +36,10 @@ describe("file manager labels", () => {
   });
 
   it("translates the project action on every desktop platform", async () => {
-    await setLocale("zh");
-    expect(tx(revealInFileManagerLabel("macos"))).toBe("在访达中显示");
-    expect(tx(revealInFileManagerLabel("windows"))).toBe("在资源管理器中显示");
-    expect(tx(revealInFileManagerLabel("linux"))).toBe("在文件管理器中显示");
+    await setLocale("pt");
+    expect(tx(revealInFileManagerLabel("macos"))).toBe("Mostrar no Finder");
+    expect(tx(revealInFileManagerLabel("windows"))).toBe("Mostrar no Explorer");
+    expect(tx(revealInFileManagerLabel("linux"))).toBe("Mostrar nos Arquivos");
   });
 });
 
@@ -52,10 +52,10 @@ describe("showInFileManagerLabel", () => {
   });
 
   it("is translated into the platform's file manager, not Finder", async () => {
-    await setLocale("zh");
-    expect(tx(showInFileManagerLabel("macos"))).toBe("在访达中显示");
-    expect(tx(showInFileManagerLabel("windows"))).toBe("在资源管理器中显示");
-    expect(tx(showInFileManagerLabel("linux"))).toBe("在文件管理器中显示");
+    await setLocale("pt");
+    expect(tx(showInFileManagerLabel("macos"))).toBe("Mostrar no Finder");
+    expect(tx(showInFileManagerLabel("windows"))).toBe("Mostrar no Explorer");
+    expect(tx(showInFileManagerLabel("linux"))).toBe("Mostrar nos Arquivos");
   });
 });
 

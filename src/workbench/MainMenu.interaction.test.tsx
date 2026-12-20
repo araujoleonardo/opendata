@@ -276,19 +276,19 @@ describe("main menu mnemonics", () => {
     }
   });
 
-  it("keeps the mnemonic visible in Chinese labels and clears the Alt state on blur", async () => {
-    await setLocale("zh");
+  it("keeps the mnemonic visible in Portuguese labels and clears the Alt state on blur", async () => {
+    await setLocale("pt");
     try {
       await mount();
-      const file = titles().getByRole("menuitem", { name: "文件" });
-      expect(file).toHaveTextContent("文件(F)");
+      const file = titles().getByRole("menuitem", { name: "Arquivo" });
+      expect(file).toHaveTextContent("Arquivo(F)");
       fireEvent.keyDown(document.activeElement!, { key: "Alt", altKey: true });
       expect(screen.getByRole("menubar")).toHaveAttribute("data-mnemonics");
       expect(file.querySelector("u")).toHaveTextContent("F");
       fireEvent.blur(window);
       expect(screen.getByRole("menubar")).not.toHaveAttribute("data-mnemonics");
       press("f");
-      expect(await screen.findByRole("menu", { name: "文件" })).toBeInTheDocument();
+      expect(await screen.findByRole("menu", { name: "Arquivo" })).toBeInTheDocument();
     } finally {
       await act(() => setLocale("en"));
     }

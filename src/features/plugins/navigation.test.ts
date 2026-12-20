@@ -229,15 +229,23 @@ it("indexes the first files of a large project and says which plugins it limits,
   const locale = useI18n.getState().locale;
   provideNotificationService({ notify } as never);
   try {
-    await setLocale("zh");
+    await setLocale("pt");
+    useI18n.setState((s) => ({
+      texts: {
+        ...s.texts,
+        "Plugin navigation indexing truncated": "Indexação de navegação de plugins truncada",
+        "{plugins} indexed only {count} of {total} files in {name}: their Go to Declaration, Find Usages and gutter markers do not reach the other files. In the Project view, mark folders you don't need (build output, dependencies, generated code) as Excluded to fit the project within the limit.":
+          "{plugins} indexou apenas {count} de {total} arquivos em {name}: Ir para declaração, Localizar usos e marcadores de margem desses plugins não cobrirão o restante. Na visualização Projeto, marque pastas desnecessárias (saída de build, dependências, código gerado) como Excluídas para manter o projeto dentro do limite.",
+      },
+    }));
     off = startPluginNavigation();
     await vi.advanceTimersByTimeAsync(250);
     expect(mocks.index.mock.calls[0]?.[0]).toEqual(["/project/A.java"]);
     expect(notify).toHaveBeenCalledTimes(1);
     const { title, body } = notify.mock.calls[0]![0];
-    expect(tx(title)).toBe("插件导航索引已截断");
+    expect(tx(title)).toBe("Indexação de navegação de plugins truncada");
     expect(body).toBe(
-      "MyBatis 只索引了 big-demo 中 28,684 个文件里的 1 个：这些插件提供的「转到声明」「查找用法」和行号栏标记覆盖不到其余文件。可以在项目视图中把不需要的文件夹（构建输出、依赖、生成的代码）标记为「已排除」，让项目文件数降到上限以内。",
+      `MyBatis indexou apenas ${(1).toLocaleString()} de ${(28684).toLocaleString()} arquivos em big-demo: Ir para declaração, Localizar usos e marcadores de margem desses plugins não cobrirão o restante. Na visualização Projeto, marque pastas desnecessárias (saída de build, dependências, código gerado) como Excluídas para manter o projeto dentro do limite.`,
     );
     // The balloon and the OS toast look the text up again: it stays whole.
     expect(txTemplate(body)).toBe(body);

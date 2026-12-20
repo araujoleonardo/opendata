@@ -217,7 +217,7 @@ describe("C/C++ scheme attributes", () => {
 describe("doc comment scheme attributes", () => {
   it.each([
     ["en", "Doc comment", "Tag", "Tag value", "Markup"],
-    ["zh", "文档注释", "标签", "标签值", "标记"],
+    ["pt", "Comentário de documentação", "Tag", "Valor da tag", "Marcação"],
   ])("groups, previews, edits and resets doc attributes in %s", async (locale, group, tag, valueName, markup) => {
     await act(async () => {
       await setLocale(locale);
@@ -225,7 +225,9 @@ describe("doc comment scheme attributes", () => {
     try {
       act(() => stage("editor.colorScheme", "global", "editor.colorScheme", "dark"));
       schemePage("editor.colorScheme.language-defaults");
-      const preview = screen.getByLabelText(locale === "en" ? "Color scheme preview" : "配色方案预览");
+      const preview = screen.getByLabelText(
+        locale === "en" ? "Color scheme preview" : "Visualização do esquema de cores",
+      );
       for (const [sample, label, id] of [
         ["@param", tag, "docCommentTag"],
         ["id", valueName, "docCommentTagValue"],
@@ -234,12 +236,14 @@ describe("doc comment scheme attributes", () => {
         act(() => fireEvent.click(within(preview).getByText(sample!)));
         expect(screen.getAllByRole("treeitem", { name: group })).toHaveLength(1);
         expect(screen.getByRole("treeitem", { name: label, selected: true })).toBeInTheDocument();
-        act(() => fireEvent.click(screen.getByRole("checkbox", { name: locale === "en" ? "Bold" : "粗体" })));
-        act(() => fireEvent.click(screen.getByRole("checkbox", { name: locale === "en" ? "Italic" : "斜体" })));
+        act(() => fireEvent.click(screen.getByRole("checkbox", { name: locale === "en" ? "Bold" : "Negrito" })));
+        act(() => fireEvent.click(screen.getByRole("checkbox", { name: locale === "en" ? "Italic" : "Itálico" })));
         expect(value("colorOverrides")).toMatchObject({ dark: { [id!]: { bold: true, italic: true } } });
       }
       act(() =>
-        fireEvent.click(screen.getByRole("button", { name: locale === "en" ? "Restore Defaults" : "恢复默认值" })),
+        fireEvent.click(
+          screen.getByRole("button", { name: locale === "en" ? "Restore Defaults" : "Restaurar padrões" }),
+        ),
       );
       expect(value("colorOverrides")).toEqual({});
     } finally {
@@ -251,16 +255,16 @@ describe("doc comment scheme attributes", () => {
 });
 
 describe("Go scheme attributes", () => {
-  it("translates the attribute tree and preview selection in Chinese", async () => {
+  it("translates the attribute tree and preview selection in Portuguese", async () => {
     await act(async () => {
-      await setLocale("zh");
+      await setLocale("pt");
     });
     try {
       schemePage("editor.colorScheme.go");
-      expect(screen.getByRole("treeitem", { name: "标识符" })).toBeInTheDocument();
-      const preview = screen.getByLabelText("配色方案预览");
+      expect(screen.getByRole("treeitem", { name: "Identificadores" })).toBeInTheDocument();
+      const preview = screen.getByLabelText("Visualização do esquema de cores");
       act(() => fireEvent.click(within(preview).getByText("fmt")));
-      expect(screen.getByRole("treeitem", { name: "包引用" })).toHaveAttribute("aria-selected", "true");
+      expect(screen.getByRole("treeitem", { name: "Referência de pacote" })).toHaveAttribute("aria-selected", "true");
     } finally {
       await act(async () => {
         await setLocale("en");

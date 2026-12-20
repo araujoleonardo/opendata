@@ -165,7 +165,7 @@ describe("customEditor.toolbar", () => {
     const TabActions = wrapper!.tabActions!;
 
     // Plugin titles remain verbatim even under a non-English UI locale ("Refresh" stays "Refresh").
-    await setLocale("zh");
+    await setLocale("pt");
 
     render(
       <>
@@ -205,9 +205,9 @@ describe("customEditor.toolbar", () => {
     expect(screen.getByRole("button", { name: "Run Solution" })).toBeTruthy();
 
     // Switching to Preview Only hides the toolbar; Editor Only keeps it visible.
-    fireEvent.click(screen.getByRole("button", { name: /仅Statement|Statement Only/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Apenas Statement|Statement Only/ }));
     expect(screen.queryByRole("button", { name: "Run Solution" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /仅编辑器|Editor Only/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Somente editor|Editor Only/ }));
     expect(screen.getByRole("button", { name: "Run Solution" })).toBeTruthy();
   });
 

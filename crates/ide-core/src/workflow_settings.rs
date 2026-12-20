@@ -459,8 +459,56 @@ impl Default for LogLevelColors {
     }
 }
 
-/// Database settings: Query Execution and SQL Resolution Scopes.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, Type)]
+fn default_true() -> bool {
+    true
+}
+
+fn default_max_result_tabs() -> u32 {
+    12
+}
+
+fn default_page_size() -> u32 {
+    500
+}
+
+fn default_null_text() -> String {
+    "NULL".into()
+}
+
+fn default_csv_delimiter() -> String {
+    ",".into()
+}
+
+fn default_history_limit() -> u32 {
+    500
+}
+
+fn default_auto_introspect_hours() -> u32 {
+    24
+}
+
+/// Database › Query Execution: what runs when the caret is inside a statement.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum DatabaseExecuteScope {
+    #[default]
+    Statement,
+    All,
+    Ask,
+}
+
+/// Database › CSV Formats: when values are wrapped in quotes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum DatabaseCsvQuote {
+    #[default]
+    WhenNeeded,
+    Always,
+    Never,
+}
+
+/// Database settings: Query Execution, Data Editor and Viewer, CSV Formats, SQL Dialects and Resolution Scopes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
 #[serde(default, rename_all = "camelCase")]
 pub struct DatabaseSettings {
     /// A console's result sets show under the statements that produced them, in the editor,
@@ -468,12 +516,79 @@ pub struct DatabaseSettings {
     pub in_editor_results: bool,
     /// The tool window that receives SQL query output and plans.
     pub output_destination: DatabaseOutputDestination,
-    /// Languages & Frameworks › SQL Resolution Scopes: the data source SQL in a file or folder
+    /// What executes when invoking Run at the caret without a selection.
+    pub execute_scope: DatabaseExecuteScope,
+    /// Warn before running destructive statements (DELETE/UPDATE without WHERE, DROP, TRUNCATE).
+    #[serde(default = "default_true")]
+    pub confirm_unsafe_queries: bool,
+    /// Query execution timeout in seconds (0 disables the timeout).
+    pub query_timeout_sec: u32,
+    /// Maximum number of unpinned result tabs kept per console.
+    #[serde(default = "default_max_result_tabs")]
+    pub max_result_tabs: u32,
+    /// Default number of rows fetched per page in the table editor and query results.
+    #[serde(default = "default_page_size")]
+    pub page_size: u32,
+    /// Text shown in the grid for SQL NULL values.
+    #[serde(default = "default_null_text")]
+    pub null_text: String,
+    /// Submit cell edits immediately instead of batching them until Submit.
+    pub submit_immediately: bool,
+    /// Sort table pages server-side with ORDER BY when clicking column headers.
+    #[serde(default = "default_true")]
+    pub sort_via_order_by: bool,
+    /// Default field separator for CSV export and import.
+    #[serde(default = "default_csv_delimiter")]
+    pub csv_delimiter: String,
+    /// Treat the first row of CSV files as column headers.
+    #[serde(default = "default_true")]
+    pub csv_first_row_header: bool,
+    /// Quoting mode for CSV fields.
+    pub csv_quote_values: DatabaseCsvQuote,
+    /// Representation of SQL NULL values in CSV exports.
+    pub csv_null_text: String,
+    /// Maximum number of entries kept in query history.
+    #[serde(default = "default_history_limit")]
+    pub history_limit: u32,
+    /// Refresh saved catalogs automatically after this many hours.
+    #[serde(default = "default_auto_introspect_hours")]
+    pub auto_introspect_hours: u32,
+    /// Open the default database workspace directly on startup instead of the Welcome screen.
+    pub open_default_workspace_on_startup: bool,
+    /// Database › SQL Resolution Scopes: the data source SQL in a file or folder
     /// resolves against (completion, inspections, navigation), most specific path first.
     pub resolution_scopes: Vec<SqlResolutionScope>,
     pub global_sql_dialect: Option<SqlFileDialect>,
     pub project_sql_dialect: Option<SqlFileDialect>,
     pub sql_dialect_rules: Vec<SqlDialectRule>,
+}
+
+impl Default for DatabaseSettings {
+    fn default() -> Self {
+        Self {
+            in_editor_results: false,
+            output_destination: DatabaseOutputDestination::default(),
+            execute_scope: DatabaseExecuteScope::default(),
+            confirm_unsafe_queries: true,
+            query_timeout_sec: 0,
+            max_result_tabs: default_max_result_tabs(),
+            page_size: default_page_size(),
+            null_text: default_null_text(),
+            submit_immediately: false,
+            sort_via_order_by: true,
+            csv_delimiter: default_csv_delimiter(),
+            csv_first_row_header: true,
+            csv_quote_values: DatabaseCsvQuote::default(),
+            csv_null_text: String::new(),
+            history_limit: default_history_limit(),
+            auto_introspect_hours: default_auto_introspect_hours(),
+            open_default_workspace_on_startup: false,
+            resolution_scopes: Vec::new(),
+            global_sql_dialect: None,
+            project_sql_dialect: None,
+            sql_dialect_rules: Vec::new(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]

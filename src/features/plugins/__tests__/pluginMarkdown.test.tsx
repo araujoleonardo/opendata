@@ -65,11 +65,11 @@ function makeCatalog(overrides: Partial<CatalogPlugin> = {}): CatalogPlugin {
     name: "Catalog Plugin",
     version: "1.0.0",
     description: "## Features\n\n- Fast\n- Safe",
-    descriptionLocales: { "zh-CN": "## 功能\n\n- 快速\n- 安全" },
+    descriptionLocales: { "pt-BR": "## Recursos\n\n- Rápido\n- Seguro" },
     authors: ["Acme"],
     homepage: null,
     changeNotes: "### 1.0.0\n\n- Initial release",
-    changeNotesLocales: { "zh-CN": "### 1.0.0\n\n- 首次发布" },
+    changeNotesLocales: { "pt-BR": "### 1.0.0\n\n- Lançamento inicial" },
     icon: null,
     path: "/catalog/acme.catalog",
     hasCode: false,
@@ -86,7 +86,7 @@ function makeMarket(overrides: Partial<MarketPlugin> = {}): MarketPlugin {
     name: "Market Plugin",
     version: "2.0.0",
     description: "See [docs](https://example.com/docs).",
-    descriptionLocales: { "zh-CN": "查看 [文档](https://example.com/zh)。" },
+    descriptionLocales: { "pt-BR": "Veja a [documentação](https://example.com/pt)." },
     authors: ["Acme"],
     publisher: "acme",
     publisherName: "Acme",
@@ -98,7 +98,7 @@ function makeMarket(overrides: Partial<MarketPlugin> = {}): MarketPlugin {
     icon: null,
     homepage: null,
     notes: "- Added **Markdown** support",
-    notesLocales: { "zh-CN": "- 新增 **Markdown** 支持" },
+    notesLocales: { "pt-BR": "- Adicionado suporte a **Markdown**" },
     downloads: 100,
     featured: false,
     suggest: [],
@@ -185,13 +185,13 @@ describe("renderPluginMarkdown", () => {
 
 describe("localizePluginText", () => {
   it("picks exact tag, language tag, and falls back to English base", () => {
-    const locales = { "zh-CN": "简体", fr: "Français" };
+    const locales = { "pt-BR": "Português", fr: "Français" };
     expect(localizePluginText("English", locales, "en")).toBe("English");
-    expect(localizePluginText("English", locales, "zh")).toBe("简体");
+    expect(localizePluginText("English", locales, "pt")).toBe("Português");
     expect(localizePluginText("English", locales, "fr")).toBe("Français");
-    expect(localizePluginText("English", locales, "ko")).toBe("English");
-    expect(localizePluginText("English", {}, "zh")).toBe("English");
-    expect(localizePluginText(null, locales, "ko")).toBeNull();
+    expect(localizePluginText("English", locales, "es")).toBe("English");
+    expect(localizePluginText("English", {}, "pt")).toBe("English");
+    expect(localizePluginText(null, locales, "es")).toBeNull();
   });
 });
 
@@ -227,11 +227,11 @@ describe("PluginsPage Markdown and locale switching", () => {
         makePlugin({
           description: "## Features\n\n- **Fast** search\n- See [docs](https://example.com/en)",
           descriptionLocales: {
-            "zh-CN": "## 功能\n\n- **快速** 搜索\n- 查看 [文档](https://example.com/zh)",
+            "pt-BR": "## Recursos\n\n- Pesquisa **rápida**\n- Veja a [documentação](https://example.com/pt)",
           },
           changeNotes: "### 1.0.0\n\n- Added `markdown` rendering",
           changeNotesLocales: {
-            "zh-CN": "### 1.0.0\n\n- 支持 `markdown` 渲染",
+            "pt-BR": "### 1.0.0\n\n- Adicionada renderização de `markdown`",
           },
         }),
       ]),
@@ -246,16 +246,16 @@ describe("PluginsPage Markdown and locale switching", () => {
     await user.click(enLink);
     expect(openExternalMock).toHaveBeenCalledWith("https://example.com/en");
 
-    // Switch UI language to Simplified Chinese
+    // Switch UI language to Portuguese
     await act(async () => {
-      await setLocale("zh");
+      await setLocale("pt");
     });
-    expect(screen.getByRole("heading", { level: 2, name: "功能" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "文档" })).toHaveAttribute("href", "https://example.com/zh");
+    expect(screen.getByRole("heading", { level: 2, name: "Recursos" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "documentação" })).toHaveAttribute("href", "https://example.com/pt");
 
-    // Switch to What's New tab (localized to "新功能" in zh) — shows Chinese release notes
-    await user.click(screen.getByRole("tab", { name: "新功能" }));
-    expect(screen.getByText(/支持/)).toBeInTheDocument();
+    // Switch to What's New tab (localized to "Novidades" in pt) — shows Portuguese release notes
+    await user.click(screen.getByRole("tab", { name: "Novidades" }));
+    expect(screen.getByText(/Adicionada renderização/)).toBeInTheDocument();
     expect(screen.getByText("markdown").tagName).toBe("CODE");
 
     // Unsupported language falls back to English
@@ -277,13 +277,13 @@ describe("PluginsPage Markdown and locale switching", () => {
 
     expect(screen.getByRole("link", { name: "docs" })).toBeInTheDocument();
     await act(async () => {
-      await setLocale("zh");
+      await setLocale("pt");
     });
-    await waitFor(() => expect(screen.getByRole("link", { name: "文档" })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("link", { name: "documentação" })).toBeInTheDocument());
 
-    await user.click(screen.getByRole("tab", { name: "新功能" }));
+    await user.click(screen.getByRole("tab", { name: "Novidades" }));
     expect(screen.getByText("Markdown").tagName).toBe("STRONG");
-    expect(screen.getByText(/新增/)).toBeInTheDocument();
+    expect(screen.getByText(/Adicionado suporte/)).toBeInTheDocument();
   });
 
   it("renders localized Markdown for local catalog plugins", async () => {
@@ -295,11 +295,11 @@ describe("PluginsPage Markdown and locale switching", () => {
 
     expect(screen.getByRole("heading", { level: 2, name: "Features" })).toBeInTheDocument();
     await act(async () => {
-      await setLocale("zh");
+      await setLocale("pt");
     });
-    expect(screen.getByRole("heading", { level: 2, name: "功能" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Recursos" })).toBeInTheDocument();
 
-    await user.click(screen.getByRole("tab", { name: "新功能" }));
-    expect(screen.getByText("首次发布")).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Novidades" }));
+    expect(screen.getByText("Lançamento inicial")).toBeInTheDocument();
   });
 });

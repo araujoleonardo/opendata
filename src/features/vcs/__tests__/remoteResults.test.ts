@@ -337,9 +337,9 @@ describe("push result notification", () => {
   });
 
   it("is translated as a whole, count included", async () => {
-    await setLocale("zh");
+    await setLocale("pt");
     branch = { upstream: "origin/main", ahead: 3 };
-    expect(await pushTitle()).toBe("已推送 3 个提交到 origin/main");
+    expect(await pushTitle()).toBe("3 commits enviados para origin/main");
   });
 });
 
@@ -358,10 +358,10 @@ describe("Update Project result notification", () => {
   });
 
   it("translates the counts inside the sentence", async () => {
-    await setLocale("zh");
+    await setLocale("pt");
     pulled = { files: 3, commits: 2 };
     // Notification titles are translated as they are shown.
-    expect(txTemplate(await updateTitle())).toBe("已在 2 个提交中更新 3 个文件");
+    expect(txTemplate(await updateTitle())).toBe("3 arquivos atualizado em 2 commits");
   });
 
   it("skips the descendants of a failed repository and updates other roots", async () => {

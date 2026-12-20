@@ -360,9 +360,9 @@ describe("creating scratch files", () => {
       // Relabelled in place: the root never leaves the tree (that would collapse it).
       const labels: (string | undefined)[] = [];
       const unsubscribe = useProjectViewRoots.subscribe(() => labels.push(label()));
-      await setLocale("zh");
+      await setLocale("pt");
       unsubscribe();
-      expect(label()).toBe("临时文件");
+      expect(label()).toBe("Rascunhos");
       expect(labels).not.toContain(undefined);
     } finally {
       await setLocale("en");

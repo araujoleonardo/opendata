@@ -644,9 +644,9 @@ describe("Built-in executable overrides", () => {
     expect(screen.getByRole("option", { name: "Claude Code" })).toBeInTheDocument();
     try {
       await act(async () => {
-        await setLocale("zh");
+        await setLocale("pt");
       });
-      expect(screen.getByRole("option", { name: "Codex 未找到" })).toBeInTheDocument();
+      expect(screen.getByRole("option", { name: "Codex Não encontrado" })).toBeInTheDocument();
       await act(async () => {
         await setLocale("en");
       });

@@ -4,6 +4,7 @@ import { onLanguageListChanged } from "@/platform/languageList";
 import { registerSettingsPage, registerSettingsPages, type SettingsPageContribution } from "@/workbench/contributions";
 import { BEHAVIOR_PAGES } from "./behavior";
 import { BUILTIN_PAGES as CORE_PAGES } from "./builtins";
+import { DATABASE_PAGES } from "./database";
 import { EDITOR_PAGES, codeStyleLanguagePages } from "./editor";
 import { MCP_SERVER_PAGE } from "./mcpServer";
 import { preloadBuiltinPage } from "./lazyPage";
@@ -25,6 +26,7 @@ const BUILTIN_PAGES = [
   SETTINGS_SYNC_PAGE,
   ...CORE_PAGES,
   ...EDITOR_PAGES,
+  ...DATABASE_PAGES,
   ...VCS_PAGES,
   ...TOOLS_PAGES,
   ...SSH_PAGES,

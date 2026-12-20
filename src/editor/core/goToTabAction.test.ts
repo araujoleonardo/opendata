@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { executeAction, getAction } from "@/platform/actions";
 import englishText from "@/platform/locales/text/en.json";
-import chineseText from "@/platform/locales/text/zh.json";
+import portugueseText from "@/platform/locales/text/pt.json";
 import { registerEditorActions } from "./actions";
 import { editorController, useTabs } from "./controller";
 import { initialTabsState } from "./model/tabs";
@@ -46,7 +46,7 @@ describe("Window › Select Tab N", () => {
     for (const id of actions) {
       const title = getAction(id)!.title;
       expect(englishText).toHaveProperty([title], title);
-      expect(chineseText).toHaveProperty([title], expect.any(String));
+      expect(portugueseText).toHaveProperty([title], expect.any(String));
     }
   });
 
