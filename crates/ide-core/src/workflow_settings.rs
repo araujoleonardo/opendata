@@ -514,6 +514,8 @@ pub struct DatabaseSettings {
     /// A console's result sets show under the statements that produced them, in the editor,
     /// instead of in the output window's result tabs.
     pub in_editor_results: bool,
+    /// Keep earlier result tabs when a console opens a new result.
+    pub open_results_in_new_tab: bool,
     /// The tool window that receives SQL query output and plans.
     pub output_destination: DatabaseOutputDestination,
     /// What executes when invoking Run at the caret without a selection.
@@ -567,6 +569,7 @@ impl Default for DatabaseSettings {
     fn default() -> Self {
         Self {
             in_editor_results: false,
+            open_results_in_new_tab: false,
             output_destination: DatabaseOutputDestination::default(),
             execute_scope: DatabaseExecuteScope::default(),
             confirm_unsafe_queries: true,

@@ -1,0 +1,123 @@
+name: Prepare Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Version increment
+        required: true
+        type: choice
+        default: patch
+        options: [patch, minor, major]
+  pull_request:
+    branches: [main]
+    types: [closed]
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    concurrency:
+      group: prepare-stable-release
+    permissions:
+      contents: write
+      pull-requests: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: main }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 22 }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with: { version: 11 }
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - name: Open the release pull request
+        env:
+          BUMP: ${{ inputs.bump }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          existing="$(gh pr list --base main --json headRefName,isCrossRepository,url \
+            --jq '.[] | select(.isCrossRepository == false and (.headRefName | startswith("release/stable/"))) | .url')"
+          if [ -n "$existing" ]; then
+            echo "::error::A release pull request is already open: $existing"
+            exit 1
+          fi
+
+          pnpm release:prepare "$BUMP"
+          version="$(jq -er .version src-tauri/tauri.conf.json)"
+          branch="release/stable/v$version-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+
+          git switch -c "$branch"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- Cargo.toml Cargo.lock package.json src-tauri/tauri.conf.json sdk/rust/openidea-plugin/tests/api/released
+          git commit -m "chore: v$version"
+          git push origin "HEAD:refs/heads/$branch"
+          gh pr create --base main --head "$branch" --title "chore: v$version" --body-file - <<EOF_PR
+          Prepare OpenData v$version. Merging this pull request tags the merged commit and starts the installer builds.
+
+          ## How it was verified
+
+          \`pnpm release:prepare $BUMP\` completed and synchronized the release version across the project manifests.
+          No visible change.
+          EOF_PR
+
+  tag:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.merged &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login == 'github-actions[bot]' &&
+      startsWith(github.event.pull_request.head.ref, 'release/stable/')
+    concurrency:
+      group: tag-stable-release
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.name }}
+    steps:
+      - id: tag
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const pr = context.payload.pull_request;
+            const version = /^release\/stable\/(v\d+\.\d+\.\d+)-\d+-\d+$/.exec(pr.head.ref);
+            const sha = pr.merge_commit_sha;
+            if (!version || !sha) throw new Error('Invalid stable release pull request');
+            const tag = version[1];
+
+            const files = await Promise.all(['package.json', 'src-tauri/tauri.conf.json'].map(async (path) => {
+              const { data } = await github.rest.repos.getContent({ owner, repo, path, ref: sha });
+              return JSON.parse(Buffer.from(data.content, 'base64').toString('utf8')).version;
+            }));
+            if (files.some((version) => `v${version}` !== tag)) {
+              throw new Error(`Merged app versions do not match ${tag}`);
+            }
+
+            const existing = await github.rest.git.getRef({ owner, repo, ref: `tags/${tag}` })
+              .catch((error) => {
+                if (error.status !== 404) throw error;
+                return null;
+              });
+            if (!existing) {
+              await github.rest.git.createRef({ owner, repo, ref: `refs/tags/${tag}`, sha });
+            } else if (existing.data.object.sha !== sha) {
+              throw new Error(`${tag} already points to a different commit`);
+            }
+            core.setOutput('name', tag);
+
+  release:
+    needs: tag
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.tag.outputs.tag }}
+    secrets: inherit

@@ -2215,9 +2215,8 @@ export type ConfirmUnsafe = (statement: SqlStatement, unsafe: UnsafeStatement) =
 /**
  * Runs the statement at `from` (or the selection `from..to`, UTF-16 offsets)
  * of console `path` on its data source. Result sets open as `Result N` tabs
- * of the Services view, replacing the console's unpinned ones; everything is
- * logged to its Output tab; returns the outcomes (errors included) for the
- * editor's marks.
+ * and replace the console's unpinned results by default. Every statement is
+ * logged to the Output tab. Returns the outcomes for the editor's marks.
  */
 export async function executeConsole(
   path: string,
@@ -2254,7 +2253,9 @@ export async function executeConsole(
   let schemaChanged = false;
   let statementCancelled = false;
   let deliveryIncomplete = false;
-  const inline = inEditorResults();
+  const settings = useProject.getState().settings;
+  const inline = inEditorResults(settings);
+  const openResultsInNewTab = settings?.database?.openResultsInNewTab === true;
   try {
     const statements = await consoleStatements(id, text, from, to, confirmUnsafe);
     if (!current() || preparingConsoles.get(path) !== request || !statements.length) return [];
@@ -2377,14 +2378,15 @@ export async function executeConsole(
       const tabs = s.results.filter((tab) => resultIds.has(tab.id));
       let results = s.results;
       if (tabs.length) {
-        results = finished
-          ? replaceResults(
-              s.results.filter((tab) => !resultIds.has(tab.id)),
-              path,
-              tabs,
-              resultIds,
-            )
-          : capResults(s.results, resultIds);
+        results =
+          finished && !openResultsInNewTab
+            ? replaceResults(
+                s.results.filter((tab) => !resultIds.has(tab.id)),
+                path,
+                tabs,
+                resultIds,
+              )
+            : capResults(s.results, resultIds);
       }
       return {
         running,

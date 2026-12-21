@@ -1064,6 +1064,31 @@ describe("result tab reuse (IDEA: new results replace the console's unpinned tab
     expect(runNumber(titles()[0]!)).toBe(runNumber(titles()[1]!) + 1);
   });
 
+  it("keeps earlier results when opening new tabs, up to the configured limit", async () => {
+    const { settings } = useProject.getState();
+    useProject.setState({
+      settings: {
+        ...settings,
+        database: { ...settings?.database, openResultsInNewTab: true, maxResultTabs: 2 },
+      } as typeof settings,
+    });
+    try {
+      await runIn("a.sql", "SELECT 1");
+      const [first] = ids();
+      await runIn("a.sql", "SELECT 2");
+      const [, second] = ids();
+      expect(strip()).toEqual(["a.sql:SELECT 1", "a.sql:SELECT 2"]);
+      expect(ids()[0]).toBe(first);
+
+      await runIn("a.sql", "SELECT 3");
+      expect(strip()).toEqual(["a.sql:SELECT 2", "a.sql:SELECT 3"]);
+      expect(ids()[0]).toBe(second);
+      expect(useDatabase.getState().activeResult).toBe(ids()[1]);
+    } finally {
+      useProject.setState({ settings });
+    }
+  });
+
   it("opens one tab per result set of a batch, numbered per execution, and a single run replaces them all", async () => {
     await runIn("a.sql", "SELECT 1; SELECT 2; SELECT 3");
     const n = runNumber(titles()[0]!);

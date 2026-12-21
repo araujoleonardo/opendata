@@ -2991,6 +2991,17 @@ mod tests {
     }
 
     #[test]
+    fn database_open_results_in_new_tab_defaults_off_and_round_trips() {
+        let old: Settings = serde_json::from_str(r#"{"database":{"inEditorResults":true}}"#).unwrap();
+        assert!(!old.database.open_results_in_new_tab);
+
+        let enabled: Settings = serde_json::from_str(r#"{"database":{"openResultsInNewTab":true}}"#).unwrap();
+        assert!(enabled.database.open_results_in_new_tab);
+        let saved = serde_json::to_value(&enabled).unwrap();
+        assert_eq!(saved["database"]["openResultsInNewTab"], true);
+    }
+
+    #[test]
     fn window_close_settings_default_off_and_round_trip() {
         for old in [r#"{}"#, r#"{"general":{"confirmExit":false}}"#] {
             let settings: Settings = serde_json::from_str(old).unwrap();

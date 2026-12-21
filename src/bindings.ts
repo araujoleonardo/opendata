@@ -6938,6 +6938,8 @@ export type DatabaseSettings = {
 	 *  instead of in the output window's result tabs.
 	 */
 	inEditorResults?: boolean,
+	/**  Keep earlier result tabs when a console opens a new result. */
+	openResultsInNewTab?: boolean,
 	/**  The tool window that receives SQL query output and plans. */
 	outputDestination?: DatabaseOutputDestination,
 	/**  What executes when invoking Run at the caret without a selection. */

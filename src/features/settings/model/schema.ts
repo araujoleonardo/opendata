@@ -100,6 +100,7 @@ export interface ValidSettings extends WorkflowSettings {
   /** Database › Query Execution, Data Editor and Viewer, CSV Formats, Other. */
   database: ReturnType<typeof validateSqlDialectSettings> & {
     inEditorResults: boolean;
+    openResultsInNewTab: boolean;
     outputDestination: "databaseOutput" | "services";
     executeScope: "statement" | "all" | "ask";
     confirmUnsafeQueries: boolean;
@@ -269,6 +270,7 @@ export const DEFAULT_SETTINGS: ValidSettings = {
   fileColors: DEFAULT_FILE_COLORS,
   database: {
     inEditorResults: false,
+    openResultsInNewTab: false,
     outputDestination: "databaseOutput",
     executeScope: "statement",
     confirmUnsafeQueries: true,
@@ -569,6 +571,7 @@ export function validateSettings(raw: Settings | unknown): ValidSettings {
     database: {
       ...validateSqlDialectSettings(root.database),
       inEditorResults: bool(obj(root.database).inEditorResults, d.database.inEditorResults),
+      openResultsInNewTab: bool(obj(root.database).openResultsInNewTab, d.database.openResultsInNewTab),
       outputDestination:
         obj(root.database).outputDestination === "services" ? "services" : d.database.outputDestination,
       executeScope: oneOf(

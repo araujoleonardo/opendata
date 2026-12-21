@@ -19,6 +19,15 @@ export function parseVersion(arg: string | undefined): string {
   return version;
 }
 
+export function releaseVersion(current: string, requested: string | undefined): string {
+  const part = ["major", "minor", "patch"].findIndex((bump) => bump === requested);
+  if (part < 0) return parseVersion(requested);
+  return parseVersion(current)
+    .split(".")
+    .map((value, index) => (index < part ? Number(value) : index === part ? Number(value) + 1 : 0))
+    .join(".");
+}
+
 function compare(a: string, b: string): number {
   const [x, y] = [a, b].map((v) => v.split(".").map(Number));
   for (let i = 0; i < 3; i++) if (x![i] !== y![i]) return x![i]! - y![i]!;
@@ -84,8 +93,8 @@ export function edit(path: string, change: (text: string) => string) {
 
 function main() {
   const root = fileURLToPath(new URL("..", import.meta.url));
-  const version = parseVersion(process.argv[2]);
   const current = cargoVersion(readFileSync(join(root, "Cargo.toml"), "utf8"));
+  const version = releaseVersion(current, process.argv[2]);
   if (compare(version, current) <= 0) throw new Error(`${version} is not newer than the current ${current}`);
 
   edit(join(root, "Cargo.toml"), (text) => setCargoVersion(text, version));

@@ -5153,6 +5153,7 @@
   "Output and Results": "Output and Results",
   "Show query results in editor": "Show query results in editor",
   "Display result grids beneath the SQL statements that produced them instead of only in the Database Output tool window.": "Display result grids beneath the SQL statements that produced them instead of only in the Database Output tool window.",
+  "Open results in new tab": "Open results in new tab",
   "Maximum unpinned result tabs": "Maximum unpinned result tabs",
   "Data Editor and Viewer": "Data Editor and Viewer",
   "Data Loading": "Data Loading",

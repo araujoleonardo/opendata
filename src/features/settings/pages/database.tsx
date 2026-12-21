@@ -70,6 +70,11 @@ export const DATABASE_PAGES: PageSpec[] = [
             hint: "Display result grids beneath the SQL statements that produced them instead of only in the Database Output tool window.",
           },
           {
+            kind: "toggle",
+            key: "database.openResultsInNewTab",
+            label: "Open results in new tab",
+          },
+          {
             kind: "number",
             key: "database.maxResultTabs",
             label: "Maximum unpinned result tabs",

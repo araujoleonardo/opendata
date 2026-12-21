@@ -8,6 +8,7 @@ import {
   apiVersion,
   cargoVersion,
   parseVersion,
+  releaseVersion,
   setCargoVersion,
   setJsonVersion,
   syncApiSnapshot,
@@ -36,6 +37,15 @@ describe("versions", () => {
     expect(parseVersion("v0.1.38")).toBe("0.1.38");
     expect(() => parseVersion("0.1")).toThrow();
     expect(() => parseVersion(undefined)).toThrow();
+  });
+
+  it.each([
+    ["patch", "1.2.4"],
+    ["minor", "1.3.0"],
+    ["major", "2.0.0"],
+    ["v3.4.5", "3.4.5"],
+  ])("resolves %s to %s", (requested, expected) => {
+    expect(releaseVersion("1.2.3", requested)).toBe(expected);
   });
 
   it("changes only the workspace version in Cargo.toml", () => {

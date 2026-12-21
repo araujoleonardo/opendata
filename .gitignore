@@ -17,6 +17,7 @@ dist-ssr
 # Editor directories and files
 .vscode
 .idea
+.openidea
 .DS_Store
 *.suo
 *.ntvs*
