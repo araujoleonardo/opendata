@@ -655,6 +655,8 @@ const FUNCTIONS: Record<SqlDriver, SqlFunction[]> = {
     f("dense_rank", "", "bigint"),
     f("lag", "value, offset, default"),
     f("lead", "value, offset, default"),
+    f("pg_backend_pid", "", "integer"),
+    f("pg_cancel_backend", "pid integer", "boolean"),
     f("pg_size_pretty", "bigint", "text"),
   ],
   mysql: [

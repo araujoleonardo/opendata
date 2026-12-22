@@ -2011,6 +2011,13 @@ impl DbManager {
             if let Some(scope) = rest {
                 rows.extend(pool.rows(&sql::completion_columns(driver, scope), MAX_META_ROWS).await?);
             }
+            if driver == DbDriver::Postgres {
+                // System relations have their own budget so they cannot displace application tables.
+                let schemas: Vec<_> =
+                    ["pg_catalog", "information_schema"].into_iter().filter(|name| *name != default_schema).collect();
+                let scope = sql::CompletionScope::Selected(&schemas);
+                rows.extend(pool.rows(&sql::completion_columns(driver, scope), MAX_META_ROWS).await?);
+            }
         }
         for r in rows {
             let mut it = r.into_iter().map(Option::unwrap_or_default);

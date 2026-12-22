@@ -164,27 +164,6 @@ pub static TOOLS: &[ToolSpec] = &[
         needs: &[],
     },
     ToolSpec {
-        name: "sqruff",
-        display: "sqruff (SQL Linter & Formatter)",
-        kind: LanguageServer,
-        commands: &["sqruff"],
-        method: Method::Release {
-            source: ReleaseSource::GitHub { repo: "quarylabs/sqruff" },
-            assets: &[
-                rule(Mac, Arm64, "sqruff-darwin-aarch64.tar.gz"),
-                rule(Mac, X64, "sqruff-darwin-x86_64.tar.gz"),
-                rule(Linux, Arm64, "sqruff-linux-aarch64-musl.tar.gz"),
-                rule(Linux, X64, "sqruff-linux-x86_64-musl.tar.gz"),
-                rule(Windows, X64, "sqruff-windows-x86_64.zip"),
-            ],
-            locate: &["sqruff"],
-        },
-        fallback: None,
-        version: ver("sqruff"),
-        homepage: "https://github.com/quarylabs/sqruff",
-        needs: &[],
-    },
-    ToolSpec {
         name: "vscode-json-language-server",
         display: "JSON Language Server",
         kind: LanguageServer,
@@ -446,26 +425,6 @@ mod tests {
             (Windows, X64, "postgres-language-server_x86_64-pc-windows-msvc.exe"),
         ] {
             assert_eq!(select_asset(&pgls_names, pgls.asset_rules(), Platform { os, arch }), Some(expected));
-        }
-
-        let sqruff = find("sqruff").unwrap();
-        let sqruff_names = [
-            "sqruff-darwin-aarch64.tar.gz",
-            "sqruff-darwin-aarch64.tar.gz.sha256",
-            "sqruff-darwin-x86_64.tar.gz",
-            "sqruff-linux-aarch64-musl.tar.gz",
-            "sqruff-linux-x86_64-musl.tar.gz",
-            "sqruff-windows-x86_64.zip",
-            "sqruff.vsix",
-        ];
-        for (os, arch, expected) in [
-            (Mac, Arm64, "sqruff-darwin-aarch64.tar.gz"),
-            (Mac, X64, "sqruff-darwin-x86_64.tar.gz"),
-            (Linux, Arm64, "sqruff-linux-aarch64-musl.tar.gz"),
-            (Linux, X64, "sqruff-linux-x86_64-musl.tar.gz"),
-            (Windows, X64, "sqruff-windows-x86_64.zip"),
-        ] {
-            assert_eq!(select_asset(&sqruff_names, sqruff.asset_rules(), Platform { os, arch }), Some(expected));
         }
 
         let sqls = find("sqls").unwrap();

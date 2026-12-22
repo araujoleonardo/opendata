@@ -97,6 +97,11 @@ const sf: DbCompletion = {
 
 const labels = (c: SqlCandidate[], kind?: string) => c.filter((x) => !kind || x.kind === kind).map((x) => x.label);
 
+it("suggests PostgreSQL backend functions in expressions", () => {
+  expect(labels(complete("select pg_cancel_|", "postgres"), "function")).toContain("pg_cancel_backend");
+  expect(labels(complete("select pg_backend_|", "postgres"), "function")).toContain("pg_backend_pid");
+});
+
 describe("DuckDB SQL", () => {
   it("recognizes FROM-first query blocks and keeps their source columns in scope", () => {
     expect(statementStarters("duckdb")).toContain("FROM");

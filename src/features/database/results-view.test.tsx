@@ -1101,6 +1101,22 @@ describe("result tab reuse (IDEA: new results replace the console's unpinned tab
     expect(titles()).toEqual([`Result ${n + 2}`, `Result ${n + 2}-2`]);
   });
 
+  it("restarts numbering after the last result tab closes", async () => {
+    await runIn("a.sql", "SELECT 1");
+    const first = ids()[0]!;
+    await runIn("b.sql", "SELECT 2");
+    expect(titles()).toEqual(["Result 1", "Result 2"]);
+    closeResult(first);
+    await runIn("a.sql", "SELECT 3");
+    expect(titles()).toEqual(["Result 2", "Result 3"]);
+
+    const closed = ids();
+    for (const id of closed) closeResult(id);
+    await runIn("a.sql", "SELECT 4; SELECT 5");
+    expect(titles()).toEqual(["Result 1", "Result 1-2"]);
+    expect(ids().every((id) => id > Math.max(...closed))).toBe(true);
+  });
+
   it("leaves a pinned result alone and replaces only the newer unpinned one", async () => {
     await runIn("a.sql", "SELECT 1");
     const pinned = ids()[0]!;

@@ -20,11 +20,3 @@ name = "sqls"
 fallback = true
 command = "sqls"
 install-hint = "Install sqls in Settings › Languages & Frameworks › Language Servers"
-
-# Fast Rust SQL linter & formatter LSP (PostgreSQL, MySQL, SQLite, DuckDB, ClickHouse, Snowflake, Oracle, T-SQL).
-[[language-servers]]
-name = "sqruff"
-command = "sqruff"
-args = ["lsp"]
-root-markers = [".sqruff"]
-install-hint = "Install sqruff in Settings › Languages & Frameworks › Language Servers"

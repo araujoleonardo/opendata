@@ -339,7 +339,7 @@ pub enum CompletionScope<'a> {
     Only(&'a str),
     /// Every non-system schema but this one, capped at [`COMPLETION_ROW_CAP`] rows.
     Except(&'a str),
-    /// Selected schemas other than the default, sharing the row cap.
+    /// Explicitly selected schemas, sharing a row cap.
     Selected(&'a [&'a str]),
 }
 
@@ -386,7 +386,6 @@ pub fn completion_columns(driver: DbDriver, scope: CompletionScope) -> String {
                AND d.deptype = 'i') THEN 1 ELSE 0 END, col_description(c.oid, a.attnum) \
              FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_attribute a ON a.attrelid = c.oid \
              WHERE c.relkind IN ('r', 'v', 'm', 'p', 'f') AND a.attnum > 0 AND NOT a.attisdropped \
-             AND n.nspname NOT IN ('pg_catalog', 'information_schema') \
              AND n.nspname NOT LIKE 'pg\\_toast%' AND n.nspname NOT LIKE 'pg\\_temp%'",
             "n.nspname",
             "n.nspname, c.relname, a.attnum",
@@ -445,6 +444,12 @@ pub fn completion_columns(driver: DbDriver, scope: CompletionScope) -> String {
             "c.owner, c.table_name, c.column_id",
         ),
     };
+    let system_filter =
+        if driver == DbDriver::Postgres && matches!(scope, CompletionScope::All | CompletionScope::Except(_)) {
+            " AND n.nspname NOT IN ('pg_catalog', 'information_schema')"
+        } else {
+            ""
+        };
     let filter = match scope {
         CompletionScope::All => String::new(),
         CompletionScope::Only(s) => format!(" AND {schema} = {}", quote_literal(driver, s)),
@@ -457,7 +462,7 @@ pub fn completion_columns(driver: DbDriver, scope: CompletionScope) -> String {
         (_, DbDriver::Oracle) => format!(" FETCH FIRST {COMPLETION_ROW_CAP} ROWS ONLY"),
         _ => format!(" LIMIT {COMPLETION_ROW_CAP}"),
     };
-    format!("{query}{filter} ORDER BY {order}{cap}")
+    format!("{query}{system_filter}{filter} ORDER BY {order}{cap}")
 }
 
 /// Rows: `schema, table, constraint, column, ref schema, ref table, ref column`
@@ -1878,6 +1883,18 @@ mod tests {
             let capped = !matches!(driver, DbDriver::Sqlite | DbDriver::SqlServer);
             assert_eq!(rest.ends_with(" LIMIT 50000"), capped, "{rest}");
         }
+    }
+
+    #[test]
+    fn postgres_completion_reads_system_schemas_only_when_requested() {
+        let query = |scope| completion_columns(DbDriver::Postgres, scope);
+        assert!(query(CompletionScope::All).contains("NOT IN ('pg_catalog', 'information_schema')"));
+        assert!(query(CompletionScope::Except("public")).contains("NOT IN ('pg_catalog', 'information_schema')"));
+        assert!(!query(CompletionScope::Only("pg_catalog")).contains("NOT IN"));
+        let system = query(CompletionScope::Selected(&["pg_catalog", "information_schema"]));
+        assert!(!system.contains("NOT IN"));
+        assert!(system.contains("n.nspname IN ('pg_catalog', 'information_schema')"));
+        assert!(system.ends_with(" LIMIT 50000"));
     }
 
     #[test]

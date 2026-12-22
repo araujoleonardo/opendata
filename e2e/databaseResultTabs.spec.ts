@@ -585,6 +585,11 @@ test("console runs replace their unpinned results; pinned results stay until Clo
   await selected(page, result(2), "three");
   await slot.getByRole("button", { name: "Close Tab", exact: true }).click();
   await expect(strip).toHaveText(["Output", result(2)]);
+  await choose(page, result(2), "Close All");
+  await expect(strip).toHaveText(["Output"]);
+  await runConsole(page, "alpha-console.sql", "SELECT 'six'");
+  await expect(strip).toHaveText(["Output", "Result 1"]);
+  await selected(page, "Result 1", "six");
 });
 
 test("Tab goes from a result tab to its first cell, and the result toolbar is one stop back", async ({

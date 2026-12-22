@@ -1673,6 +1673,7 @@ function announceConsoleFile(path: string) {
 
 let nextTab = 1;
 let nextRun = 1;
+let nextInlineRun = 1;
 let nextLine = 1;
 
 function outputLine(kind: OutputLine["kind"], text: string, prompt?: string, path?: string): OutputLine {
@@ -2288,7 +2289,12 @@ export async function executeConsole(
         if (event.type === "started") continue;
         completed.push(event.outcome);
         if (!event.outcome.result?.columns.length) continue;
-        runNumber ??= nextRun++;
+        if (runNumber === undefined) {
+          if (!inline && !streamingResultTabs.size && !useDatabase.getState().results.some((tab) => !tab.plan)) {
+            nextRun = 1;
+          }
+          runNumber = inline ? nextInlineRun++ : nextRun++;
+        }
         const index = resultIds.size + 1;
         const title = index === 1 ? tx`Result ${runNumber}` : tx`Result ${runNumber}-${index}`;
         const outcome = (inline ? placed?.get(event.index) : undefined) ?? event.outcome;
