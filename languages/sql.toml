@@ -6,7 +6,25 @@ block-comment = ["/*", "*/"]
 indent = { tab-size = 4, insert-spaces = true }
 ui-mode = "SQL"
 
+# Dedicated PostgreSQL LSP (Supabase): schema completion, EXPLAIN type-checking, and linting.
+[[language-servers]]
+name = "postgres-language-server"
+command = "postgres-language-server"
+args = ["lsp-proxy"]
+root-markers = ["postgres-language-server.jsonc", "postgrestools.jsonc"]
+install-hint = "Install Postgres Language Server in Settings › Languages & Frameworks › Language Servers"
+
+# Multi-dialect SQL LSP (MySQL, PostgreSQL, SQLite, MSSQL) with live DB schema completion.
 [[language-servers]]
 name = "sqls"
+fallback = true
 command = "sqls"
-install-hint = "go install github.com/sqls-server/sqls@latest"
+install-hint = "Install sqls in Settings › Languages & Frameworks › Language Servers"
+
+# Fast Rust SQL linter & formatter LSP (PostgreSQL, MySQL, SQLite, DuckDB, ClickHouse, Snowflake, Oracle, T-SQL).
+[[language-servers]]
+name = "sqruff"
+command = "sqruff"
+args = ["lsp"]
+root-markers = [".sqruff"]
+install-hint = "Install sqruff in Settings › Languages & Frameworks › Language Servers"

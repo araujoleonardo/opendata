@@ -37,7 +37,7 @@ import { registerActions } from "@/platform/actions";
 import { usePlatform } from "@/platform/platformInfo";
 import { useProject } from "@/platform/project";
 import { ContextMenuHost, resolveMenuItems } from "@/ui";
-import { notifications, provideNotificationService, registerSettingsPage } from "@/workbench/contributions";
+import { notifications, provideNotificationService } from "@/workbench/contributions";
 import { MessagesHost } from "@/workbench/messages";
 import { projectInitials } from "@/workbench/projectColor";
 import { handleListKey } from "./ProjectsPage";
@@ -360,17 +360,6 @@ describe("Welcome › Projects", () => {
 });
 
 describe("Welcome › navigation", () => {
-  it("lists Plugins only when the plugins settings page is contributed, and embeds it", async () => {
-    await renderWelcome();
-    expect(screen.queryByRole("button", { name: "Plugins" })).toBeNull();
-    const dispose = registerSettingsPage({ id: "plugins", title: "Plugins", component: () => <div>plugin page</div> });
-    await act(async () => {});
-    fireEvent.click(screen.getByRole("button", { name: "Plugins" }));
-    expect(screen.getByText("plugin page")).toBeTruthy();
-    act(() => dispose());
-    expect(screen.getByRole("button", { name: "Connections" }).getAttribute("aria-current")).toBe("page");
-  });
-
   it("opens on Connections by default so users can connect or create a data source without a project", async () => {
     render(
       <>
@@ -386,20 +375,18 @@ describe("Welcome › navigation", () => {
   });
 
   it("updates the navigation and selected page name when the language changes", async () => {
-    const dispose = registerSettingsPage({ id: "plugins", title: "Plugins", component: () => null });
     try {
       await renderWelcome();
       const nav = screen.getByRole("navigation", { name: "Welcome" });
       expect(within(nav).getByRole("button", { name: "Projects" })).toBeVisible();
       await act(() => setLocale("pt"));
-      for (const name of ["Conexões", "Projetos", "Personalizar", "Plugins"]) {
+      for (const name of ["Conexões", "Projetos", "Personalizar"]) {
         const button = within(nav).getByRole("button", { name });
         fireEvent.click(button);
         expect(button).toHaveAttribute("aria-current", "page");
         expect(screen.getByRole("region", { name })).toBeVisible();
       }
     } finally {
-      act(() => dispose());
       await act(() => setLocale("en"));
     }
   });

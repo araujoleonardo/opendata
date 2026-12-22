@@ -410,13 +410,10 @@ pub struct DataSource {
     /// Stored app-wide and listed in every project. Implied by the file it is read from,
     /// so not written to it.
     pub global: bool,
-    /// Plugin id owning this source; absent for user-managed sources.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub plugin_owner: Option<String>,
-    /// Id private to the owner, never used as a connection target.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub plugin_source_id: Option<String>,
 }
+
+// All DbManagers of the same root share data-sources.toml. Never hold this across an await.
+pub(crate) static EDIT: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
 impl Default for DataSource {
     fn default() -> Self {
@@ -450,8 +447,6 @@ impl Default for DataSource {
             snowflake: None,
             duck_lake: None,
             global: false,
-            plugin_owner: None,
-            plugin_source_id: None,
         }
     }
 }
@@ -597,7 +592,6 @@ impl DataSource {
             || self.url != DUCKDB_URL
             || self.url_only
             || !self.read_only
-            || self.plugin_owner.is_some()
         {
             return Err(IdeError::invalid("Existing DuckLake catalogs require a read-only DuckDB JDBC data source"));
         }
@@ -851,7 +845,7 @@ pub fn save_global(dir: &Path, sources: &[DataSource]) -> IdeResult<()> {
 }
 
 pub fn import_global(dir: &Path, imported: Vec<DataSource>) -> IdeResult<u32> {
-    let _guard = crate::plugin::EDIT.lock();
+    let _guard = EDIT.lock();
     let mut sources = load_global(dir)?;
     let before = sources.len();
     let key = |source: &DataSource| {
@@ -870,13 +864,8 @@ pub fn import_global(dir: &Path, imported: Vec<DataSource>) -> IdeResult<u32> {
     let mut known: HashSet<_> = sources.iter().map(key).collect();
     let mut ids: HashSet<_> = sources.iter().map(|source| source.id.clone()).collect();
     for mut source in imported {
-        if source.plugin_owner.is_some()
-            || source.plugin_source_id.is_some()
-            || source.external_tunnel.is_some()
-            || source.ssh.is_some()
-            || source.duck_lake.is_some()
-        {
-            return Err(IdeError::invalid("imported data sources cannot include plugins or tunnels"));
+        if source.external_tunnel.is_some() || source.ssh.is_some() || source.duck_lake.is_some() {
+            return Err(IdeError::invalid("imported data sources cannot include tunnels"));
         }
         let jetbrains_id = source.id.strip_prefix("jetbrains-").and_then(|id| uuid::Uuid::parse_str(id).ok());
         source.id = jetbrains_id.map_or_else(|| uuid::Uuid::new_v4().to_string(), |id| format!("jetbrains-{id}"));

@@ -1,6 +1,12 @@
 import { afterEach, expect, it, vi } from "vitest";
-import type { DiffReview, DiffReviewAction } from "@/bindings";
-import { clearDiffReviews, closeDiffReview, diffReviewSession, registerDiffReview } from "./diffSession";
+import {
+  clearDiffReviews,
+  closeDiffReview,
+  diffReviewSession,
+  registerDiffReview,
+  type DiffReview,
+  type DiffReviewAction,
+} from "./diffSession";
 
 const initial: DiffReview = { canComment: true, threads: [] };
 const action: DiffReviewAction = { kind: "comment", side: "left", start: 0, end: 0, body: "Hi" };

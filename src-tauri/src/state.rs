@@ -18,8 +18,6 @@ pub struct AppState {
     pub startup: Startup,
     pub updates: crate::updates::Updates,
     pub recent: RecentProjects,
-    /// Plugins (`ide_host::plugins`), shared by all windows.
-    pub plugins: Arc<ide_host::plugins::PluginHost>,
     /// Credential prompts of `ssh` / `git` child processes (`None` if it failed to start).
     pub askpass: Option<ide_ssh::askpass::AskpassServer>,
     /// Broadcasts to every window.
@@ -139,7 +137,6 @@ impl AppState {
             updates: Default::default(),
             askpass,
             sink: global_sink,
-            plugins: crate::commands::plugin::create_host(&app, &data_dir, &host)?,
             host,
             startup: Startup {
                 process_to_main,

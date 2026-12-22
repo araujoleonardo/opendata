@@ -51,7 +51,6 @@ pub struct Project {
     pub languages: Arc<LanguageRegistry>,
     pub settings: Arc<SettingsStore>,
     pub documents: Arc<Documents>,
-    pub(crate) plugin_diagnostics: Arc<crate::plugins::diagnostics::Diagnostics>,
     pub history: Arc<LocalHistory>,
     /// Undo stack of file move / rename refactorings.
     pub moves: FileMoves,
@@ -93,8 +92,6 @@ pub struct Project {
     pub(crate) member_trust: RwLock<BTreeMap<PathBuf, bool>>,
     /// Per-project cache directory.
     pub cache_dir: PathBuf,
-    /// The completion only some plugins asked to complete again ([`crate::ops::lsp::lsp_completion`]).
-    pub(crate) completion_session: Mutex<Option<crate::ops::lsp::CompletionSession>>,
     /// Database tool window: data sources and their connections.
     pub db: Arc<ide_db::DbManager>,
     /// Coding agent tasks (Agents tool window).
@@ -274,10 +271,7 @@ impl Host {
         mark("roots");
 
         // The project's own registry: File Types associations may be project-scoped.
-        let languages = Arc::new(match self.plugin_host() {
-            Some(plugins) => plugins.project_languages(&self.languages, &root),
-            None => self.languages.fork(),
-        });
+        let languages = Arc::new(self.languages.fork());
         languages.set_file_types(FileTypes::from_settings(&settings.effective().files, Some(&root)));
         let framework_roots: FrameworkRoots = Arc::new(RwLock::new(language_server_roots(&root, extra_roots.clone())));
         let documents = documents(&sink, &languages, Some(&root), &framework_roots);
@@ -304,7 +298,6 @@ impl Host {
         )?;
         mark("index");
         let lsp = LspManager::new(root.clone(), languages.clone(), sink.clone());
-        crate::plugins::injections::configure_lsp(&lsp);
         lsp.set_execution_allowed(trusted.load(Ordering::Acquire));
         lsp.set_content_roots(language_server_roots(&root, extra_roots.clone()));
         lsp.set_java_build_exclusions(&excludes);
@@ -394,9 +387,7 @@ impl Host {
         let files_events_active = Arc::new(AtomicBool::new(true));
         let vcs_status_flight: Arc<VcsStatusFlight> = Arc::default();
         let watcher = {
-            let files_events_active = files_events_active.clone();
             let vcs_status_flight = vcs_status_flight.clone();
-            let window = window.to_owned();
             let swiftlint = swiftlint.clone();
             let repos = repos.clone();
             let git_metadata = git_metadata.clone();
@@ -455,10 +446,6 @@ impl Host {
                     // Dropped events: an open file's own may be among them.
                     if let Some(scope) = &batch.rescan {
                         documents.on_events_dropped(|path| scope.covers_file(path));
-                    }
-                    if let Some(plugins) = crate::plugins::editor_plugin_host() {
-                        plugins.invalidate_endpoints(&root, &[changed.clone(), batch.removed.clone()].concat());
-                        plugins.post_files_changed(&window, &root, &files_events_active, batch);
                     }
                     // A framework's root marker (`angular.json`) created or deleted: its
                     // templates gain or lose their mode. Markers in `node_modules` only
@@ -732,11 +719,7 @@ impl Host {
         let (db, agents) = self.project_services(&root, &project_key, &settings, &sink);
         let db_sources_watch = db_sources_watch(&db, &sink, &self.runtime);
         ide_agent::registry::maintain(crate::ops::agent::registry_paths(self));
-        let plugin_diagnostics =
-            crate::plugins::diagnostics::Diagnostics::new(sink.clone(), self.runtime.clone(), &documents, &root);
-        documents.add_observer(plugin_diagnostics.clone());
         let project = Arc::new(Project {
-            plugin_diagnostics,
             trusted,
             unwatched_sync: closed.child_token(),
             closed,
@@ -765,7 +748,6 @@ impl Host {
             framework_roots,
             member_trust: RwLock::new(initial_member_trust),
             cache_dir: self.local_data_dir.join("cache").join(&project_key),
-            completion_session: Mutex::default(),
             db,
             agents,
             swiftlint: Some(swiftlint),
@@ -918,19 +900,6 @@ impl Host {
             agents.set_security_hook(Arc::new(move || settings.effective().agent_security));
         }
         {
-            let plugin_host = self.plugin_host.clone();
-            agents.set_limits_changed_hook(Arc::new(move |provider| {
-                if let Some(plugins) = plugin_host.read().upgrade() {
-                    plugins.post_events(
-                        None,
-                        vec![ide_plugin::WorkbenchEvent::AgentLimitsChanged(ide_plugin::AgentLimitsChangedEvent {
-                            provider: provider.to_owned(),
-                        })],
-                    );
-                }
-            }));
-        }
-        {
             let settings = settings.clone();
             agents.set_new_task_approvals_hook(Arc::new(move || settings.effective().agents.new_task_approvals));
         }
@@ -1080,14 +1049,9 @@ impl Host {
         index: Option<std::sync::Weak<ProjectIndex>>,
     ) -> Box<ide_agent::SkillsPolicyFn> {
         let trust = self.trust.clone();
-        let plugin_host = self.plugin_host.read().clone();
         Box::new(move || {
             let layer = |scope| settings.layer(scope).agents.skills.clone();
             let workspace_trusted = trust.window_trusted(&root).unwrap_or(false);
-            let plugin_dirs = plugin_host
-                .upgrade()
-                .map(|plugins| plugins.skill_dirs(Some(&root), workspace_trusted))
-                .unwrap_or_default();
             let indexed_skill_files = index
                 .as_ref()
                 .and_then(std::sync::Weak::upgrade)
@@ -1098,7 +1062,7 @@ impl Host {
                 workspace: layer(ide_workspace::settings::SettingsScope::Project),
                 workspace_trusted,
                 workspace_roots: crate::ops::agent::workspace_skill_roots(&root),
-                plugin_dirs,
+                plugin_dirs: Vec::new(),
                 indexed_skill_files,
             }
         })
@@ -1174,13 +1138,9 @@ impl Host {
         };
         let project_key = project_key(&dir);
         let (db, agents) = self.project_services(&dir, &project_key, &settings, &sink);
-        let plugin_diagnostics =
-            crate::plugins::diagnostics::Diagnostics::new(sink.clone(), self.runtime.clone(), &documents, &dir);
-        documents.add_observer(plugin_diagnostics.clone());
         let closed = CancellationToken::new();
         let trusted = Arc::new(AtomicBool::new(false));
         let project = Arc::new(Project {
-            plugin_diagnostics,
             trusted,
             unwatched_sync: closed.child_token(),
             closed,
@@ -1208,7 +1168,6 @@ impl Host {
             framework_roots: Arc::default(),
             member_trust: RwLock::default(),
             cache_dir: self.local_data_dir.join("cache").join(&project_key),
-            completion_session: Mutex::default(),
             db,
             agents,
             swiftlint: None,
@@ -2393,19 +2352,6 @@ fn nested_member_globs(root: &Path, members: &BTreeMap<PathBuf, Vec<String>>) ->
         }
     }
     out
-}
-
-/// The member roots of an explicit workspace container (empty for a plain
-/// project): how the editor and the language servers resolve a file's own
-/// project in a project window group. Also the roots the plugin surface may
-/// reach into — see `plugins::api`.
-pub(crate) fn workspace_member_roots(root: &Path) -> Vec<PathBuf> {
-    ide_workspace::workspace::Workspace::load(root)
-        .ok()
-        .flatten()
-        .filter(|w| w.is_container(root))
-        .map(|w| w.projects)
-        .unwrap_or_default()
 }
 
 /// Workspace members in manifest order, or the attached projects outside the project and

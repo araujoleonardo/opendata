@@ -416,7 +416,7 @@ export function activate(): () => void {
           const editor = activeEditor();
           if (!editor || editor.ctx.virtual || !useProject.getState().project?.trusted) return false;
           const source = sourceById(consoleSource(editor.ctx.path));
-          return !!source?.id && !source.pluginOwner;
+          return !!source?.id;
         },
         run: askAgentAboutSql,
       },

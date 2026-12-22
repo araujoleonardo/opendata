@@ -28,13 +28,11 @@ import {
 } from "@/workbench/theme";
 import { colorSchemeItems, themeItems } from "@/workbench/quickSwitch";
 import { validateSettings } from "@/features/settings/model/schema";
-import { applyPluginTheme } from "@/features/plugins/bridge";
 import { languageDefaultsCss } from "@/test/colorScheme";
 
 const css = readFileSync("src/styles/tokens.css", "utf8");
 _setSchemeSource(css);
 afterEach(() => {
-  applyPluginTheme(null);
   delete document.documentElement.dataset.colorTheme;
   delete document.documentElement.dataset.contrast;
 });

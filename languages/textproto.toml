@@ -1,6 +1,0 @@
-id = "textproto"
-name = "Protocol Buffers Text Format"
-extensions = ["txtpb", "textproto", "pbtxt", "textpb"]
-line-comment = "#"
-indent = { tab-size = 2, insert-spaces = true }
-ui-mode = "Protobuf Text Format"

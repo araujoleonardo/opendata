@@ -1965,10 +1965,6 @@ fn host_skills_policy(host: &Host, project: Option<&crate::Project>) -> SkillsPo
     match project {
         Some(project) => {
             let workspace_trusted = project.trusted.load(std::sync::atomic::Ordering::Acquire);
-            let plugin_dirs = host
-                .plugin_host()
-                .map(|plugins| plugins.skill_dirs(Some(&project.root), workspace_trusted))
-                .unwrap_or_default();
             SkillsPolicy {
                 user: project.settings.layer(ide_workspace::settings::SettingsScope::Global).agents.skills.clone(),
                 workspace: project
@@ -1979,21 +1975,18 @@ fn host_skills_policy(host: &Host, project: Option<&crate::Project>) -> SkillsPo
                     .clone(),
                 workspace_trusted,
                 workspace_roots: workspace_skill_roots(&project.root),
-                plugin_dirs,
+                plugin_dirs: Vec::new(),
                 indexed_skill_files: indexed_skill_files(&project.index),
             }
         }
-        None => {
-            let plugin_dirs = host.plugin_host().map(|plugins| plugins.skill_dirs(None, true)).unwrap_or_default();
-            SkillsPolicy {
-                user: host.global_settings.effective().agents.skills.clone(),
-                workspace: Default::default(),
-                workspace_trusted: true,
-                workspace_roots: Vec::new(),
-                plugin_dirs,
-                indexed_skill_files: Vec::new(),
-            }
-        }
+        None => SkillsPolicy {
+            user: host.global_settings.effective().agents.skills.clone(),
+            workspace: Default::default(),
+            workspace_trusted: true,
+            workspace_roots: Vec::new(),
+            plugin_dirs: Vec::new(),
+            indexed_skill_files: Vec::new(),
+        },
     }
 }
 
@@ -3303,32 +3296,7 @@ async fn build_observability_catalog(host: &Host, window: &str) -> Observability
         .unwrap_or_else(|| host.global_settings.effective().mcp_server.enabled);
     let ide_mcp_tool_count = crate::mcp::list_tools_for_window(host, window).len() as u32;
 
-    let ide_wasm_plugins = match host.plugin_host() {
-        Some(plugin_host) => {
-            let root = project.as_ref().map(|p| p.root.as_path());
-            let mut tools_by_plugin: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
-            if let Some(root) = root {
-                for (pid, _tool_short, meta) in plugin_host.mcp_tools(root) {
-                    tools_by_plugin.entry(pid).or_default().push(meta.name);
-                }
-            }
-            plugin_host
-                .list(root)
-                .plugins
-                .into_iter()
-                .filter_map(|p| {
-                    let mcp_tools = tools_by_plugin.remove(&p.id).unwrap_or_default();
-                    (p.enabled || !mcp_tools.is_empty()).then_some(ide_agent::IdeWasmPluginInfo {
-                        id: p.id,
-                        name: p.name,
-                        enabled: p.enabled,
-                        mcp_tools,
-                    })
-                })
-                .collect()
-        }
-        None => Vec::new(),
-    };
+    let ide_wasm_plugins = Vec::new();
 
     let (skills, memories, agent_plugins) = blocking_value(move || {
         let discovered_plugins = ide_agent::plugins::discover_plugins(&plug_policy.workspace_roots, home.as_deref());

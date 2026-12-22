@@ -1147,15 +1147,8 @@ fn build_project_window(app: &AppHandle, mut config: WindowConfig) -> IdeResult<
         config.visible = false;
     }
     let state = app.try_state::<AppState>();
-    if let Some(state) = &state {
-        state.plugins.reopen_client(&config.label);
-    }
     let appearance = state.as_ref().map(|s| s.global_settings.effective().appearance);
-    // A plugin theme replaces the built-in one in either OS mode; the UI records its resolved frame.
-    let plugin_frame = state.as_ref().and_then(|s| s.plugins.startup_frame()).and_then(|c| hex_color(&c));
-    if let Some(color) = plugin_frame {
-        config.background_color = Some(color);
-    } else if let Some(a) = &appearance {
+    if let Some(a) = &appearance {
         config.background_color = Some(frame_color(a, os_prefers_dark()));
     }
     #[cfg(target_os = "linux")]
@@ -1193,7 +1186,7 @@ fn build_project_window(app: &AppHandle, mut config: WindowConfig) -> IdeResult<
     #[cfg(target_os = "macos")]
     align_titlebar(app, &window, app.try_state::<WindowsState>().is_some_and(|w| w.opens_project(window.label())));
     // "Sync with OS" needs the OS mode, known once the window exists.
-    if let Some(a) = appearance.filter(|a| plugin_frame.is_none() && (a.sync_with_os || a.theme == "system"))
+    if let Some(a) = appearance.filter(|a| a.sync_with_os || a.theme == "system")
         && window.theme().is_ok_and(|t| t == Theme::Dark)
     {
         let _ = window.set_background_color(Some(frame_color(&a, true)));
@@ -2106,10 +2099,6 @@ fn effective_appearance(app: &AppHandle, parent_label: &str) -> Option<Appearanc
 }
 
 fn default_aux_frame_color(app: &AppHandle, parent: &WebviewWindow, parent_label: &str) -> Option<Color> {
-    let state = app.try_state::<AppState>()?;
-    if let Some(color) = state.plugins.startup_frame().and_then(|c| hex_color(&c)) {
-        return Some(color);
-    }
     let appearance = effective_appearance(app, parent_label)?;
     let os_dark =
         (appearance.sync_with_os || appearance.theme == "system") && parent.theme().is_ok_and(|t| t == Theme::Dark);
@@ -2611,14 +2600,12 @@ fn workbench_navigation(dev_origin: Option<&str>, next: &tauri::Url) -> bool {
     if !next.username().is_empty() || next.password().is_some() {
         return false;
     }
-    match (next.scheme(), next.host_str(), next.port()) {
-        ("tauri", Some("localhost"), None) => true,
-        ("http" | "https", Some("tauri.localhost"), None) => true,
-        (crate::plugin_web::SCHEME, Some("localhost"), None) => true,
-        ("http", Some(host), None) if host.strip_suffix(".localhost") == Some(crate::plugin_web::SCHEME) => true,
-        ("http", Some("127.0.0.1"), Some(_)) => true,
-        _ => false,
-    }
+    matches!(
+        (next.scheme(), next.host_str(), next.port()),
+        ("tauri", Some("localhost"), None)
+            | ("http" | "https", Some("tauri.localhost"), None)
+            | ("http", Some("127.0.0.1"), Some(_))
+    )
 }
 
 fn tool_window_navigation(page: &tauri::Url, next: &tauri::Url) -> bool {
@@ -2627,18 +2614,7 @@ fn tool_window_navigation(page: &tauri::Url, next: &tauri::Url) -> bool {
     }
     let mut target = next.clone();
     target.set_fragment(None);
-    if target == *page {
-        return true;
-    }
-    // WebKit also runs this callback for subframes. Match the two sandboxFrameUrl origins.
-    if !next.username().is_empty() || next.password().is_some() || next.port().is_some() {
-        return false;
-    }
-    match (next.scheme(), next.host_str()) {
-        (crate::plugin_web::SCHEME, Some("localhost")) => true,
-        ("http", Some(host)) => host.strip_suffix(".localhost") == Some(crate::plugin_web::SCHEME),
-        _ => false,
-    }
+    target == *page
 }
 
 /// The tool window keeps its React tree and project services in the opener. Only the
@@ -2971,17 +2947,11 @@ fn macos_webview_configuration<'a>(
 #[cfg(test)]
 mod tests {
     #[test]
-    fn tool_window_navigation_accepts_the_shell_and_plugin_frames() {
+    fn tool_window_navigation_accepts_the_shell() {
         let page = tauri::Url::parse("tauri://localhost/tool-window.html").unwrap();
         let allowed = |url| tool_window_navigation(&page, &tauri::Url::parse(url).unwrap());
-        for url in [
-            "about:blank",
-            "tauri://localhost/tool-window.html",
-            "tauri://localhost/tool-window.html#float-42",
-            "openidea-plugin://localhost/.frame",
-            "openidea-plugin://localhost/sample/rev/index.html",
-            "http://openidea-plugin.localhost/.frame",
-        ] {
+        for url in ["about:blank", "tauri://localhost/tool-window.html", "tauri://localhost/tool-window.html#float-42"]
+        {
             assert!(allowed(url), "{url}");
         }
         for url in [
@@ -2989,11 +2959,6 @@ mod tests {
             "tauri://localhost/tool-window.html?other",
             "https://example.com/",
             "file:///tmp/tool-window.html",
-            "other://localhost/.frame",
-            "openidea-plugin://example.com/.frame",
-            "http://openidea-plugin.localhost.example.com/.frame",
-            "http://openidea-plugin.localhost:8080/.frame",
-            "http://user@openidea-plugin.localhost/.frame",
         ] {
             assert!(!allowed(url), "{url}");
         }

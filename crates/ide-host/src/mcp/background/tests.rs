@@ -497,15 +497,11 @@ async fn the_observer_hears_of_every_open_unload_and_eviction_outside_the_locks(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_background_project_is_not_a_window_of_its_root() {
-    use crate::plugins::{HostWorkspace, PluginWorkspace};
     let f = Fixture::new();
     f.open("inventory");
     f.host.open_project("main", &f.root("billing")).unwrap();
-    let workspace = HostWorkspace(Arc::downgrade(&f.host));
     assert!(f.host.windows_for_root(&f.root("inventory")).is_empty());
-    assert!(workspace.project_windows(&f.root("inventory")).is_empty(), "a plugin's notification finds no window");
     assert_eq!(f.host.windows_for_root(&f.root("billing")), ["main"]);
-    assert_eq!(workspace.project_windows(&f.root("billing")), ["main"]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

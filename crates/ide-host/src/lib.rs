@@ -16,7 +16,6 @@ mod java_runtime;
 pub mod mcp;
 pub mod menu;
 pub mod ops;
-pub mod plugins;
 mod project;
 mod proxy;
 mod python_move;
@@ -97,9 +96,7 @@ pub struct Host {
     pub(crate) vcs_providers: Vec<Arc<dyn ide_vcs::BackendProvider>>,
     pub(crate) mcp_executable: Arc<RwLock<Option<PathBuf>>>,
     pub mcp: mcp::McpService,
-    plugin_host: Arc<RwLock<std::sync::Weak<plugins::PluginHost>>>,
-    /// Every `Diagnostics` event the host ever emitted, per file and producer:
-    /// the snapshot plugins read (`problems`), independent of windows and reports.
+    /// Every `Diagnostics` event the host ever emitted, per file and producer.
     pub diagnostics: Arc<diagnostics_store::DiagnosticsStore>,
     pub mcp_reports: mcp::Reports,
     pub mcp_requests: mcp::Requests,
@@ -288,7 +285,6 @@ impl Host {
         let automations = automations::AutomationService::new(&data_dir, boot_override);
         let global_sink = (sink_for)("main");
         let host = Self {
-            plugin_host: Arc::default(),
             local_desktop: false,
             local_database_tunnels: false,
             development_tools: true,
@@ -352,28 +348,9 @@ impl Host {
         self.syntax.get_or_init(|| Arc::new(Syntax::new())).clone()
     }
 
-    /// Plugin languages or the servers they may start changed (they are part
-    /// of [`Self::languages`] and every project's fork): open documents are
-    /// detected again and language servers follow their new configuration.
-    pub fn plugin_languages_changed(&self) {
-        for project in self.projects() {
-            project.documents.redetect_languages();
-            let lsp = project.lsp.clone();
-            self.runtime.spawn(async move { lsp.reconfigure().await });
-        }
-    }
-
     /// Publishes the executable of the running built-in MCP service (`None` while it is off).
     pub fn set_mcp_executable(&self, executable: Option<PathBuf>) {
         *self.mcp_executable.write() = executable;
-    }
-
-    /// Associates the plugin runtime that executes this host's project operations.
-    pub fn set_plugin_host(&self, plugins: &Arc<plugins::PluginHost>) {
-        *self.plugin_host.write() = Arc::downgrade(plugins);
-    }
-    pub(crate) fn plugin_host(&self) -> Option<Arc<plugins::PluginHost>> {
-        self.plugin_host.read().upgrade()
     }
 
     /// Every open project (all windows), once each.
@@ -544,15 +521,7 @@ impl Host {
             *carried = project.documents.untitled_buffers();
         }
         project.closed.cancel();
-        if let Some(plugins) = self.plugin_host() {
-            if self.windows_for_root(&project.root).is_empty() {
-                plugins.project_closed(&project.root, window);
-            } else {
-                plugins.forget_client(window);
-            }
-        }
         project.files_events_active.store(false, std::sync::atomic::Ordering::Release);
-        project.plugin_diagnostics.close();
         // A project served without a window shares its files with a window whose root lies
         // around or below its own: their diagnostics stay.
         let background = mcp::BackgroundProjects::is_key(window);
@@ -564,10 +533,6 @@ impl Host {
         // must not answer for files whose project is gone.
         if !shared {
             self.diagnostics.forget_root(&project.root);
-        }
-        if let Some(plugins) = plugins::editor_plugin_host() {
-            plugins.invalidate_client_navigation(&project.root, Some(window), None);
-            plugins.set_active_file(window, None, None);
         }
         if !project.light {
             self.environment.project_closed();
@@ -611,13 +576,6 @@ impl Host {
     /// `window` stops showing `project`, which stays open in its other windows: what the window
     /// watched stops reaching it, what it started keeps running.
     fn leave_project(&self, window: &str, project: &Project) {
-        if let Some(plugins) = self.plugin_host() {
-            plugins.forget_client(window);
-        }
-        if let Some(plugins) = plugins::editor_plugin_host() {
-            plugins.invalidate_client_navigation(&project.root, Some(window), None);
-            plugins.set_active_file(window, None, None);
-        }
         self.terminals.drop_viewer(window);
         // What the window started for itself (a plugin's PTYs) ends with its view.
         let own = self.terminals.detach_key(window);
@@ -827,7 +785,6 @@ impl Host {
             project.files_events_active.store(false, std::sync::atomic::Ordering::Release);
         }
         for project in &projects {
-            project.plugin_diagnostics.close();
             if let Some(swiftlint) = &project.swiftlint {
                 swiftlint.stop();
             }

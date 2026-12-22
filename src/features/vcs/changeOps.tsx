@@ -1,6 +1,7 @@
 /** Local change operations: commit, rollback, add, stash. */
 import { Fragment, useEffect, useId, useState } from "react";
-import type { CommitApplyKind, CommitSelection, FileStatus, Stash } from "@/bindings";
+import type { CommitApplyKind, FileStatus, Stash } from "@/bindings";
+import type { CommitSelection } from "@/workbench/contributions/vcs";
 import { attachDocument } from "@/editor/api";
 import { executeAction } from "@/platform/actions";
 import { call, commands, IpcError, isTauri, nextRequestId } from "@/platform/ipc";

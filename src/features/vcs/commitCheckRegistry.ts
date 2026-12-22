@@ -5,7 +5,8 @@
  * is shown in the commit panel without stopping it.
  */
 import type { ReactNode } from "react";
-import type { CommitSelection, FileStatus } from "@/bindings";
+import type { FileStatus } from "@/bindings";
+import type { CommitSelection } from "@/workbench/contributions/vcs";
 import type { CommitSettingsValid, GitSettingsValid } from "@/platform/workflowSettings";
 
 export type CommitCheckSeverity = "error" | "warning" | "info";

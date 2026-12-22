@@ -684,19 +684,6 @@ pub fn set_settings(
     })
 }
 
-/// Applies a changed Project Structure no settings file holds (what plugins contribute) as
-/// `settings_set` applies `projectStructure`: language servers, index scope, the windows' roots.
-pub(crate) fn apply_contributed_structure(host: &Host, project: &Arc<Project>) {
-    project.invalidate_scans();
-    let lsp = project.lsp.clone();
-    host.runtime.spawn(async move { lsp.reconfigure().await });
-    let project = project.clone();
-    host.runtime.spawn_blocking(move || {
-        project.refresh_index_scope();
-        project.sink.emit(IdeEvent::ProjectRootsChanged { root: project.root.clone().into() });
-    });
-}
-
 /// Reads the GitHub CLI (`gh`) keyring accounts and which account applies to `window`'s project.
 #[command(trust = outside_restricted)]
 pub async fn gh_project_account_status(

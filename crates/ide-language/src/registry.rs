@@ -1,71 +1,28 @@
 use crate::LanguageConfig;
-use crate::plugin_point::PluginLanguages;
 use ide_core::settings::{FileSettings, FileTypeAssociation};
 use ide_core::{IdeError, IdeResult, LanguageId};
 use parking_lot::RwLock;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 /// Built-in definitions, embedded at compile time. Add new languages here.
 const BUILTIN: &[(&str, &str)] = &[
-    ("bat", include_str!("../../../languages/bat.toml")),
-    ("c", include_str!("../../../languages/c.toml")),
-    ("cmake", include_str!("../../../languages/cmake.toml")),
-    ("cpp", include_str!("../../../languages/cpp.toml")),
-    ("csharp", include_str!("../../../languages/csharp.toml")),
-    ("css", include_str!("../../../languages/css.toml")),
     ("diff", include_str!("../../../languages/diff.toml")),
-    ("django-html", include_str!("../../../languages/django-html.toml")),
-    ("dockerfile", include_str!("../../../languages/dockerfile.toml")),
     ("dotenv", include_str!("../../../languages/dotenv.toml")),
     ("gitattributes", include_str!("../../../languages/gitattributes.toml")),
-    ("go", include_str!("../../../languages/go.toml")),
-    ("gomod", include_str!("../../../languages/gomod.toml")),
-    ("gowork", include_str!("../../../languages/gowork.toml")),
-    ("groovy", include_str!("../../../languages/groovy.toml")),
-    ("hcl", include_str!("../../../languages/hcl.toml")),
-    ("html", include_str!("../../../languages/html.toml")),
     ("ignore", include_str!("../../../languages/ignore.toml")),
     ("ini", include_str!("../../../languages/ini.toml")),
-    ("java", include_str!("../../../languages/java.toml")),
-    ("jinja", include_str!("../../../languages/jinja.toml")),
-    ("jinja-html", include_str!("../../../languages/jinja-html.toml")),
-    ("javascript", include_str!("../../../languages/javascript.toml")),
-    ("javascriptreact", include_str!("../../../languages/javascriptreact.toml")),
     ("json", include_str!("../../../languages/json.toml")),
     ("jsonc", include_str!("../../../languages/jsonc.toml")),
-    ("kotlin", include_str!("../../../languages/kotlin.toml")),
-    ("less", include_str!("../../../languages/less.toml")),
     ("log", include_str!("../../../languages/log.toml")),
-    ("lua", include_str!("../../../languages/lua.toml")),
-    ("makefile", include_str!("../../../languages/makefile.toml")),
     ("markdown", include_str!("../../../languages/markdown.toml")),
     ("mdx", include_str!("../../../languages/mdx.toml")),
-    ("objective-c", include_str!("../../../languages/objective-c.toml")),
-    ("objective-cpp", include_str!("../../../languages/objective-cpp.toml")),
-    ("php", include_str!("../../../languages/php.toml")),
     ("plaintext", include_str!("../../../languages/plaintext.toml")),
-    ("powershell", include_str!("../../../languages/powershell.toml")),
-    ("prisma", include_str!("../../../languages/prisma.toml")),
     ("properties", include_str!("../../../languages/properties.toml")),
-    ("proto", include_str!("../../../languages/proto.toml")),
-    ("python", include_str!("../../../languages/python.toml")),
-    ("restructuredtext", include_str!("../../../languages/restructuredtext.toml")),
-    ("ruby", include_str!("../../../languages/ruby.toml")),
-    ("rust", include_str!("../../../languages/rust.toml")),
-    ("sass", include_str!("../../../languages/sass.toml")),
-    ("scss", include_str!("../../../languages/scss.toml")),
     ("shellscript", include_str!("../../../languages/shellscript.toml")),
     ("sql", include_str!("../../../languages/sql.toml")),
-    ("swift", include_str!("../../../languages/swift.toml")),
-    ("terraform", include_str!("../../../languages/terraform.toml")),
-    ("terraform-vars", include_str!("../../../languages/terraform-vars.toml")),
-    ("textproto", include_str!("../../../languages/textproto.toml")),
     ("toml", include_str!("../../../languages/toml.toml")),
-    ("typescript", include_str!("../../../languages/typescript.toml")),
-    ("typescriptreact", include_str!("../../../languages/typescriptreact.toml")),
-    ("vue", include_str!("../../../languages/vue.toml")),
     ("xml", include_str!("../../../languages/xml.toml")),
     ("yaml", include_str!("../../../languages/yaml.toml")),
 ];
@@ -73,21 +30,14 @@ const BUILTIN: &[(&str, &str)] = &[
 pub struct LanguageRegistry {
     /// Built-in definitions and the user's `languages/*.toml`.
     base: Vec<LanguageConfig>,
-    /// Languages of enabled plugins, shared by every fork; `base` wins on id clashes.
-    plugins: OnceLock<Arc<PluginLanguages>>,
-    plugin_filter: Option<Arc<PluginFilter>>,
     state: RwLock<Arc<State>>,
     file_types: RwLock<FileTypes>,
 }
-
-type PluginFilter = dyn Fn(&str) -> bool + Send + Sync;
 
 /// The effective definitions and their lookup tables (the user's file types applied).
 struct State {
     languages: Vec<LanguageConfig>,
     tables: Tables,
-    /// [`PluginLanguages::revision`] they were built from.
-    plugins_revision: u64,
 }
 
 /// The user's file type associations (Settings › Editor › File Types) and
@@ -246,82 +196,24 @@ impl LanguageRegistry {
             }
         }
         let tables = Tables::build(&languages, &FileTypes::default());
-        let state = State { languages: languages.clone(), tables, plugins_revision: 0 };
-        Self {
-            base: languages,
-            plugins: OnceLock::new(),
-            plugin_filter: None,
-            state: RwLock::new(Arc::new(state)),
-            file_types: RwLock::default(),
-        }
-    }
-
-    /// Adds the languages of enabled plugins (once, before projects fork the
-    /// registry). They follow the store: installing, disabling or changing a
-    /// grant takes effect on the next lookup in every fork.
-    pub fn attach_plugins(&self, plugins: Arc<PluginLanguages>) {
-        if self.plugins.set(plugins).is_err() {
-            tracing::warn!("plugin languages are already attached");
-        }
+        let state = State { languages: languages.clone(), tables };
+        Self { base: languages, state: RwLock::new(Arc::new(state)), file_types: RwLock::default() }
     }
 
     /// A registry with the same definitions and no user file types (one per project).
     pub fn fork(&self) -> Self {
-        let mut fork = Self::from_configs(self.base.clone());
-        fork.plugin_filter = self.plugin_filter.clone();
-        if let Some(p) = self.plugins.get() {
-            let _ = fork.plugins.set(p.clone());
-        }
-        fork
+        Self::from_configs(self.base.clone())
     }
 
-    /// A project fork that excludes disabled plugins when rebuilding its language tables.
-    pub fn fork_for_plugins(&self, enabled: impl Fn(&str) -> bool + Send + Sync + 'static) -> Self {
-        let mut fork = self.fork();
-        fork.plugin_filter = Some(Arc::new(enabled));
-        fork
-    }
-
-    /// The current effective state, rebuilt when the plugin languages changed.
+    /// The current effective state.
     fn state(&self) -> Arc<State> {
-        let Some(plugins) = self.plugins.get() else { return self.state.read().clone() };
-        let revision = plugins.revision();
-        {
-            let state = self.state.read();
-            if state.plugins_revision == revision {
-                return state.clone();
-            }
-        }
-        let file_types = self.file_types.read();
-        let mut state = self.state.write();
-        if state.plugins_revision != revision {
-            *state = Arc::new(self.build(&file_types, Some(revision)));
-        }
-        state.clone()
+        self.state.read().clone()
     }
 
-    fn build(&self, file_types: &FileTypes, revision: Option<u64>) -> State {
-        let mut languages = self.base.clone();
-        let mut plugins_revision = 0;
-        if let Some(plugins) = self.plugins.get() {
-            plugins_revision = revision.unwrap_or_else(|| plugins.revision());
-            // A plugin adds languages; it can't take over a built-in or user
-            // definition's id, extensions or file names (File Types can).
-            let base_ext: std::collections::HashSet<String> =
-                self.base.iter().flat_map(|l| &l.extensions).map(|e| e.to_ascii_lowercase()).collect();
-            let base_names: std::collections::HashSet<&str> =
-                self.base.iter().flat_map(|l| &l.filenames).map(String::as_str).collect();
-            for mut cfg in plugins.effective_for(|id| self.plugin_filter.as_ref().is_none_or(|enabled| enabled(id))) {
-                if languages.iter().any(|l| l.id == cfg.id) {
-                    continue;
-                }
-                cfg.extensions.retain(|e| !base_ext.contains(&e.to_ascii_lowercase()));
-                cfg.filenames.retain(|n| !base_names.contains(n.as_str()));
-                languages.push(cfg);
-            }
-        }
+    fn build(&self, file_types: &FileTypes) -> State {
+        let languages = self.base.clone();
         let tables = Tables::build(&languages, file_types);
-        State { languages, tables, plugins_revision }
+        State { languages, tables }
     }
 
     /// A copy with the same definitions and file types (to compare detection before / after a change).
@@ -337,7 +229,7 @@ impl LanguageRegistry {
         if *current == file_types {
             return false;
         }
-        let state = self.build(&file_types, None);
+        let state = self.build(&file_types);
         *self.state.write() = Arc::new(state);
         *current = file_types;
         true

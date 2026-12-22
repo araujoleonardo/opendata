@@ -1,6 +1,18 @@
 import type { ComponentType } from "react";
-import type { CommitSelection } from "@/bindings";
+import type { CommitOptions, IpcPath } from "@/bindings";
 import { create } from "zustand";
+
+export type CommitSelectionRepo = {
+  root: IpcPath;
+  options: CommitOptions;
+};
+
+export type CommitSelection = {
+  revision: number;
+  message: string;
+  amend: boolean;
+  repositories: CommitSelectionRepo[];
+};
 
 type GitLogChecksCell = ComponentType<{ root: string; revision: string }>;
 export const useGitLogChecks = create<{ cell: GitLogChecksCell | null }>(() => ({ cell: null }));

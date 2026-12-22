@@ -1,8 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "src-tauri"]
-# Plugins and the guest SDK build for wasm32-wasip2 in their own workspaces.
-exclude = ["sdk", "plugins", "vendor"]
+exclude = ["vendor"]
 
 [workspace.package]
 version = "0.1.60"
@@ -38,8 +37,6 @@ ide-ssh = { path = "crates/ide-ssh" }
 ide-host = { path = "crates/ide-host" }
 ide-command = { path = "crates/ide-command" }
 ide-mcp = { path = "crates/ide-mcp" }
-ide-extension = { path = "crates/ide-extension" }
-ide-plugin = { path = "crates/ide-plugin" }
 ide-cli = { path = "crates/ide-cli" }
 
 # serialization & IPC typing

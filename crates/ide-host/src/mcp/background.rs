@@ -304,9 +304,6 @@ impl BackgroundProjects {
         // Entered from the start: the next open cannot evict it before this call runs.
         let entry = Arc::new(Entry { in_flight: AtomicUsize::new(1), last_used: Mutex::new(Instant::now()) });
         self.state.lock().entries.insert(root.to_path_buf(), entry.clone());
-        if let Some(plugins) = host.plugin_host() {
-            plugins.reopen_client(key);
-        }
         *changed = true;
         Ok((key.to_owned(), project, Some(ActivityGuard(entry))))
     }
@@ -348,9 +345,6 @@ impl BackgroundProjects {
             state.entries.remove(root);
         }
         let key = Self::key(root);
-        if let Some(plugins) = host.plugin_host() {
-            plugins.forget_client(&key);
-        }
         host.close_project_detached(&key);
         true
     }

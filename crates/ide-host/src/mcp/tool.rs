@@ -70,14 +70,6 @@ impl Call {
     pub async fn ask_value(&self, request: ide_core::event::McpUiRequest) -> IdeResult<Option<String>> {
         self.host.mcp_requests.ask_value(self, request).await
     }
-    /// Asks the user before a tool changes the project or starts a process, unless brave mode
-    /// is on — read from the IDE's own settings only, which a project's settings can't set.
-    pub async fn confirm(&self, subject: &str, detail: Option<String>) -> IdeResult<()> {
-        if self.host.global_settings.effective().mcp_server.run_without_confirmation {
-            return self.project.require_trust();
-        }
-        self.confirm_always(subject, detail).await
-    }
     /// Always asks the user in an open trusted project window, even when brave mode
     /// (`mcpServer.runWithoutConfirmation`) is enabled. Used for persistent schedule mutations
     /// and unattended-automation actions so prompt injection cannot silently install schedules.

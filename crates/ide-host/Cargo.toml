@@ -41,8 +41,6 @@ ide-ssh.workspace = true
 ide-jsonrpc.workspace = true
 ide-ai.workspace = true
 ide-agent.workspace = true
-ide-extension.workspace = true
-ide-plugin.workspace = true
 ide-tools = { path = "../ide-tools" }
 semver = "1"
 serde.workspace = true
@@ -79,7 +77,3 @@ rustix = { version = "1.1", features = ["event", "fs", "process", "system"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
-
-[[bench]]
-name = "plugins"
-harness = false

@@ -998,10 +998,7 @@ export const commands = {
 	 *  language server runs: the question waits in that process, a remote project's server included.
 	 */
 	lspMessageRequestAnswer: (id: number, choice: string | null) => typedError<null, IdeError>(__TAURI_INVOKE("lsp_message_request_answer", { id, choice })),
-	/**
-	 *  Mouse quick documentation and, when relevant, the original unmerged
-	 *  markup and its document revision for a later hover append request.
-	 */
+	/**  Mouse quick documentation. */
 	lspMouseHover: (request: RequestId, doc: DocId, pos: Pos) => typedError<[Hover | null, [number, Markup] | null], IdeError>(__TAURI_INVOKE("lsp_mouse_hover", { request, doc, pos })),
 	/**  Checks the chosen move of `kind` and computes its edit. */
 	lspMoveEdit: (request: RequestId, doc: DocId, pos: Pos, kind: MoveKind, destination: MoveChoice) => typedError<ServerRefactored, IdeError>(__TAURI_INVOKE("lsp_move_edit", { request, doc, pos, kind, destination })),
@@ -1209,297 +1206,6 @@ export const commands = {
 	openProject: (path: string) => typedError<ProjectInfo_Serialize, IdeError>(__TAURI_INVOKE("open_project", { path })),
 	/**  Files and folders that continue `prefix`, a path being typed in `from`. */
 	pathCompletions: (from: IpcPath, prefix: string) => typedError<PathCompletion[], IdeError>(__TAURI_INVOKE("path_completions", { from, prefix })),
-	/**  An activation event from the UI: `kind` is `language`, `file` (project-relative path) or `view`. */
-	pluginActivationEvent: (kind: string, value: string) => typedError<null, IdeError>(__TAURI_INVOKE("plugin_activation_event", { kind, value })),
-	/**
-	 *  This window's clipboard for a plugin's `clipboardRequested`; false when the call no
-	 *  longer waits or asked another window.
-	 */
-	pluginAnswerClipboard: (requestId: string, answer: ClipboardAnswer) => typedError<boolean, IdeError>(__TAURI_INVOKE("plugin_answer_clipboard", { requestId, answer })),
-	/**  The invoking window's reply to a plugin command request. */
-	pluginAnswerCommand: (requestId: string, answer: CommandAnswer) => typedError<boolean, IdeError>(__TAURI_INVOKE("plugin_answer_command", { requestId, answer })),
-	/**
-	 *  A window's answer to a plugin's `commitRequested`; false when the call no
-	 *  longer waits.
-	 */
-	pluginAnswerCommit: (requestId: string, answer: CommitAnswer_Deserialize) => __TAURI_INVOKE<boolean>("plugin_answer_commit", { requestId, answer }),
-	/**
-	 *  Reports the user's answer to a plugin's `promptRequested`: the chosen keys
-	 *  (pick), `[text]` (input), anything (confirm: OK), or `None` when dismissed.
-	 */
-	pluginAnswerPrompt: (promptId: string, answer: string[] | null) => __TAURI_INVOKE<boolean>("plugin_answer_prompt", { promptId, answer }),
-	/**
-	 *  Approves `host` for the plugin's `net:setting:<key>` grant (applied in
-	 *  Settings, or the pending row); refused when the setting no longer holds it.
-	 */
-	pluginApproveNetSetting: (id: string, setting: string, http: boolean, host: string) => typedError<PluginInfo, IdeError>(__TAURI_INVOKE("plugin_approve_net_setting", { id, setting, http, host })),
-	/**  Validated assets of a plugin whose id starts with `prefix` (icon theme mapping and SVGs). */
-	pluginAssets: (pluginId: string, prefix: string) => typedError<([string, string])[], IdeError>(__TAURI_INVOKE("plugin_assets", { pluginId, prefix })),
-	/**  Cancels a plugin task (`taskStarted` with `cancellable`). */
-	pluginCancelTask: (taskId: string) => __TAURI_INVOKE<boolean>("plugin_cancel_task", { taskId }),
-	/**
-	 *  Plugin packages available locally for installation: `<resources>/plugins`
-	 *  when bundled.
-	 */
-	pluginCatalog: () => typedError<CatalogPlugin[], IdeError>(__TAURI_INVOKE("plugin_catalog")),
-	/**  Re-approves a plugin's executable, globally or for this window's project. */
-	pluginChooseProgram: (pluginId: string, capability: string, scope: SettingsScope, path: string | null) => typedError<PluginInfo, IdeError>(__TAURI_INVOKE("plugin_choose_program", { pluginId, capability, scope, path })),
-	/**  Release an editor's review session, including any pending reply. */
-	pluginCloseDiffReview: (session: string) => typedError<null, IdeError>(__TAURI_INVOKE("plugin_close_diff_review", { session })),
-	pluginColorPresentations: (doc: DocId, plugin: string, color: ColorInfo) => typedError<string[], IdeError>(__TAURI_INVOKE("plugin_color_presentations", { doc, plugin, color })),
-	/**
-	 *  Runs plugins' before-commit checks on what `selection` commits, until
-	 *  `request` is cancelled.
-	 */
-	pluginCommitChecks: (selection: CommitSelection_Deserialize, checks: PluginCommitCheckRef[], request: RequestId) => typedError<PluginCommitCheckResult[], IdeError>(__TAURI_INVOKE("plugin_commit_checks", { selection, checks, request })),
-	/**  Every plugin's clickable console link rules (later changes arrive as `consoleLinksChanged`, API 1.21). */
-	pluginConsoleLinks: () => __TAURI_INVOKE<{ [key in string]: ConsoleLinkRule[] }>("plugin_console_links"),
-	/**  Every plugin's console highlight rules (later changes arrive as `consoleRulesChanged`). */
-	pluginConsoleRules: () => __TAURI_INVOKE<{ [key in string]: ConsoleRule[] }>("plugin_console_rules"),
-	/**  Dispatches a wasm content editor action through the owning plugin's event handler. */
-	pluginContentTabAction: (pluginId: string, action: ContentTabAction) => typedError<null, IdeError>(__TAURI_INVOKE("plugin_content_tab_action", { pluginId, action })),
-	/**  Plugin context keys in effect for this window (later changes arrive as `contextChanged`). */
-	pluginContextKeys: () => __TAURI_INVOKE<PluginContextKey[]>("plugin_context_keys"),
-	/**  Project-scoped decoration snapshots; the window filters to its current root. */
-	pluginDecorationSets: () => __TAURI_INVOKE<{ [key in string]: DecorationSet[] }>("plugin_decoration_sets"),
-	/**  Gets a device ready (boots an emulator…) and returns the id to run with. */
-	pluginDevicePrepare: (pluginId: string, providerId: string, deviceId: string) => typedError<string, IdeError>(__TAURI_INVOKE("plugin_device_prepare", { pluginId, providerId, deviceId })),
-	/**  Device providers (simulators, emulators…) of enabled plugins whose programs are granted. */
-	pluginDeviceProviders: () => typedError<DeviceProvider[], IdeError>(__TAURI_INVOKE("plugin_device_providers")),
-	/**  The devices a provider lists now, its command running in this window's project. */
-	pluginDevices: (pluginId: string, providerId: string) => typedError<Device[], IdeError>(__TAURI_INVOKE("plugin_devices", { pluginId, providerId })),
-	/**  Sends one action to the owner of a review and returns its replacement snapshot. */
-	pluginDiffReviewAction: (session: string, action: DiffReviewAction) => typedError<DiffReview, IdeError>(__TAURI_INVOKE("plugin_diff_review_action", { session, action })),
-	pluginEndpoints: (pluginId: string) => typedError<PluginEndpoint[], IdeError>(__TAURI_INVOKE("plugin_endpoints", { pluginId })),
-	/**  Kinds of workbench events plugins want (re-fetch on `subscriptionsChanged`). */
-	pluginEventKinds: () => __TAURI_INVOKE<EventKind[]>("plugin_event_kinds"),
-	/**  Reports exactly one completion from the operation's launching window. */
-	pluginFinishOperation: (id: string, status: number | null, stopped: boolean) => typedError<boolean, IdeError>(__TAURI_INVOKE("plugin_finish_operation", { id, status, stopped })),
-	/**
-	 *  Drops the approved host of a `net:setting:<key>` grant (revoked, or the
-	 *  setting's value cleared).
-	 */
-	pluginForgetNetSetting: (id: string, setting: string, http: boolean) => typedError<PluginInfo, IdeError>(__TAURI_INVOKE("plugin_forget_net_setting", { id, setting, http })),
-	pluginFormatters: () => typedError<FormatterChoice[], IdeError>(__TAURI_INVOKE("plugin_formatters")),
-	/**  Confirms a plugin waiting for consent (project plugins, new capabilities). */
-	pluginGrant: (id: string, consent: Consent) => typedError<PluginInfo, IdeError>(__TAURI_INVOKE("plugin_grant", { id, consent })),
-	pluginGutterActions: (doc: DocId) => typedError<PluginGutterActions, IdeError>(__TAURI_INVOKE("plugin_gutter_actions", { doc })),
-	/**
-	 *  Installs the plugin package in `path` (a folder with `plugin.toml`) with
-	 *  the capabilities the user accepted on the install page.
-	 */
-	pluginInstallDir: (path: string, consent: Consent) => typedError<PluginInfo, IdeError>(__TAURI_INVOKE("plugin_install_dir", { path, consent })),
-	/**  Theme plugins installed in the JetBrains IDEs of this user, the ones in use first. */
-	pluginInstalledIntellijThemes: () => typedError<InstalledIntellijTheme[], IdeError>(__TAURI_INVOKE("plugin_installed_intellij_themes")),
-	pluginLanguageVisuals: (doc: DocId) => typedError<PluginLanguageVisuals, IdeError>(__TAURI_INVOKE("plugin_language_visuals", { doc })),
-	/**
-	 *  The languages whose plugin line markers a save of `path` can change: those a plugin declares for
-	 *  `line-markers` along with the file's language (`"*"` for every language). Does not load plugin
-	 *  code. By path, not document: closing a tab saves it and then closes its document.
-	 */
-	pluginLineMarkerLanguages: (path: string) => typedError<string[], IdeError>(__TAURI_INVOKE("plugin_line_marker_languages", { path })),
-	/**  Gutter markers of plugin `line-markers` providers for an open document. */
-	pluginLineMarkers: (doc: DocId) => typedError<LineMarkers, IdeError>(__TAURI_INVOKE("plugin_line_markers", { doc })),
-	/**
-	 *  Installed and linked plugins plus the project plugins of this window's
-	 *  project (`<project>/.openidea/plugins/*`, rescanned on every call), with
-	 *  the UI contributions to project.
-	 */
-	pluginList: () => typedError<PluginsSnapshot, IdeError>(__TAURI_INVOKE("plugin_list")),
-	/**
-	 *  Starts the program of a log tab the plugin's code opened in this window,
-	 *  with the toggles in `on`.
-	 */
-	pluginLogTabSpawn: (pluginId: string, key: string, on: string[], cols: number, rows: number, onOutput: Channel<string>) => typedError<TerminalInfo, IdeError>(__TAURI_INVOKE("plugin_log_tab_spawn", { pluginId, key, on, cols, rows, onOutput })),
-	/**  The marketplace's plugins: read again when `refresh` or when none was read yet, else the last index read. */
-	pluginMarket: (refresh: boolean) => typedError<MarketPlugin_Serialize[], IdeError>(__TAURI_INVOKE("plugin_market", { refresh })),
-	/**  Downloads and checks a marketplace plugin; returns the folder for the install page. */
-	pluginMarketDownload: (id: string) => typedError<string, IdeError>(__TAURI_INVOKE("plugin_market_download", { id })),
-	pluginMarketUrl: () => __TAURI_INVOKE<string | null>("plugin_market_url"),
-	pluginNavigationFiles: () => typedError<NavigationFiles, IdeError>(__TAURI_INVOKE("plugin_navigation_files")),
-	pluginNavigationGoto: (doc: DocId, pos: Pos) => typedError<{
-	range: Range,
-	targets: Location[],
-} | null, IdeError>(__TAURI_INVOKE("plugin_navigation_goto", { doc, pos })),
-	pluginNavigationIndex: (paths: string[], request: RequestId) => typedError<null, IdeError>(__TAURI_INVOKE("plugin_navigation_index", { paths, request })),
-	pluginNavigationInvalidate: (paths: string[] | null) => typedError<null, IdeError>(__TAURI_INVOKE("plugin_navigation_invalidate", { paths })),
-	pluginNavigationMarkers: (paths: string[]) => typedError<FileMarkers[], IdeError>(__TAURI_INVOKE("plugin_navigation_markers", { paths })),
-	/**
-	 *  The host a `net:setting:` grant derives from `value` (a bare host or a
-	 *  URL), validated with the manifest host rules; an error refuses the value.
-	 */
-	pluginNetSettingHost: (id: string, setting: string, value: string) => typedError<string, IdeError>(__TAURI_INVOKE("plugin_net_setting_host", { id, setting, value })),
-	/**  Parses one batch of an owned test configuration's output. */
-	pluginParseTestResults: (config: string, chunk: string) => typedError<PluginTestEvent[] | null, IdeError>(__TAURI_INVOKE("plugin_parse_test_results", { config, chunk })),
-	/**  Workbench events from this window (only the kinds of `plugin_event_kinds`). */
-	pluginPostEvents: (events: WorkbenchEvent[], editor: {
-	path: string,
-	language: string,
-	selections: Range[],
-	/**  First and last document line on screen (0-based, inclusive); absent from older clients. */
-	visibleLines?: [number, number] | null,
-} | null) => __TAURI_INVOKE<void>("plugin_post_events", { events, editor }),
-	/**  Validates the package in `path` for the install page (nothing is copied). */
-	pluginPreviewInstall: (path: string) => typedError<InstallPreview, IdeError>(__TAURI_INVOKE("plugin_preview_install", { path })),
-	/**  The currently approved executable in the selected scope, after revalidating its pin. */
-	pluginProgram: (pluginId: string, program: string, scope: SettingsScope) => typedError<IpcPath, IdeError>(__TAURI_INVOKE("plugin_program", { pluginId, program, scope })),
-	/**  Rearranges native children for one plugin-owned Project pane. */
-	pluginProjectViewModify: (pluginId: string, viewId: string, parent: ProjectViewNativeNode, children: ProjectViewNativeNode[], settings: string, request: number | null) => typedError<ProjectViewProjectionNode[] | null, IdeError>(__TAURI_INVOKE("plugin_project_view_modify", { pluginId, viewId, parent, children, settings, request })),
-	/**  Reads an IntelliJ theme plugin (`.jar`, Marketplace `.zip`, plugin folder) or `.theme.json` to import. */
-	pluginReadIntellijTheme: (path: string) => typedError<IntellijThemeSource, IdeError>(__TAURI_INVOKE("plugin_read_intellij_theme", { path })),
-	/**  Releases an unpacked plugin preview once its install flow is finished. */
-	pluginReleasePackagePreview: (path: string) => typedError<null, IdeError>(__TAURI_INVOKE("plugin_release_package_preview", { path })),
-	/**  Re-reads a plugin from disk (after rebuilding a dev plugin). */
-	pluginReload: (id: string) => typedError<PluginInfo, IdeError>(__TAURI_INVOKE("plugin_reload", { id })),
-	pluginReview: (pluginId: string, view: string, mount: string, request: ReviewRequest) => typedError<ReviewReply, IdeError>(__TAURI_INVOKE("plugin_review", { pluginId, view, mount, request })),
-	/**  Revokes one host remembered through net:ask. */
-	pluginRevokeNetHost: (id: string, host: string) => typedError<PluginInfo, IdeError>(__TAURI_INVOKE("plugin_revoke_net_host", { id, host })),
-	/**  Goes back to the version the last update of `id` replaced. */
-	pluginRollBack: (id: string) => typedError<PluginInfo, IdeError>(__TAURI_INVOKE("plugin_roll_back", { id })),
-	/**
-	 *  Runs a Run Anything line starting with the plugin's `prefix` (API 1.18): whether
-	 *  the plugin claimed it.
-	 */
-	pluginRunAnythingRun: (pluginId: string, prefix: string, line: string) => typedError<boolean, IdeError>(__TAURI_INVOKE("plugin_run_anything_run", { pluginId, prefix, line })),
-	/**  Run Anything entries of the plugin declaring `prefix` for the field's `text` (API 1.18). */
-	pluginRunAnythingSuggest: (pluginId: string, prefix: string, text: string) => typedError<RunAnythingItem[], IdeError>(__TAURI_INVOKE("plugin_run_anything_suggest", { pluginId, prefix, text })),
-	/**  Runs a plugin command in the context of this window's project and focused editor. */
-	pluginRunCommand: (pluginId: string, commandId: string, arg: string | null, editor: {
-	path: string,
-	language: string,
-	selections: Range[],
-	/**  First and last document line on screen (0-based, inclusive); absent from older clients. */
-	visibleLines?: [number, number] | null,
-} | null, paths: string[] | null, settingsScope: "global" | "project" | null, commandChain: string[] | null, request: number | null) => typedError<string | null, IdeError>(__TAURI_INVOKE("plugin_run_command", { pluginId, commandId, arg, editor, paths, settingsScope, commandChain, request })),
-	/**  Completions for a field of a plugin's own run configuration (API 1.18). */
-	pluginRunConfigurationComplete: (configId: string, field: string, text: string, caret: number) => typedError<RunConfigCompletion[], IdeError>(__TAURI_INVOKE("plugin_run_configuration_complete", { configId, field, text, caret })),
-	/**  Runs a declared Git menu command with the menu's repository and branch snapshot. */
-	pluginRunGitCommand: (pluginId: string, commandId: string, context: GitActionContext, editor: {
-	path: string,
-	language: string,
-	selections: Range[],
-	/**  First and last document line on screen (0-based, inclusive); absent from older clients. */
-	visibleLines?: [number, number] | null,
-} | null) => typedError<string | null, IdeError>(__TAURI_INVOKE("plugin_run_git_command", { pluginId, commandId, context, editor })),
-	/**  Reads an incremental chunk of an authorized log file for a plugin run session. */
-	pluginRunLogTail: (pluginId: string, path: string, offset: number, maxBytes: number | null) => typedError<PluginLogTailChunk, IdeError>(__TAURI_INVOKE("plugin_run_log_tail", { pluginId, path, offset, maxBytes })),
-	/**
-	 *  One page of `plugin_id`'s results for its search `category`. Cancellable with
-	 *  `cancel_request(request)`.
-	 */
-	pluginSearch: (pluginId: string, category: string, query: string, limit: number, request: RequestId) => typedError<PluginSearchPage, IdeError>(__TAURI_INVOKE("plugin_search", { pluginId, category, query, limit, request })),
-	pluginSecrets: (pluginId: string) => typedError<PluginSecretState[], IdeError>(__TAURI_INVOKE("plugin_secrets", { pluginId })),
-	/**  Selects test-tree paths in an owned plugin test configuration. */
-	pluginSelectTests: (config: string, tests: string[][]) => typedError<string[] | null, IdeError>(__TAURI_INVOKE("plugin_select_tests", { config, tests })),
-	/**  The Services pane of node `key` of a plugin's `location = "services"` view. */
-	pluginServiceDetail: (pluginId: string, view: string, key: string) => typedError<ServiceTab[], IdeError>(__TAURI_INVOKE("plugin_service_detail", { pluginId, view, key })),
-	/**
-	 *  Runs the program of the log tab `tab` of node `key`'s Services pane (with
-	 *  the toggles in `on`), streaming its output until it exits or `request` is
-	 *  cancelled; returns the exit code.
-	 */
-	pluginServiceLog: (request: RequestId, pluginId: string, view: string, key: string, tab: string, on: string[], onLine: Channel<PluginOutputLine>) => typedError<number | null, IdeError>(__TAURI_INVOKE("plugin_service_log", { request, pluginId, view, key, tab, on, onLine })),
-	/**
-	 *  The UI reports the focused editor's file (`editor-focused` events), with its
-	 *  caret so plugins can scope line labels without re-reading the document.
-	 */
-	pluginSetActiveFile: (path: string | null, editor: {
-	path: string,
-	language: string,
-	selections: Range[],
-	/**  First and last document line on screen (0-based, inclusive); absent from older clients. */
-	visibleLines?: [number, number] | null,
-} | null) => __TAURI_INVOKE<void>("plugin_set_active_file", { path, editor }),
-	/**  Grants or revokes one declared capability. */
-	pluginSetCapability: (id: string, capability: string, granted: boolean) => typedError<PluginInfo, IdeError>(__TAURI_INVOKE("plugin_set_capability", { id, capability, granted })),
-	pluginSetEnabled: (id: string, enabled: boolean) => typedError<null, IdeError>(__TAURI_INVOKE("plugin_set_enabled", { id, enabled })),
-	/**  Sets the marketplace index URL (an `https://…/index.json` or a local path; `None` for the default). */
-	pluginSetMarketUrl: (url: string | null) => __TAURI_INVOKE<void>("plugin_set_market_url", { url }),
-	/**
-	 *  Sets or clears a per-project enablement override for `id` in this window's project.
-	 *  When `only_this_project` is true, disables `id` globally and enables it exclusively for this project.
-	 */
-	pluginSetProjectEnabled: (id: string, enabled: boolean | null, onlyThisProject: boolean) => typedError<null, IdeError>(__TAURI_INVOKE("plugin_set_project_enabled", { id, enabled, onlyThisProject })),
-	/**
-	 *  Stores a plugin secret (`None` or empty deletes it). The value never goes back to the UI or the plugin.
-	 *  The keychain call takes up to hundreds of milliseconds, so it runs on the blocking pool.
-	 */
-	pluginSetSecret: (pluginId: string, name: string, value: string | null) => typedError<null, IdeError>(__TAURI_INVOKE("plugin_set_secret", { pluginId, name, value })),
-	/**  Selects a plugin theme; both `None` restores the built-in theme. */
-	pluginSetTheme: (pluginId: string | null, themeId: string | null) => typedError<{
-	pluginId: string,
-	theme: ThemeDef,
-} | null, IdeError>(__TAURI_INVOKE("plugin_set_theme", { pluginId, themeId })),
-	/**
-	 *  The UI reports the selected plugin theme's resolved frame colour (`#rrggbb[aa]`),
-	 *  which new windows open in before their page loads.
-	 */
-	pluginSetThemeFrame: (color: string | null) => typedError<null, IdeError>(__TAURI_INVOKE("plugin_set_theme_frame", { color })),
-	/**  The UI language (BCP 47) that plugin code reads with `ui.locale()`. */
-	pluginSetUiLocale: (tag: string) => typedError<null, IdeError>(__TAURI_INVOKE("plugin_set_ui_locale", { tag })),
-	/**  Writes a package the UI generated (an imported theme); returns the folder for the install page. */
-	pluginStagePackage: (name: string, files: PackageFile[]) => typedError<string, IdeError>(__TAURI_INVOKE("plugin_stage_package", { name, files })),
-	/**  Every plugin status bar item (later changes arrive as `statusItemChanged`). */
-	pluginStatusItems: () => __TAURI_INVOKE<PluginStatusItem_Serialize[]>("plugin_status_items"),
-	/**  Routes this window's plugin events to `on_event` (replaces an earlier subscription). */
-	pluginSubscribe: (onEvent: Channel<PluginEvent_Deserialize>) => __TAURI_INVOKE<void>("plugin_subscribe", { onEvent }),
-	/**  Languages that have a syntax-decoration provider. Does not load plugin code. */
-	pluginSyntaxDecorationLanguages: () => __TAURI_INVOKE<string[]>("plugin_syntax_decoration_languages"),
-	/**
-	 *  Foreground marks for one open document. An unknown document, a document the
-	 *  window does not have, or an invalid snapshot answers with no marks.
-	 */
-	pluginSyntaxDecorations: (request: RequestId, doc: DocId, ranges: Range[], nodes: SyntaxNodeSnapshot[], epoch: number) => typedError<SyntaxDecorationBatch, IdeError>(__TAURI_INVOKE("plugin_syntax_decorations", { request, doc, ranges, nodes, epoch })),
-	/**  Marks a keyed tab closed before ending its process. */
-	pluginTerminalSessionClose: (operation: string) => typedError<null, IdeError>(__TAURI_INVOKE("plugin_terminal_session_close", { operation })),
-	/**  Starts only the pinned command recorded for this window's terminal operation. */
-	pluginTerminalSessionSpawn: (operation: string, cols: number, rows: number, onOutput: Channel<string>) => typedError<TerminalInfo, IdeError>(__TAURI_INVOKE("plugin_terminal_session_spawn", { operation, cols, rows, onOutput })),
-	pluginUninstall: (id: string) => typedError<null, IdeError>(__TAURI_INVOKE("plugin_uninstall", { id })),
-	/**  Unpacks a package file (`.oiplugin` or `.zip`); returns the folder for the install page. */
-	pluginUnpackPackage: (path: string) => typedError<string, IdeError>(__TAURI_INVOKE("plugin_unpack_package", { path })),
-	/**  Active stripe badges of plugin views in this window (later changes arrive as `viewBadgeChanged`, API 1.21). */
-	pluginViewBadges: () => __TAURI_INVOKE<PluginViewBadge[]>("plugin_view_badges"),
-	/**
-	 *  A user action in a plugin view or custom editor (`doc`, `editor`: as for rendering).
-	 *  Clone-source pages live in projectless Get from VCS windows; Restricted Mode still runs no plugin code.
-	 */
-	pluginViewEvent: (pluginId: string, view: string, event: ViewEvent, doc: number | null, editor: {
-	path: string,
-	language: string,
-	selections: Range[],
-	/**  First and last document line on screen (0-based, inclusive); absent from older clients. */
-	visibleLines?: [number, number] | null,
-} | null) => typedError<null, IdeError>(__TAURI_INVOKE("plugin_view_event", { pluginId, view, event, doc, editor })),
-	/**
-	 *  Content of a plugin view (`doc`: the document of a custom editor; `editor`: for
-	 *  a tool window, the window's active editor, as commands get it).
-	 */
-	pluginViewRender: (pluginId: string, view: string, viewport: {
-	firstRow: number,
-	rows: number,
-} | null, doc: number | null, editor: {
-	path: string,
-	language: string,
-	selections: Range[],
-	/**  First and last document line on screen (0-based, inclusive); absent from older clients. */
-	visibleLines?: [number, number] | null,
-} | null) => typedError<View, IdeError>(__TAURI_INVOKE("plugin_view_render", { pluginId, view, viewport, doc, editor })),
-	/**
-	 *  The page of a plugin's web view or custom editor (`web = …`). Projectless
-	 *  Get from VCS windows show clone-source pages; Restricted Mode still runs no plugin UI.
-	 */
-	pluginWebPage: (pluginId: string, view: string) => typedError<WebPage, IdeError>(__TAURI_INVOKE("plugin_web_page", { pluginId, view })),
-	pluginWebPtySpawn: (pluginId: string, view: string, command: WebPtyCommand, onOutput: Channel<string>) => typedError<TerminalInfo, IdeError>(__TAURI_INVOKE("plugin_web_pty_spawn", { pluginId, view, command, onOutput })),
-	/**
-	 *  Reads the file the user picked in an open dialog for a web view
-	 *  (`openidea.openFile`), on this machine; base64.
-	 */
-	pluginWebReadFile: (path: string) => typedError<string, IdeError>(__TAURI_INVOKE("plugin_web_read_file", { path })),
-	/**
-	 *  Writes what a web view saves (`openidea.saveFile`) to the path the user
-	 *  chose in the save dialog, on this machine.
-	 */
-	pluginWebSaveFile: (path: string, base64: string) => typedError<null, IdeError>(__TAURI_INVOKE("plugin_web_save_file", { path, base64 })),
 	prepareWorkspaceEdit: (edit: WorkspaceEdit) => typedError<WorkspaceEdit, IdeError>(__TAURI_INVOKE("prepare_workspace_edit", { edit })),
 	/**  The project open in this window (a settings window: its parent's), if any. */
 	projectCurrent: () => __TAURI_INVOKE<{
@@ -2381,16 +2087,6 @@ export type AcpImportOutcome = {
 	reason?: string,
 };
 
-export type ActionPerformed = {
-	action: string,
-	title: string,
-	source: ActionSource,
-	shortcut: string | null,
-};
-
-/**  How the user started an action. */
-export type ActionSource = "keyboard" | "menu" | "toolbar" | "contextMenu" | "search" | "other";
-
 /**  Tools › Actions on Save (Reformat code is `editor.formatOnSave`). */
 export type ActionsOnSaveSettings = {
 	optimizeImports?: boolean,
@@ -2407,11 +2103,6 @@ export type ActiveTask = {
 	message: string | null,
 	fraction: number | null,
 	cancellable: boolean,
-};
-
-export type ActiveTheme = {
-	pluginId: string,
-	theme: ThemeDef,
 };
 
 /**  What accepting a worktree task's changes copied into the local checkout. */
@@ -3113,11 +2804,6 @@ export type AgentLimit = {
 	usedPercent: number | null,
 	/**  When the window resets (ms since the epoch), if the agent said. */
 	resetsMs: number | null,
-};
-
-/**  Payload delivered to `agent-limits-changed` event subscribers (API 1.24). */
-export type AgentLimitsChangedEvent = {
-	provider: string,
 };
 
 /**  Output and completion of an interactive sign-in PTY started by the IDE. */
@@ -5801,70 +5487,6 @@ export type CallHierarchy = {
 	incomplete: ReferencesIncomplete | null,
 };
 
-/**  A capability as the UI shows it. */
-export type CapabilityInfo = {
-	/**  `project.read`, `net:crates.io`, … */
-	id: string,
-	risk: Risk,
-	description: string,
-	/**  Declared under `optional`: the plugin runs without it. */
-	optional: boolean,
-	/**  Currently granted. */
-	granted: boolean,
-	/**  The plugin's own explanation (`[capabilities.reasons]`), shown below `description`. */
-	reason?: string | null,
-	/**  `reason` translated by the plugin's `locales/<tag>.json`, by language tag. */
-	reasonLocales?: { [key in string]: string },
-};
-
-/**
- *  A hover-card action button (API 1.21): runs one of the plugin's declared commands
- *  as if the user ran it from Find Action, then closes the card. No new capability.
- */
-export type CardAction = {
-	icon: string | null,
-	label: string,
-	tooltip: string | null,
-	command: string,
-	argument: string | null,
-};
-
-/**
- *  The caret moved in the focused editor. Positions are 0-based; `col` counts
- *  UTF-16 code units, as everywhere in the plugin API.
- */
-export type CaretMoved = {
-	path: string,
-	line: number,
-	col: number,
-	/**  The caret came to rest at this position; plugins may load what a hover needs. */
-	settled?: boolean,
-};
-
-/**
- *  A plugin package available for installation from a local catalog
- *  directory (the samples shipped with the IDE). Not installed by listing it.
- */
-export type CatalogPlugin = {
-	id: string,
-	name: string,
-	version: string,
-	description: string,
-	descriptionLocales?: { [key in string]: string },
-	authors: string[],
-	homepage: string | null,
-	changeNotes: string | null,
-	changeNotesLocales?: { [key in string]: string },
-	icon: PluginIcon | null,
-	/**  Package directory; install with `install_from_dir(path)`. */
-	path: IpcPath,
-	hasCode: boolean,
-	capabilities: CapabilityInfo[],
-	contributions: ContributionCount[],
-	/**  Why the package cannot be installed as is (e.g. its WASM is not built). */
-	problem: string | null,
-};
-
 export type ChangeKind = "added" | "modified" | "deleted" | "renamed" | "untracked" | "ignored" | "conflicted";
 
 /**
@@ -5998,15 +5620,6 @@ export type CliInstallation = {
 	pathDirectory: IpcPath | null,
 };
 
-/**  A window's answer to `ClipboardRequested`: its machine's clipboard. */
-export type ClipboardAnswer = 
-/**  `None` for a kind the clipboard doesn't hold; `png` is base64. */
-{ kind: "content"; text: string | null; png: string | null } | 
-/**  The user refused (a remote window asks first). */
-{ kind: "refused" } | 
-/**  The window could not read the clipboard. */
-{ kind: "failed"; message: string };
-
 export type CloseContext = {
 	/**  Quit is in progress (exit was already confirmed). */
 	quitting: boolean,
@@ -6119,15 +5732,6 @@ export type CodeVisionPosition =
 /**  After the end of the declaration's first line. */
 "right";
 
-/**  ColorInfo data. */
-export type ColorInfo = {
-	range: Range,
-	red: number | null,
-	green: number | null,
-	blue: number | null,
-	alpha: number | null,
-};
-
 /**
  *  One way to write a picked color (`textDocument/colorPresentation`): `edits` replace the
  *  color's range (with `label` unless the server gave its own edit), then any extra edits.
@@ -6143,9 +5747,6 @@ export type Command = {
 	arguments: string[],
 };
 
-/**  The invoking window's response to a command request. */
-export type CommandAnswer = { kind: "value"; value: string | null } | { kind: "notFound" } | { kind: "failed"; value: string };
-
 export type CommandForm = {
 	command: Command,
 	formFields: FormField[],
@@ -6153,27 +5754,6 @@ export type CommandForm = {
 };
 
 export type Commit = Commit_Serialize | Commit_Deserialize;
-
-/**  A window's answer to a [`CommitRequest`]. */
-export type CommitAnswer = CommitAnswer_Serialize | CommitAnswer_Deserialize;
-
-/**  A window's answer to a [`CommitRequest`]. */
-export type CommitAnswer_Deserialize = 
-/**  The window's project has no repository. */
-({ kind: "noRepository" }) & { selection?: never } | { kind: "selection"; selection: CommitSelection_Deserialize } | 
-/**  The message was replaced. */
-({ kind: "done" }) & { selection?: never } | 
-/**  The draft is no longer at the revision. */
-({ kind: "stale" }) & { selection?: never };
-
-/**  A window's answer to a [`CommitRequest`]. */
-export type CommitAnswer_Serialize = 
-/**  The window's project has no repository. */
-({ kind: "noRepository" }) & { selection?: never } | { kind: "selection"; selection: CommitSelection_Serialize } | 
-/**  The message was replaced. */
-({ kind: "done" }) & { selection?: never } | 
-/**  The draft is no longer at the revision. */
-({ kind: "stale" }) & { selection?: never };
 
 export type CommitApplyKind = "cherry-pick" | "revert";
 
@@ -6241,66 +5821,6 @@ export type CommitOptions_Serialize = {
 	stage: IpcPath[],
 	/**  Staged files left out of the commit; they stay staged afterwards. */
 	exclude: IpcPath[],
-};
-
-/**  A problem a plugin's before-commit check reported (WIT `commit-checker.commit-problem`). */
-export type CommitProblem = {
-	message: string,
-	/**  Absolute path of the file it is in, if any (IPC form). */
-	path: string | null,
-	range: Range | null,
-};
-
-/**  What a plugin asks of a window's Commit view. */
-export type CommitRequest = 
-/**
- *  What Commit would commit now ([`CommitAnswer::Selection`]); unsaved
- *  editors of the included files are saved first.
- */
-{ kind: "selection" } | 
-/**  Replace the message if the draft is still at `revision`. */
-{ kind: "setMessage"; revision: number; message: string };
-
-/**
- *  What a window's Commit view would commit: per repository, the options
- *  `vcs_commit` would get.
- */
-export type CommitSelection = CommitSelection_Serialize | CommitSelection_Deserialize;
-
-export type CommitSelectionRepo = CommitSelectionRepo_Serialize | CommitSelectionRepo_Deserialize;
-
-export type CommitSelectionRepo_Deserialize = {
-	root: IpcPath,
-	options: CommitOptions_Deserialize,
-};
-
-export type CommitSelectionRepo_Serialize = {
-	root: IpcPath,
-	options: CommitOptions_Serialize,
-};
-
-/**
- *  What a window's Commit view would commit: per repository, the options
- *  `vcs_commit` would get.
- */
-export type CommitSelection_Deserialize = {
-	/**  Changes whenever the message, the included changes or Amend do. */
-	revision: number,
-	message: string,
-	amend: boolean,
-	repositories: CommitSelectionRepo_Deserialize[],
-};
-
-/**
- *  What a window's Commit view would commit: per repository, the options
- *  `vcs_commit` would get.
- */
-export type CommitSelection_Serialize = {
-	/**  Changes whenever the message, the included changes or Amend do. */
-	revision: number,
-	message: string,
-	amend: boolean,
-	repositories: CommitSelectionRepo_Serialize[],
 };
 
 /**  Version Control › Commit: commit checks and commit-message inspections. */
@@ -6600,46 +6120,6 @@ export type ConflictKind =
 /**  Which version the user accepts, relative to the merge editor's labels. */
 export type ConflictSide = "ours" | "theirs";
 
-/**  The user's answer on an install or consent page. */
-export type Consent = {
-	/**
-	 *  Optional capabilities the user accepted (`net:crates.io`, …). Required
-	 *  ones are implied by consenting at all.
-	 */
-	optional: string[],
-	/**
-	 *  The user accepted a package signed by another key than the installed
-	 *  copy ([`InstallPreview::signer_changed`]).
-	 */
-	signerChange?: boolean,
-};
-
-/**  A clickable link rule for Run and Debug console output (API 1.21, `ui.set-console-links`). */
-export type ConsoleLinkRule = {
-	pattern: string,
-	ignoreCase: boolean,
-	command: string,
-	argument: string | null,
-	tooltip: string | null,
-	foreground: string | null,
-	styles: string[],
-	enabled: boolean,
-};
-
-/**  A plugin's highlight rule for Run and Debug console output (API 1.12, `ui.set-console-rules`). */
-export type ConsoleRule = {
-	pattern: string,
-	ignoreCase: boolean,
-	/**  A console palette colour (`red`, `bright-blue`); `None` keeps the text's own. */
-	foreground: string | null,
-	background: string | null,
-	/**  `bold`, `italic`, `underline`, `strikethrough`, `dim`. */
-	styles: string[],
-	/**  The whole line, or only the matched text. */
-	wholeLine: boolean,
-	enabled: boolean,
-};
-
 /**  Build, Execution, Deployment › Console. */
 export type ConsoleSettings = {
 	softWrap?: boolean,
@@ -6651,65 +6131,6 @@ export type ConsoleSettings = {
 	foldPatterns?: string[],
 	/**  Log lines take the colour of their level (Run/Debug consoles). */
 	logColors?: LogLevelColors,
-};
-
-/**  ContentAction data exchanged with the IDE. */
-export type ContentAction = {
-	id: string,
-	label: string,
-	icon: string | null,
-	primary: boolean,
-	save: boolean,
-};
-
-/**  ContentDiff data exchanged with the IDE. */
-export type ContentDiff = {
-	left: string,
-	right: string,
-	leftLabel: string | null,
-	rightLabel: string | null,
-	title: string | null,
-};
-
-/**  ContentTab data exchanged with the IDE. */
-export type ContentTab = {
-	key: string,
-	title: string,
-	fileName: string | null,
-	language: string | null,
-	content: string,
-	readOnly: boolean,
-	actions: ContentAction[],
-};
-
-/**  ContentTabAction data exchanged with the IDE. */
-export type ContentTabAction = {
-	requestId: string,
-	key: string,
-	action: string,
-	content: string,
-};
-
-/**  ContentTabReply data exchanged with the IDE. */
-export type ContentTabReply = {
-	content: string | null,
-	saved: boolean | null,
-	readOnly: boolean | null,
-	status: string | null,
-	error: string | null,
-	diff: ContentDiff | null,
-};
-
-/**  Number of declarations of one extension point. */
-export type ContributionCount = {
-	point: string,
-	count: number,
-};
-
-/**  A contribution as the plugin details page lists it. */
-export type ContributionInfo = {
-	point: string,
-	label: string,
 };
 
 /**  GitHub Copilot's default sign-in status alongside the accounts available through `gh`. */
@@ -6867,10 +6288,6 @@ export type DataSource_Deserialize = {
 	 *  so not written to it.
 	 */
 	global?: boolean,
-	/**  Plugin id owning this source; absent for user-managed sources. */
-	pluginOwner?: string | null,
-	/**  Id private to the owner, never used as a connection target. */
-	pluginSourceId?: string | null,
 };
 
 export type DataSource_Serialize = {
@@ -6916,10 +6333,6 @@ export type DataSource_Serialize = {
 	 *  so not written to it.
 	 */
 	global: boolean,
-	/**  Plugin id owning this source; absent for user-managed sources. */
-	pluginOwner?: string | null,
-	/**  Id private to the owner, never used as a connection target. */
-	pluginSourceId?: string | null,
 };
 
 /**  Database › CSV Formats: when values are wrapped in quotes. */
@@ -7781,42 +7194,6 @@ export type DebuggerSettings = {
 	cpp?: CppDebuggerSettings,
 };
 
-/**  An editor decoration. */
-export type Decoration = {
-	range: Range,
-	style: string,
-	hover: string | null,
-	after: string | null,
-	/**
-	 *  Markdown rendered in the editor's hover card (API 1.16); `hover` is the
-	 *  plain-text fallback shown when this is absent.
-	 */
-	markdownHover: string | null,
-	/**  The item's own colors (API 1.17 `set-styled`), validated `#rrggbb` / `#rrggbbaa`. */
-	colors?: DecorationColors | null,
-	/**
-	 *  Hover-card actions (API 1.21 `set-actionable`); each runs one of the plugin's
-	 *  declared commands as if from Find Action, then closes the card.
-	 */
-	actions?: CardAction[],
-};
-
-/**  Colors of a styled editor decoration (API 1.17). */
-export type DecorationColors = {
-	foreground: string | null,
-	background: string | null,
-};
-
-/**  A plugin-owned editor or project-tree decoration set for one file. */
-export type DecorationSet = {
-	root: IpcPath,
-	path: IpcPath,
-	setId: string,
-	tree: boolean,
-	items: Decoration[],
-	file: FileDecoration | null,
-};
-
 export type DefaultPushTarget = {
 	selection: PushSelection,
 	setUpstream: boolean,
@@ -7877,34 +7254,8 @@ export type DeletionUndo = {
 	skipped: IpcPath[],
 };
 
-/**  A plugin another one requires. */
-export type DependencyInfo = {
-	id: string,
-	/**  The installed plugin's name, when it is installed. */
-	name: string | null,
-	/**  The requirement as written (`^0.2`). */
-	version: string | null,
-	optional: boolean,
-	state: DependencyState,
-};
-
 /**  Dependency scope for a module dependency or project library (IDEA's Modules › Dependencies). */
 export type DependencyScope = "compile" | "test" | "runtime" | "provided";
-
-/**  How one dependency stands right now, for the plugin details page. */
-export type DependencyState = "satisfied" | "missing" | "disabled" | 
-/**  Installed, wrong version. */
-"version" | 
-/**  Installed and enabled, but cannot run itself. */
-"blocked";
-
-/**  A plugin that needs another one. */
-export type DependentInfo = {
-	id: string,
-	name: string,
-	/**  Switched off by the user: disabling the plugin it needs changes nothing for it. */
-	enabled: boolean,
-};
 
 /**  Named set of deployment servers that files are uploaded to together. */
 export type DeploymentGroup = {
@@ -7960,31 +7311,6 @@ export type DeploymentSettings = {
 export type DeploymentType = "sftp" | "ftp" | 
 /**  FTP secured with `AUTH TLS` (explicit FTPS). */
 "ftps" | "local";
-
-/**  One device a provider listed. */
-export type Device = {
-	id: string,
-	name: string,
-	/**  Secondary text (`iOS 26.0`). */
-	detail?: string | null,
-	/**  Heading the device is listed under (`iOS Simulators`, `Physical Devices`). */
-	group?: string | null,
-	/**  Booted / connected: preferred when nothing is selected yet. */
-	running?: boolean,
-};
-
-/**  A device provider of an enabled plugin, as the UI sees it. */
-export type DeviceProvider = {
-	pluginId: string,
-	id: string,
-	name: string,
-	/**  Regular expression over a configuration's command line, arguments and parameters. */
-	appliesTo: string,
-	/**  Appended to run arguments; `${device.id}` / `${device.name}` expand. */
-	runArgs: string[],
-	/**  Added to the environment of runs and debug sessions (same expansions). */
-	env: { [key in string]: string },
-};
 
 export type Diagnostic = {
 	range: Range,
@@ -8055,30 +7381,6 @@ export type DiffLaunch_Serialize = {
 };
 
 export type DiffLineSide = "left" | "middle" | "right";
-
-/**  Where `open-file-diff-at` scrolls the diff viewer (API 1.24): a zero-based line of one side. */
-export type DiffPosition = {
-	line: number,
-	side: ReviewSide,
-};
-
-/**  A complete replacement of the discussions for one immutable diff. */
-export type DiffReview = {
-	canComment: boolean,
-	threads: ReviewThread[],
-};
-
-/**  Actions are scoped to the key and path supplied when the diff opened. */
-export type DiffReviewAction = 
-/**  Zero-based, inclusive range. */
-{ kind: "comment"; side: ReviewSide; start: number; end: number; body: string } | { kind: "reply"; thread: string; body: string } | { kind: "setResolved"; thread: string; resolved: boolean };
-
-export type DiffReviewEvent = {
-	requestId: string,
-	key: string,
-	path: string,
-	action: DiffReviewAction,
-};
 
 /**  One side of a diff window's comparison (the UI's `DiffSide`, `diffInput.ts`). */
 export type DiffSide = DiffSide_Serialize | DiffSide_Deserialize;
@@ -8210,19 +7512,6 @@ export type DivergedLocal =
 /**  An open document buffer. */
 export type DocId = number;
 
-/**  Local changes accepted by the editor's shared document model. */
-export type DocumentChanged = {
-	path: string,
-	/**
-	 *  The open project `path` is relative to, set when the event is handed to a plugin
-	 *  (the editor posts the absolute path and `null`).
-	 */
-	project: string | null,
-	baseVersion: number,
-	version: number,
-	changes: DocumentTextChange[],
-};
-
 /**  A color a server found in a document (`textDocument/documentColor`); components are 0–1. */
 export type DocumentColor = {
 	range: Range,
@@ -8304,13 +7593,6 @@ export type DocumentLink = {
 	/**  Any other target (`https:`, …). */
 	url: string | null,
 	tooltip: string | null,
-};
-
-/**  One UTF-16 replacement in a locally edited editor document. */
-export type DocumentTextChange = {
-	from: number,
-	to: number,
-	insert: string,
 };
 
 /**  An item of a frontend-listed menu slot. */
@@ -8795,34 +8077,6 @@ export type ErrorKind = "notFound" | "alreadyExists" | "permissionDenied" | "inv
 /**  A required external tool (language server, git, debugger) is unavailable. */
 "unavailable" | "io" | "protocol" | "internal";
 
-/**  Kinds of workbench events a plugin can subscribe to (`on-event:<kind>`). */
-export type EventKind = "document-changed" | "websocket-ready" | "file-closed" | "settings-changed" | "input-mode-changed" | "run-started" | "run-output" | "run-exited" | "terminal-exited" | "content-tab-action" | "diff-review-action" | "extensions-changed" | "file-opened" | "file-saved" | "files-changed" | "editor-focused" | "caret-moved" | "action-performed" | "vcs-changed" | 
-/**  Problems of the window's files changed (a language server or a report). */
-"problems-changed" | 
-/**  A project was closed (or its window closed): the project root path. */
-"project-closed" | 
-/**  Paths outside the project watched with `events.watch-paths` changed (API 1.18). */
-"watched-files-changed" | 
-/**
- *  Project tree folders newly expanded, or already expanded when a plugin subscribes (API 1.21):
- *  a JSON array of absolute paths (`Event::Other`).
- */
-"project-tree-expanded" | 
-/**  A Maven or Gradle build sync finished (API 1.23): JSON `{tool, ok}` (`Event::Other`). */
-"build-synced" | 
-/**
- *  A Java debug session redefined classes through HotSwap (API 1.23):
- *  JSON `{session, config, classes, error}` (`Event::Other`).
- */
-"java-classes-redefined" | 
-/**
- *  An agent provider's cached usage limits changed or were cleared (API 1.24):
- *  JSON `{provider}` (`Event::Other`, requires `agents.limits`).
- */
-"agent-limits-changed" | "scheduled" | 
-/**  A timer the plugin set with `events.schedule` fired (API 1.21); delivered without subscribing. */
-"timer";
-
 /**  The exception class a caret names: a reference to it, its declaration, or a throw of it. */
 export type ExceptionClassRef = {
 	/**  The binary name (`app.Outer$Failure`), as exception breakpoints take it. */
@@ -8874,14 +8128,6 @@ export type ExpressionAt = {
 export type ExtensionCount = {
 	extension: string,
 	files: number,
-};
-
-/**  An extension point a plugin declared. */
-export type ExtensionPointInfo = {
-	id: string,
-	description: string,
-	/**  Plugin ids contributing to it now. */
-	contributors: string[],
 };
 
 /**  Tools › Diff & Merge › External Diff Tools: a program that shows two files' differences. */
@@ -9021,14 +8267,6 @@ export type FetchReport = {
 
 export type FetchTagsMode = "auto" | "sync" | "always" | "never";
 
-export type FieldValue = { kind: "label"; value: string } | { kind: "readonlyText"; value: {
-	text: string,
-	multiline: boolean,
-} } | { kind: "text"; value: string } | { kind: "multiline"; value: string } | { kind: "checkbox"; value: boolean } | { kind: "choice"; value: {
-	options: string[],
-	selected: string,
-} };
-
 export type FileColor = {
 	/**
 	 *  A built-in scope (`Tests`, `Production`, `Project Files`, `Non-Project Files`) or a
@@ -9045,26 +8283,6 @@ export type FileColorSettings = {
 	projectView?: boolean,
 	/**  Scope → colour; the first scope that holds a file gives its colour. */
 	colors?: FileColor[],
-};
-
-/**  A tree decoration. */
-export type FileDecoration = {
-	badge: string | null,
-	style: string,
-	tooltip: string | null,
-	/**  Text shown after the name (API 1.7 `set-file-note`). */
-	note?: string | null,
-	/**  `[[contributes.fileIcons]]` id for this file or folder (API 1.8 `set-file-icon`). */
-	icon?: string | null,
-};
-
-/**  A diff opened by a plugin (API 1.10): `None` is a side where the file doesn't exist. */
-export type FileDiff = {
-	left: string | null,
-	right: string | null,
-	leftLabel: string | null,
-	rightLabel: string | null,
-	title: string | null,
 };
 
 export type FileEdit = { kind: "edit"; path: IpcPath; edits: TextEdit[]; 
@@ -9128,13 +8346,6 @@ export type FileLineStats = {
 	oldPath: string | null,
 	added: number,
 	removed: number,
-};
-
-/**  The resolved gutter markers of one file. */
-export type FileMarkers = {
-	path: string,
-	version: number | null,
-	markers: IndexedMarker[],
 };
 
 export type FileMatch = {
@@ -9257,17 +8468,6 @@ export type FileTypeAssociation = {
 	removedPatterns?: string[],
 	/**  Interpreters run by a `#!` first line, e.g. `node` for `#!/usr/bin/env node`. */
 	hashbangs?: string[],
-};
-
-/**  Debounced worktree changes. Paths use the same absolute form as `file-saved`. */
-export type FilesChanged = {
-	/**  Canonical absolute root of the project where changes occurred (API 1.18). */
-	project?: string | null,
-	/**  Project state generation at the time this batch was emitted (API 1.18). */
-	generation?: number | null,
-	created: string[],
-	modified: string[],
-	removed: string[],
 };
 
 /**  See [`FlutterDeviceList`]. */
@@ -9397,12 +8597,6 @@ export type FormatOptions = {
 	tool?: ExternalFormatter | null,
 };
 
-export type FormatterChoice = {
-	id: string,
-	name: string,
-	languages: string[],
-};
-
 export type FsConnection = { kind: "sftp"; ssh: string } | { kind: "local" };
 
 /**
@@ -9470,17 +8664,6 @@ export type GhProjectAccountStatus = {
 	effectiveAccount: string | null,
 	/**  Non-active `gh` account with access to this project's GitHub remote when `configured_account` is empty. */
 	suggestedAccount: string | null,
-};
-
-export type GitActionBranch = {
-	name: string,
-	fullRef: string,
-	remote: boolean,
-};
-
-export type GitActionContext = {
-	repositories: string[],
-	branch: GitActionBranch | null,
 };
 
 export type GitAnnotateMovement = "none" | "withinFile" | "acrossFiles";
@@ -9705,15 +8888,6 @@ export type GtkPickOptions = {
 	filters: GtkFilter[],
 };
 
-/**  GutterAction data. */
-export type GutterAction = {
-	line: number,
-	icon: string | null,
-	tooltip: string,
-	command: string,
-	argument: string | null,
-};
-
 /**  HEAD before and after a history rewrite, for its Undo. */
 export type HeadChange = {
 	before: string,
@@ -9890,21 +9064,6 @@ export type HotSwapPolicy = "ask" | "always" | "never";
 export type Hover = {
 	contents: Markup,
 	range: Range | null,
-};
-
-/**  An action rendered at the left edge of a line and revealed by hover. */
-export type HoverAction = {
-	/**  The line the button is drawn on; normally the declaration line. */
-	line: number,
-	/**  First line whose leftmost strip reveals this action, inclusive. */
-	startLine: number,
-	/**  Last line whose leftmost strip reveals this action, inclusive. */
-	endLine: number,
-	icon: string | null,
-	label: string,
-	tooltip: string | null,
-	command: string,
-	argument: string | null,
 };
 
 export type HunkKind = "added" | "modified" | "deleted";
@@ -10295,99 +9454,6 @@ export type IndentConfig_Serialize = {
 
 export type IndentStyle = "space" | "tab";
 
-/**  A published plugin version. */
-export type IndexEntry = IndexEntry_Serialize | IndexEntry_Deserialize;
-
-/**  A published plugin version. */
-export type IndexEntry_Deserialize = {
-	id: string,
-	name: string,
-	version: string,
-	description?: string,
-	/**  Localized descriptions keyed by BCP 47 language tag (e.g. `zh-CN`). */
-	descriptionLocales?: { [key in string]: string },
-	authors?: string[],
-	publisher: string,
-	/**  The package, relative to the index (or an absolute URL). */
-	download: string,
-	/**  [`package_digest`] of its contents. */
-	digest: string,
-	capabilities?: string[],
-	/**
-	 *  The plugin API versions it loads in (a semver requirement): its
-	 *  manifest's `engines.openidea` and the API its component was built for.
-	 *  Required: an entry without one is offered to no IDE.
-	 */
-	engine?: string,
-	/**  Marketplace categories (`CATEGORIES`); an IDE ignores those it doesn't know. */
-	categories?: string[],
-	/**
-	 *  The manifest's icon, sanitised by whoever wrote the index and again by
-	 *  the IDE before showing it.
-	 */
-	icon?: PluginIcon | null,
-	/**  Where to read more: the manifest's homepage, else the registry's source repository. */
-	homepage?: string | null,
-	/**  This version's release notes (the manifest's `change-notes`). */
-	notes?: string | null,
-	/**  Localized release notes keyed by BCP 47 language tag (e.g. `zh-CN`). */
-	notesLocales?: { [key in string]: string },
-	/**  Downloads of the plugin's packages, as counted by whoever serves them. */
-	downloads?: number | null,
-	/**  Picked by the marketplace's maintainers. */
-	featured?: boolean,
-	/**
-	 *  Project-relative paths whose presence makes the plugin worth suggesting
-	 *  (`pom.xml`, `config/routes.rb`).
-	 */
-	suggest?: string[],
-};
-
-/**  A published plugin version. */
-export type IndexEntry_Serialize = {
-	id: string,
-	name: string,
-	version: string,
-	description: string,
-	/**  Localized descriptions keyed by BCP 47 language tag (e.g. `zh-CN`). */
-	descriptionLocales?: { [key in string]: string },
-	authors: string[],
-	publisher: string,
-	/**  The package, relative to the index (or an absolute URL). */
-	download: string,
-	/**  [`package_digest`] of its contents. */
-	digest: string,
-	capabilities: string[],
-	/**
-	 *  The plugin API versions it loads in (a semver requirement): its
-	 *  manifest's `engines.openidea` and the API its component was built for.
-	 *  Required: an entry without one is offered to no IDE.
-	 */
-	engine: string,
-	/**  Marketplace categories (`CATEGORIES`); an IDE ignores those it doesn't know. */
-	categories: string[],
-	/**
-	 *  The manifest's icon, sanitised by whoever wrote the index and again by
-	 *  the IDE before showing it.
-	 */
-	icon: PluginIcon | null,
-	/**  Where to read more: the manifest's homepage, else the registry's source repository. */
-	homepage: string | null,
-	/**  This version's release notes (the manifest's `change-notes`). */
-	notes: string | null,
-	/**  Localized release notes keyed by BCP 47 language tag (e.g. `zh-CN`). */
-	notesLocales?: { [key in string]: string },
-	/**  Downloads of the plugin's packages, as counted by whoever serves them. */
-	downloads: number | null,
-	/**  Picked by the marketplace's maintainers. */
-	featured: boolean,
-	/**
-	 *  Project-relative paths whose presence makes the plugin worth suggesting
-	 *  (`pom.xml`, `config/routes.rb`).
-	 */
-	suggest: string[],
-};
-
 /**  The file-parsing pass that the user can pause or resume. */
 export type IndexScan = {
 	id: TaskId,
@@ -10408,20 +9474,6 @@ export type IndexStatus_Serialize = {
 	indexing: boolean,
 	files: number,
 	symbols: number,
-};
-
-export type IndexedMarker = {
-	range: Range,
-	targets: Location[],
-	pluginId: string,
-	/**  The `[[contributes.markerIcons]]` id whose `markers` prefix matches the marker's key. */
-	icon: string | null,
-};
-
-/**  Injection data. */
-export type Injection = {
-	range: Range,
-	language: string,
 };
 
 export type InlayHint = {
@@ -10515,13 +9567,6 @@ export type InputMethodState = {
 	ime_open: boolean,
 };
 
-/**  The focused editor's input mode and optional visual sub-mode. */
-export type InputMode = {
-	path: string,
-	mode: string,
-	sub: string | null,
-};
-
 /**  IDEA's highlighting levels. */
 export type InspectionLevel = "error" | "warning" | "weakWarning" | "serverProblem" | "typo" | 
 /**  Reported (Problems, Inspect Code) but not highlighted in the editor. */
@@ -10589,37 +9634,6 @@ export type InstallEvent =
 /**  Download progress; `fraction` is 0..1 when the size is known. */
 { type: "progress"; fraction: number | null; message: string };
 
-/**  What the install page shows before anything is copied. */
-export type InstallPreview = {
-	id: string,
-	name: string,
-	version: string,
-	description: string,
-	authors: string[],
-	hasCode: boolean,
-	capabilities: CapabilityInfo[],
-	contributions: ContributionCount[],
-	warnings: string[],
-	/**  Version currently installed under the same id. */
-	replaces: string | null,
-	/**  Not signed by a publisher the marketplace index trusts: warn the user. */
-	unsigned: boolean,
-	/**  The verified publisher. */
-	publisher: string | null,
-	/**
-	 *  Replaces an installed copy signed with another key, which didn't
-	 *  endorse this package's (or this one is unsigned): the user confirms it
-	 *  ([`Consent::signer_change`]).
-	 */
-	signerChanged: boolean,
-	/**
-	 *  Something to confirm: a first install, an unsigned package, another
-	 *  signer, or capabilities the installed version wasn't granted or
-	 *  refused. Without, an update installs with the grants it has.
-	 */
-	needsConsent: boolean,
-};
-
 export type InstallRemoteSkillRequest = {
 	owner: string,
 	repo: string,
@@ -10637,46 +9651,9 @@ export type InstallRemoteSkillRequest = {
 	overwrite?: boolean,
 };
 
-/**  The settings folder of a JetBrains IDE (or Android Studio) of this user. */
 export type InstalledIdeSettings = {
-	/**  The IDE and its version: `IntelliJ IDEA 2025.2`. */
 	ide: string,
-	/**  What Import Settings reads. */
-	path: IpcPath,
-};
-
-/**  A theme of a plugin installed in a JetBrains IDE. */
-export type InstalledIntellijTheme = {
-	/**  The IDE and its version: `IntelliJ IDEA 2025.2`. */
-	ide: string,
-	/**  The plugin's name. */
-	plugin: string,
-	/**  What to import: the plugin's folder or jar. */
-	path: IpcPath,
-	themeId: string,
-	themeName: string,
-	dark: boolean,
-	/**  The IDE is set to this theme. */
-	active: boolean,
-};
-
-export type IntellijThemeFile = {
-	/**  The `themeProvider` id (what `laf.xml` names), or the file name without `.theme.json`. */
-	id: string,
-	/**  The `.theme.json`, comments removed. */
-	theme: string,
-	/**  The editor scheme (`.icls` XML) its `editorScheme` names, when the plugin has it. */
-	editorScheme: string | null,
-};
-
-/**  A theme plugin's themes, as read from its files. */
-export type IntellijThemeSource = {
-	/**  The plugin's `<name>`, or the theme's for a loose file. */
-	name: string,
-	pluginId: string | null,
-	version: string | null,
-	vendor: string | null,
-	themes: IntellijThemeFile[],
+	path: string,
 };
 
 /**  A member Extract Interface can declare in the new interface. */
@@ -10727,20 +9704,6 @@ export type IssueLink = {
 	pattern?: string,
 	/**  Link with `$0` (whole match) / `$1`… (groups) placeholders. */
 	link?: string,
-};
-
-/**
- *  One Java debug session's HotSwap reload (API 1.23): which session (its debug session id and
- *  run configuration, as the Debug tool window shows them), the fully qualified names of the
- *  classes it redefined, and the failure message when the reload failed (or the "JVM contains
- *  obsolete methods" note). A plugin's agent refreshes its framework registrations in that JVM
- *  without redefining the classes again, which would drop their breakpoints.
- */
-export type JavaClassesRedefined = {
-	session: string,
-	config: string | null,
-	classes: string[],
-	error: string | null,
 };
 
 export type JavaSettings = {
@@ -11286,28 +10249,6 @@ export type LineHunk = {
 	oldText: string,
 };
 
-/**  A gutter marker from a plugin's `line-markers` provider. */
-export type LineMarkerInfo = {
-	pluginId: string,
-	/**  0-based. */
-	line: number,
-	/**  `navigate` (default), `implemented`, `implementing`, `run`. */
-	icon: string | null,
-	tooltip: string,
-	/**  Opened on click. */
-	target: Location | null,
-};
-
-/**  The answer of the `line-markers` providers for a document. */
-export type LineMarkers = {
-	markers: LineMarkerInfo[],
-	/**
-	 *  Plugins whose call ran past the edit-path budget and was dropped: they gave no answer,
-	 *  so the editor keeps the markers it shows from them.
-	 */
-	late: string[],
-};
-
 export type LineMatch = {
 	/**  0-based line. */
 	line: number,
@@ -11548,29 +10489,6 @@ export type MarkdownSoftLineBreaks =
 "standard" | 
 /**  Render each single newline inside a paragraph as a line break (`<br>`). */
 "break";
-
-/**  A marketplace entry with what is installed. */
-export type MarketPlugin = MarketPlugin_Serialize | MarketPlugin_Deserialize;
-
-/**  A marketplace entry with what is installed. */
-export type MarketPlugin_Deserialize = {
-	/**  Installed version, if any. */
-	installed: string | null,
-	/**  Whether this IDE can load `entry` (the newest version it can, else the newest). */
-	compatible: boolean,
-	/**  The publisher's display name, as the index lists it. */
-	publisherName?: string | null,
-} & IndexEntry_Deserialize;
-
-/**  A marketplace entry with what is installed. */
-export type MarketPlugin_Serialize = {
-	/**  Installed version, if any. */
-	installed: string | null,
-	/**  Whether this IDE can load `entry` (the newest version it can, else the newest). */
-	compatible: boolean,
-	/**  The publisher's display name, as the index lists it. */
-	publisherName: string | null,
-} & IndexEntry_Serialize;
 
 export type Markup = {
 	/**  `markdown` or `plaintext`. */
@@ -12426,25 +11344,6 @@ export type NavigationBarPosition =
 /**  Not shown at all. */
 "hidden";
 
-export type NavigationFiles = {
-	paths: IpcPath[],
-	indexing: boolean,
-	extensions: string[],
-	/**  File names indexed whatever their extension, exact or with `*` / `?` (API 1.24). */
-	filenames: string[],
-	/**
-	 *  In-scope files matching `extensions` or `filenames`; `paths` holds the first
-	 *  `MAX_NAVIGATION_FILES` of them by path.
-	 */
-	total: number,
-	truncated: boolean,
-};
-
-export type NavigationResult = {
-	range: Range,
-	targets: Location[],
-};
-
 /**  Default auto-retry window for transient network outages during an active agent turn. */
 export type NetworkRetryWindow = "off" | "15m" | "1h" | "4h" | "24h";
 
@@ -12607,21 +11506,12 @@ export type NotLocalReason =
  */
 "unresolved";
 
-/**  A notification button that runs one of the publishing plugin's commands. */
-export type NotificationAction = {
-	label: string,
-	command: string,
-	argument: string | null,
-};
-
 export type NotificationGroupSettings = {
 	/**  `balloon` | `sticky` | `none` */
 	display?: string,
 	/**  Also list it in the Notifications tool window. */
 	log?: boolean,
 };
-
-export type NotificationLevel = "info" | "warning" | "error";
 
 /**  Notifications page: global switches and the per-group display type. */
 export type NotificationSettings = {
@@ -12708,12 +11598,6 @@ export type OutlineItem = {
 	self_type?: Range | null,
 	/**  Kotlin `object`, `annotation class` and `abstract class`, from the syntax tree. */
 	flavor?: TypeFlavor | null,
-};
-
-/**  A text file of a package the UI generated, at its `/`-separated path in the package. */
-export type PackageFile = {
-	path: string,
-	text: string,
 };
 
 /**  A file of a partial commit: which of its changes against HEAD to commit. */
@@ -12907,618 +11791,6 @@ export type PhpSettings_Serialize = {
 	formatter: PhpFormatterChoice,
 };
 
-/**  Where `ui.pick-at` shows its list: 0-based `line` of `path` in the call's window. */
-export type PickAnchor = {
-	path: string,
-	line: number,
-};
-
-/**  An entry of a plugin's `pick`, `pick-many` or `pick-at`. */
-export type PickItem = {
-	key: string,
-	label: string,
-	description: string | null,
-};
-
-/**  A plugin's before-commit check to run (`[[contributes.commitChecks]]`). */
-export type PluginCommitCheckRef = {
-	pluginId: string,
-	check: string,
-};
-
-/**  What a plugin's before-commit check found. */
-export type PluginCommitCheckResult = {
-	pluginId: string,
-	check: string,
-	/**  The check's declared title. */
-	title: string,
-	problems: CommitProblem[],
-	/**  The check could not run (the plugin failed, timed out or lacks `vcs.read`). */
-	error: string | null,
-};
-
-/**  A plugin's context key for `when` clauses (`value` is JSON text). */
-export type PluginContextKey = {
-	pluginId: string,
-	key: string,
-	value: string,
-};
-
-/**  The focused editor when a plugin command is invoked. */
-export type PluginEditor = {
-	path: string,
-	language: string,
-	selections: Range[],
-	/**  First and last document line on screen (0-based, inclusive); absent from older clients. */
-	visibleLines?: [number, number] | null,
-};
-
-/**  A route as the UI gets it. */
-export type PluginEndpoint = {
-	/**  `None` accepts any method. */
-	method: string | null,
-	/**  Path parameters in braces: `/photos/{id}`. */
-	path: string,
-	framework: string,
-	/**  Display name, e.g. `PhotosController#show`. */
-	handler: string | null,
-	/**  Where the route is declared. */
-	location: Location,
-};
-
-/**  Backend → UI notifications (Tauri event `ide://plugin`). */
-export type PluginEvent = PluginEvent_Serialize | PluginEvent_Deserialize;
-
-/**  Backend → UI notifications (Tauri event `ide://plugin`). */
-export type PluginEvent_Deserialize = 
-/**  Project target registrations or remembered prompt answers changed. */
-({ type: "runTargetsChanged" }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; pluginId?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  A window-owned operation; an empty request id queues an asynchronous run. */
-({ type: "windowRequest"; pluginId: string; requestId: string; request: WindowRequest }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  Reply to a content action in this window. */
-({ type: "contentTabReply"; pluginId: string; requestId: string; reply: ContentTabReply }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; request?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  Open two texts in this window's diff viewer. */
-({ type: "openDiff"; pluginId: string; diff: FileDiff; fileName: string | null; 
-/**  The line the viewer scrolls to (`open-file-diff-at`). */
-at?: DiffPosition | null }) & { actions?: never; arg?: never; args?: never; asText?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; directory?: never; done?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | ({ type: "openReviewDiff"; pluginId: string; session: string; diff: FileDiff; path: string; review: DiffReview }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; root?: never; rules?: never; schema?: never; selection?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  Plugins, their status or their contributions changed: re-fetch `plugin_list`. */
-({ type: "commandsChanged" }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; pluginId?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  Complete replacement of one plugin's project-scoped decorations. */
-({ type: "decorationsChanged"; pluginId: string; sets: DecorationSet[] }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  Complete replacement of one plugin's console highlight rules (empty: none). */
-({ type: "consoleRulesChanged"; pluginId: string; rules: ConsoleRule[] }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  Open or focus the IDE's native database Query Console in the invoking window (API 1.21). */
-({ type: "openDatabaseConsole"; pluginId: string; sourceId: string; sql: string | null; schema: string | null }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; selection?: never; session?: never; sets?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  Open the IDE's native table data grid in the invoking window (API 1.21). */
-({ type: "openDatabaseTable"; pluginId: string; sourceId: string; catalog: string | null; schema: string; table: string }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; selection?: never; session?: never; sets?: never; sql?: never; tab?: never; tabId?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**
- *  Open a plugin-started task in the invoking window's Agents window (API 1.21):
- *  created unsent, with `prompt` in its message field for the user to review and send.
- */
-({ type: "openAgentTask"; taskId: string; prompt: string }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; pluginId?: never; program?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  Complete replacement of one plugin's clickable console link rules (API 1.21). */
-({ type: "consoleLinksChanged"; pluginId: string; rules: ConsoleLinkRule[] }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  Open a file in the invoking window; `as_text` in the text editor even when a custom editor claims it. */
-({ type: "editorOpen"; path: IpcPath; selection: Range | null; asText: boolean }) & { actions?: never; arg?: never; args?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; permissions?: never; pluginId?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  Change selection or scrolling only in this window's already open editor. */
-({ type: "editorRanges"; path: IpcPath; ranges: Range[]; reveal: boolean }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; permissions?: never; pluginId?: never; program?: never; prompt?: never; promptId?: never; reply?: never; request?: never; requestId?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  A bounded output channel snapshot, or withdrawal when the plugin stops. */
-({ type: "outputChanged"; pluginId: string; channel: string; text: string | null }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  Reveal a read-only Output tab in the receiving window. */
-({ type: "revealOutput"; pluginId: string; channel: string; text: string }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  Execute an action through the receiving window and answer over IPC. */
-({ type: "executeCommand"; requestId: string; id: string; arg: string | null; chain: string[] }) & { actions?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; pluginId?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  Cached document associations were disposed (reload, disable or failure). */
-({ type: "documentIndexesChanged" }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; pluginId?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  The plugin's line markers may have changed in one file or throughout the project. */
-({ type: "lineMarkersChanged"; pluginId: string; root: IpcPath; path: IpcPath | null; languages: string[] }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**
- *  The routes `plugin_id` reports for the project `root` may have changed:
- *  ask `plugin_endpoints` again.
- */
-({ type: "endpointsChanged"; pluginId: string; root: IpcPath }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**
- *  The dynamic run configurations `plugin_id` exports for `root` changed:
- *  reload `run_configs`.
- */
-({ type: "runConfigurationsChanged"; pluginId: string; root: IpcPath }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**
- *  The marketplace offers newer versions of installed plugins (announced
- *  once per set of versions).
- */
-({ type: "updatesAvailable"; updates: PluginUpdate[] }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; pluginId?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; url?: never; value?: never; view?: never; viewId?: never } | ({ type: "notification"; pluginId: string; level: NotificationLevel; title: string; body: string; 
-/**  Buttons running the plugin's own commands (`ui.notify`). */
-actions: NotificationAction[] }) & { arg?: never; args?: never; asText?: never; at?: never; badge?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  A plugin's status bar item was set (`item`) or removed. */
-({ type: "statusItemChanged"; pluginId: string; id: string; item: StatusItem_Deserialize | null }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  An override in the receiving window; removal exposes the global item. */
-({ type: "windowStatusItemChanged"; pluginId: string; id: string; item: StatusItem_Deserialize | null }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**
- *  A plugin's context key was set (`value`: JSON text) or removed, in the
- *  emitted window (every window when the client is `None`).
- */
-({ type: "contextChanged"; pluginId: string; key: string; value: string | null }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; view?: never; viewId?: never } | 
-/**  A plugin began a task: show it with the background tasks. */
-({ type: "taskStarted"; pluginId: string; taskId: string; title: string; cancellable: boolean }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; text?: never; theme?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | ({ type: "taskProgress"; pluginId: string; taskId: string; done: number; total: number | null; message: string | null }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; text?: never; theme?: never; title?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | ({ type: "taskEnded"; pluginId: string; taskId: string }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**
- *  The kinds of workbench events plugins want changed: re-fetch
- *  `plugin_event_kinds` (the UI reports only those).
- */
-({ type: "subscriptionsChanged" }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; pluginId?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  A background WebSocket has messages ready for its owning plugin. */
-({ type: "websocketReady"; pluginId: string; connection: number }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | ({ type: "themeChanged"; theme: ActiveTheme | null }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; pluginId?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**
- *  A plugin needs capabilities the user has not granted yet (first use
- *  after migrating from 0.1): show its consent dialog.
- */
-({ type: "consentRequested"; pluginId: string; capabilities: CapabilityInfo[] }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  A view (or the custom editors) of a plugin must be rendered again. */
-({ type: "viewChanged"; pluginId: string; view: string }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; viewId?: never } | ({ type: "projectViewRefresh"; pluginId: string; viewId: string; directory: IpcPath | null }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never } | ({ type: "projectViewSelect"; pluginId: string; viewId: string; path: IpcPath; focus: boolean }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never } | 
-/**  For the script of a view's `html` body. */
-({ type: "viewMessage"; pluginId: string; view: string; message: string }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; viewId?: never } | 
-/**  Open a terminal running `program` (already approved and verified). */
-({ type: "openTerminal"; pluginId: string; title: string; program: IpcPath; args: string[]; cwd: IpcPath }) & { actions?: never; arg?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | ({ type: "openLocation"; pluginId: string; path: IpcPath; line: number; column: number }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**
- *  Open (or focus) the log tab `key` following `log` (`views.open-log-tab`);
- *  it starts the program with `plugin_log_tab_spawn`.
- */
-({ type: "openLogTab"; pluginId: string; key: string; title: string; log: ServiceLog }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; languages?: never; level?: never; line?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  Open or focus a plugin web editor tab (`views.open-web-tab`, API 1.23). */
-({ type: "openWebTab"; pluginId: string; tab: WebTab; 
-/**  Sanitized package SVG markup when `tab.icon` names a package `.svg` path. */
-iconSvg?: string | null }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  Update an open plugin web editor tab (`views.update-web-tab`, API 1.23). */
-({ type: "updateWebTab"; pluginId: string; tabId: string; key: string; patch: WebTabPatch; 
-/**  Sanitized package SVG markup when `patch.icon` names a package `.svg` path. */
-iconSvg?: string | null }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; id?: never; item?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  Close an open plugin web editor tab (`views.close-web-tab`, API 1.23). */
-({ type: "closeWebTab"; pluginId: string; tabId: string; key: string }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  Deliver a message to a specific plugin web editor tab (`views.post-tab-message`, API 1.23). */
-({ type: "webTabMessage"; pluginId: string; tabId: string; key: string; message: string }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; languages?: never; level?: never; line?: never; log?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**
- *  Plugin languages, or the servers they may start, changed: re-fetch
- *  `languages` (the host re-detects open documents: [`crate::Host::plugin_languages_changed`]).
- */
-({ type: "languagesChanged" }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; pluginId?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  Copy `text` to the system clipboard. */
-({ type: "copyToClipboard"; pluginId: string; text: string }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  Open `url` (`http(s)://`) in the system browser. */
-({ type: "openUrl"; pluginId: string; url: string }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; value?: never; view?: never; viewId?: never } | 
-/**  A window command/event requests the normal File > Open flow. */
-({ type: "openProject"; pluginId: string; path: string; newWindow: boolean }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; page?: never; patch?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**
- *  A command waits for the user's answer: show `prompt`, then report it with
- *  `plugin_answer_prompt(prompt_id, …)`.
- */
-({ type: "promptRequested"; pluginId: string; promptId: string; prompt: Prompt }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  The call that asked gave up (cancelled, or its plugin stopped): close the prompt. */
-({ type: "promptClosed"; promptId: string }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; pluginId?: never; program?: never; prompt?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**
- *  Bring the invoking window to the front (either because another window's command hit a
- *  waiting prompt here, or because an OAuth browser loopback callback arrived for this window).
- */
-({ type: "promptWaiting"; pluginId: string }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  Bring the tool window of the plugin's view `view` to the front. */
-({ type: "revealView"; pluginId: string; view: string }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; viewId?: never } | 
-/**  A plugin view's stripe badge was set (`badge`) or cleared in the receiving window (API 1.21). */
-({ type: "viewBadgeChanged"; pluginId: string; view: string; badge: string | null }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; viewId?: never } | 
-/**
- *  Open Settings at the plugin's own page: its settings node (`page` none), the declared
- *  sub-page `page`, or (`permissions`) Settings › Plugins with its permissions in view.
- */
-({ type: "openSettings"; pluginId: string; page: string | null; permissions: boolean }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; patch?: never; path?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**
- *  A command needs the window's Commit view: answer with
- *  `plugin_answer_commit(request_id, …)`. Closed like a prompt (`PromptClosed`).
- */
-({ type: "commitRequested"; pluginId: string; requestId: string; request: CommitRequest }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**
- *  A command the user ran reads the clipboard (`ui.read-clipboard`): answer with
- *  `plugin_answer_clipboard(request_id, …)`. Closed like a prompt (`PromptClosed`).
- */
-({ type: "clipboardRequested"; pluginId: string; requestId: string }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never };
-
-/**  Backend → UI notifications (Tauri event `ide://plugin`). */
-export type PluginEvent_Serialize = 
-/**  Project target registrations or remembered prompt answers changed. */
-({ type: "runTargetsChanged" }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; pluginId?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  A window-owned operation; an empty request id queues an asynchronous run. */
-({ type: "windowRequest"; pluginId: string; requestId: string; request: WindowRequest }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  Reply to a content action in this window. */
-({ type: "contentTabReply"; pluginId: string; requestId: string; reply: ContentTabReply }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; request?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  Open two texts in this window's diff viewer. */
-({ type: "openDiff"; pluginId: string; diff: FileDiff; fileName: string | null; 
-/**  The line the viewer scrolls to (`open-file-diff-at`). */
-at?: DiffPosition | null }) & { actions?: never; arg?: never; args?: never; asText?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; directory?: never; done?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | ({ type: "openReviewDiff"; pluginId: string; session: string; diff: FileDiff; path: string; review: DiffReview }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; root?: never; rules?: never; schema?: never; selection?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  Plugins, their status or their contributions changed: re-fetch `plugin_list`. */
-({ type: "commandsChanged" }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; pluginId?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  Complete replacement of one plugin's project-scoped decorations. */
-({ type: "decorationsChanged"; pluginId: string; sets: DecorationSet[] }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  Complete replacement of one plugin's console highlight rules (empty: none). */
-({ type: "consoleRulesChanged"; pluginId: string; rules: ConsoleRule[] }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  Open or focus the IDE's native database Query Console in the invoking window (API 1.21). */
-({ type: "openDatabaseConsole"; pluginId: string; sourceId: string; sql: string | null; schema: string | null }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; selection?: never; session?: never; sets?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  Open the IDE's native table data grid in the invoking window (API 1.21). */
-({ type: "openDatabaseTable"; pluginId: string; sourceId: string; catalog: string | null; schema: string; table: string }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; selection?: never; session?: never; sets?: never; sql?: never; tab?: never; tabId?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**
- *  Open a plugin-started task in the invoking window's Agents window (API 1.21):
- *  created unsent, with `prompt` in its message field for the user to review and send.
- */
-({ type: "openAgentTask"; taskId: string; prompt: string }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; pluginId?: never; program?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  Complete replacement of one plugin's clickable console link rules (API 1.21). */
-({ type: "consoleLinksChanged"; pluginId: string; rules: ConsoleLinkRule[] }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  Open a file in the invoking window; `as_text` in the text editor even when a custom editor claims it. */
-({ type: "editorOpen"; path: IpcPath; selection: Range | null; asText: boolean }) & { actions?: never; arg?: never; args?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; permissions?: never; pluginId?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  Change selection or scrolling only in this window's already open editor. */
-({ type: "editorRanges"; path: IpcPath; ranges: Range[]; reveal: boolean }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; permissions?: never; pluginId?: never; program?: never; prompt?: never; promptId?: never; reply?: never; request?: never; requestId?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  A bounded output channel snapshot, or withdrawal when the plugin stops. */
-({ type: "outputChanged"; pluginId: string; channel: string; text: string | null }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  Reveal a read-only Output tab in the receiving window. */
-({ type: "revealOutput"; pluginId: string; channel: string; text: string }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  Execute an action through the receiving window and answer over IPC. */
-({ type: "executeCommand"; requestId: string; id: string; arg: string | null; chain: string[] }) & { actions?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; pluginId?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  Cached document associations were disposed (reload, disable or failure). */
-({ type: "documentIndexesChanged" }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; pluginId?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  The plugin's line markers may have changed in one file or throughout the project. */
-({ type: "lineMarkersChanged"; pluginId: string; root: IpcPath; path: IpcPath | null; languages: string[] }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**
- *  The routes `plugin_id` reports for the project `root` may have changed:
- *  ask `plugin_endpoints` again.
- */
-({ type: "endpointsChanged"; pluginId: string; root: IpcPath }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**
- *  The dynamic run configurations `plugin_id` exports for `root` changed:
- *  reload `run_configs`.
- */
-({ type: "runConfigurationsChanged"; pluginId: string; root: IpcPath }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**
- *  The marketplace offers newer versions of installed plugins (announced
- *  once per set of versions).
- */
-({ type: "updatesAvailable"; updates: PluginUpdate[] }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; pluginId?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; url?: never; value?: never; view?: never; viewId?: never } | ({ type: "notification"; pluginId: string; level: NotificationLevel; title: string; body: string; 
-/**  Buttons running the plugin's own commands (`ui.notify`). */
-actions: NotificationAction[] }) & { arg?: never; args?: never; asText?: never; at?: never; badge?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  A plugin's status bar item was set (`item`) or removed. */
-({ type: "statusItemChanged"; pluginId: string; id: string; item: StatusItem_Serialize | null }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  An override in the receiving window; removal exposes the global item. */
-({ type: "windowStatusItemChanged"; pluginId: string; id: string; item: StatusItem_Serialize | null }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**
- *  A plugin's context key was set (`value`: JSON text) or removed, in the
- *  emitted window (every window when the client is `None`).
- */
-({ type: "contextChanged"; pluginId: string; key: string; value: string | null }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; view?: never; viewId?: never } | 
-/**  A plugin began a task: show it with the background tasks. */
-({ type: "taskStarted"; pluginId: string; taskId: string; title: string; cancellable: boolean }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; text?: never; theme?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | ({ type: "taskProgress"; pluginId: string; taskId: string; done: number; total: number | null; message: string | null }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; text?: never; theme?: never; title?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | ({ type: "taskEnded"; pluginId: string; taskId: string }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**
- *  The kinds of workbench events plugins want changed: re-fetch
- *  `plugin_event_kinds` (the UI reports only those).
- */
-({ type: "subscriptionsChanged" }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; pluginId?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  A background WebSocket has messages ready for its owning plugin. */
-({ type: "websocketReady"; pluginId: string; connection: number }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | ({ type: "themeChanged"; theme: ActiveTheme | null }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; pluginId?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**
- *  A plugin needs capabilities the user has not granted yet (first use
- *  after migrating from 0.1): show its consent dialog.
- */
-({ type: "consentRequested"; pluginId: string; capabilities: CapabilityInfo[] }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  A view (or the custom editors) of a plugin must be rendered again. */
-({ type: "viewChanged"; pluginId: string; view: string }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; viewId?: never } | ({ type: "projectViewRefresh"; pluginId: string; viewId: string; directory: IpcPath | null }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never } | ({ type: "projectViewSelect"; pluginId: string; viewId: string; path: IpcPath; focus: boolean }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never } | 
-/**  For the script of a view's `html` body. */
-({ type: "viewMessage"; pluginId: string; view: string; message: string }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; viewId?: never } | 
-/**  Open a terminal running `program` (already approved and verified). */
-({ type: "openTerminal"; pluginId: string; title: string; program: IpcPath; args: string[]; cwd: IpcPath }) & { actions?: never; arg?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | ({ type: "openLocation"; pluginId: string; path: IpcPath; line: number; column: number }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**
- *  Open (or focus) the log tab `key` following `log` (`views.open-log-tab`);
- *  it starts the program with `plugin_log_tab_spawn`.
- */
-({ type: "openLogTab"; pluginId: string; key: string; title: string; log: ServiceLog }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; languages?: never; level?: never; line?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  Open or focus a plugin web editor tab (`views.open-web-tab`, API 1.23). */
-({ type: "openWebTab"; pluginId: string; tab: WebTab; 
-/**  Sanitized package SVG markup when `tab.icon` names a package `.svg` path. */
-iconSvg: string | null }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  Update an open plugin web editor tab (`views.update-web-tab`, API 1.23). */
-({ type: "updateWebTab"; pluginId: string; tabId: string; key: string; patch: WebTabPatch; 
-/**  Sanitized package SVG markup when `patch.icon` names a package `.svg` path. */
-iconSvg: string | null }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; id?: never; item?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  Close an open plugin web editor tab (`views.close-web-tab`, API 1.23). */
-({ type: "closeWebTab"; pluginId: string; tabId: string; key: string }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  Deliver a message to a specific plugin web editor tab (`views.post-tab-message`, API 1.23). */
-({ type: "webTabMessage"; pluginId: string; tabId: string; key: string; message: string }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; languages?: never; level?: never; line?: never; log?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**
- *  Plugin languages, or the servers they may start, changed: re-fetch
- *  `languages` (the host re-detects open documents: [`crate::Host::plugin_languages_changed`]).
- */
-({ type: "languagesChanged" }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; pluginId?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  Copy `text` to the system clipboard. */
-({ type: "copyToClipboard"; pluginId: string; text: string }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  Open `url` (`http(s)://`) in the system browser. */
-({ type: "openUrl"; pluginId: string; url: string }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; value?: never; view?: never; viewId?: never } | 
-/**  A window command/event requests the normal File > Open flow. */
-({ type: "openProject"; pluginId: string; path: string; newWindow: boolean }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; page?: never; patch?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**
- *  A command waits for the user's answer: show `prompt`, then report it with
- *  `plugin_answer_prompt(prompt_id, …)`.
- */
-({ type: "promptRequested"; pluginId: string; promptId: string; prompt: Prompt }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  The call that asked gave up (cancelled, or its plugin stopped): close the prompt. */
-({ type: "promptClosed"; promptId: string }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; pluginId?: never; program?: never; prompt?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**
- *  Bring the invoking window to the front (either because another window's command hit a
- *  waiting prompt here, or because an OAuth browser loopback callback arrived for this window).
- */
-({ type: "promptWaiting"; pluginId: string }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**  Bring the tool window of the plugin's view `view` to the front. */
-({ type: "revealView"; pluginId: string; view: string }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; viewId?: never } | 
-/**  A plugin view's stripe badge was set (`badge`) or cleared in the receiving window (API 1.21). */
-({ type: "viewBadgeChanged"; pluginId: string; view: string; badge: string | null }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; viewId?: never } | 
-/**
- *  Open Settings at the plugin's own page: its settings node (`page` none), the declared
- *  sub-page `page`, or (`permissions`) Settings › Plugins with its permissions in view.
- */
-({ type: "openSettings"; pluginId: string; page: string | null; permissions: boolean }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; patch?: never; path?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; requestId?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**
- *  A command needs the window's Commit view: answer with
- *  `plugin_answer_commit(request_id, …)`. Closed like a prompt (`PromptClosed`).
- */
-({ type: "commitRequested"; pluginId: string; requestId: string; request: CommitRequest }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never } | 
-/**
- *  A command the user ran reads the clipboard (`ui.read-clipboard`): answer with
- *  `plugin_answer_clipboard(request_id, …)`. Closed like a prompt (`PromptClosed`).
- */
-({ type: "clipboardRequested"; pluginId: string; requestId: string }) & { actions?: never; arg?: never; args?: never; asText?: never; at?: never; badge?: never; body?: never; cancellable?: never; capabilities?: never; catalog?: never; chain?: never; channel?: never; column?: never; connection?: never; cwd?: never; diff?: never; directory?: never; done?: never; fileName?: never; focus?: never; iconSvg?: never; id?: never; item?: never; key?: never; languages?: never; level?: never; line?: never; log?: never; message?: never; newWindow?: never; page?: never; patch?: never; path?: never; permissions?: never; program?: never; prompt?: never; promptId?: never; ranges?: never; reply?: never; request?: never; reveal?: never; review?: never; root?: never; rules?: never; schema?: never; selection?: never; session?: never; sets?: never; sourceId?: never; sql?: never; tab?: never; tabId?: never; table?: never; taskId?: never; text?: never; theme?: never; title?: never; total?: never; updates?: never; url?: never; value?: never; view?: never; viewId?: never };
-
-/**  A group of file extensions in a plugin's native chooser. */
-export type PluginFileFilter = {
-	name: string,
-	extensions: string[],
-};
-
-/**
- *  The gutter actions of plugin language visuals alone: asking again for the plugins that were
- *  too late leaves the document's injections, colors and hover actions as they are.
- */
-export type PluginGutterActions = {
-	actions: ([string, GutterAction])[],
-	/**  As [`PluginLanguageVisuals::late_gutter_actions`]. */
-	late: string[],
-};
-
-/**  A plugin's own icon (`icon`, `icon-dark` of its manifest): sanitised SVG markup. */
-export type PluginIcon = {
-	light: string,
-	dark: string | null,
-};
-
-export type PluginInfo = {
-	id: string,
-	name: string,
-	version: string,
-	description: string,
-	descriptionLocales?: { [key in string]: string },
-	authors: string[],
-	homepage: string | null,
-	changeNotes: string | null,
-	changeNotesLocales?: { [key in string]: string },
-	icon: PluginIcon | null,
-	/**  The Java agent this plugin declares, and whether it is still approved. */
-	javaAgent: PluginJavaAgent | null,
-	source: PluginSource,
-	/**  Package directory. */
-	path: IpcPath,
-	/**  Effective enablement in the requesting window's project (or globally when no project is open). */
-	enabled: boolean,
-	/**  Global enablement, before any per-project override. */
-	globalEnabled?: boolean,
-	/**  Explicit per-project override for the requesting window's project (`None` inherits `global_enabled`). */
-	projectOverride?: boolean | null,
-	status: PluginStatus,
-	error: string | null,
-	hasCode: boolean,
-	/**  Declared capabilities with risk and grant state. */
-	capabilities: CapabilityInfo[],
-	/**
-	 *  HTTPS hosts the user allowed through `net:ask` ("always allow"),
-	 *  none of them declared by the manifest; each can be revoked.
-	 */
-	netHosts: string[],
-	/**  Setting-derived hosts (`net:setting:`), approved in Settings, listed next to the `net:ask` ones. */
-	netSettings: PluginNetSetting[],
-	/**  What it contributes while live (point + label). */
-	contributions: ContributionInfo[],
-	/**  `activation` events of the manifest. */
-	activation: string[],
-	/**  Non-fatal problems (unsupported contribution points). */
-	warnings: string[],
-	/**  Statistics of this session. */
-	stats: PluginStats,
-	/**  The marketplace publisher whose signature the package carries (none: unsigned or untrusted). */
-	publisher: string | null,
-	/**  The version an update replaced, to roll back to. */
-	previousVersion: string | null,
-	/**  `[[depends]]`, each with how it stands now. */
-	depends: DependencyInfo[],
-	/**  Plugins that need this one, directly or through others. */
-	dependents: DependentInfo[],
-	/**  `[[extension-points]]` this plugin declares while it is live. */
-	extensionPoints: ExtensionPointInfo[],
-};
-
-/**  The Java agent a plugin contributes, for Settings › Plugins. */
-export type PluginJavaAgent = {
-	/**  The jar's file name. */
-	fileName: string,
-	/**  The optional argument passed after `=`. */
-	args: string | null,
-	/**  Extra JVM flags from `vmOptions` (API 1.14). */
-	vmOptions: string[],
-	/**  When `Some("jetbrains")`, those VM options apply only on JetBrains Runtime. */
-	jdk: string | null,
-	/**  The jar still has the hash recorded when `java.agent` was granted. */
-	approved: boolean,
-	/**
-	 *  The title of the executor the agent is bound to (API 1.18): "Run with <title>" and
-	 *  "Debug with <title>" launch with it; other launches leave it out.
-	 */
-	executor?: string | null,
-};
-
-/**
- *  Commands of this module the remote server answers.
- *  Versioned plugin visuals, refreshed after the editor synchronizes its buffer.
- */
-export type PluginLanguageVisuals = {
-	version: number,
-	injections: Injection[],
-	colors: ([string, ColorInfo])[],
-	gutterActions: ([string, GutterAction])[],
-	hoverActions: ([string, HoverAction])[],
-	/**
-	 *  Plugins whose gutter-actions call ran past the edit-path budget and was dropped: they
-	 *  gave no answer, so the editor asks again.
-	 */
-	lateGutterActions: string[],
-};
-
-export type PluginLocation = {
-	path: string,
-	range: Range,
-};
-
-/**  Bounded slice of a log file tailed for a plugin run console tab. */
-export type PluginLogTailChunk = {
-	content: string,
-	offset: number,
-	truncated: boolean,
-	exists: boolean,
-};
-
-/**  A `net:setting:` grant's host for Settings › Plugins: the approved one while the setting holds it, else the pending one. */
-export type PluginNetSetting = {
-	/**  The setting key the host comes from (`server` of `net:setting:server`). */
-	setting: string,
-	/**  Plain HTTP (`net.http:setting:`) instead of HTTPS (and loopback HTTP). */
-	http: boolean,
-	/**  The approved host, while the setting still holds it. */
-	host: string | null,
-	/**  The host the setting holds now when it is not the approved one. */
-	pending: string | null,
-};
-
-/**  A line a view's `process` body printed. */
-export type PluginOutputLine = {
-	stderr: boolean,
-	text: string,
-};
-
-export type PluginSearchItem = {
-	id: string,
-	title: string,
-	description: string | null,
-	target: PluginSearchTarget,
-};
-
-export type PluginSearchPage = {
-	items: PluginSearchItem[],
-	hasMore: boolean,
-};
-
-export type PluginSearchTarget = { kind: "location"; value: Location } | { kind: "command"; value: {
-	id: string,
-	arg: string | null,
-} };
-
-/**  A secret a plugin declares, and whether the user stored it. */
-export type PluginSecretState = {
-	name: string,
-	set: boolean,
-};
-
-export type PluginSource = 
-/**  Installed under `<app-data>/plugins/<id>/`. */
-"installed" | 
-/**  Loaded from `<project>/.openidea/plugins/<dir>/` while that project is open. */
-"dev" | 
-/**  A development plugin linked from any folder (`openidea-plugin link`). */
-"linked";
-
-export type PluginStats = {
-	activations: number,
-	/**  Last activation (instantiate + `activate`), ms. */
-	activationMs: number | null,
-	calls: number,
-	errors: number,
-	/**  Slowest call, ms. */
-	maxCallMs: number | null,
-	/**  95th percentile of the recent calls, ms. */
-	p95CallMs: number | null,
-	/**  Edit-path calls whose result came too late and was dropped. */
-	slowCalls: number,
-	/**  Traps (panics, budgets, permission violations); each drops the instance. */
-	crashes: number,
-	/**  Instances reclaimed after being idle. */
-	reclaims: number,
-};
-
-export type PluginStatus = 
-/**  Code instantiated and activated. */
-"active" | 
-/**  Has code that has not been needed yet: contributions are live, no Wasm instance. */
-"inactive" | 
-/**  No code; contributions only. */
-"static" | "disabled" | 
-/**  Waiting for the user to confirm its permissions (project and new plugins). */
-"needsConsent" | 
-/**  Failed to load, or failed repeatedly and was stopped for this session (see `error`). */
-"failed" | 
-/**
- *  A plugin it requires is missing, disabled, the wrong version or cannot run
- *  (`error` says which); it starts when that is resolved.
- */
-"blocked";
-
-/**  A plugin's status bar item. */
-export type PluginStatusItem = PluginStatusItem_Serialize | PluginStatusItem_Deserialize;
-
-/**  A plugin's status bar item. */
-export type PluginStatusItem_Deserialize = {
-	/**  Whether this item overrides the global item in the requesting window. */
-	window: boolean,
-	pluginId: string,
-	id: string,
-	item: StatusItem_Deserialize,
-};
-
-/**  A plugin's status bar item. */
-export type PluginStatusItem_Serialize = {
-	/**  Whether this item overrides the global item in the requesting window. */
-	window: boolean,
-	pluginId: string,
-	id: string,
-	item: StatusItem_Serialize,
-};
-
-/**  A test update, carried by the optional test-results export. */
-export type PluginTestEvent = {
-	type: "suiteStarted",
-} & TestStart | {
-	type: "testStarted",
-} & TestStart | {
-	type: "passed",
-} & TestPassed | {
-	type: "failed",
-} & TestFailed | {
-	type: "skipped",
-} & TestSkipped | {
-	type: "output",
-} & TestOutput | { type: "other"; kind: string; data: string };
-
-/**  A newer version of an installed plugin in the marketplace. */
-export type PluginUpdate = {
-	id: string,
-	name: string,
-	version: string,
-};
-
 /**  Unified plugin rollup spanning Agent Plugin Bundles, IDE WASM Plugins, and IDE Core MCP. */
 export type PluginUsageRow = {
 	id: string,
@@ -13535,20 +11807,6 @@ export type PluginUsageRow = {
 	attachedSkills: number,
 	attachedMemories: number,
 	confidence: AttributionConfidence,
-};
-
-/**  An active stripe badge of a plugin view in the requesting window (API 1.21). */
-export type PluginViewBadge = {
-	pluginId: string,
-	view: string,
-	badge: string,
-};
-
-export type PluginsSnapshot = {
-	plugins: PluginInfo[],
-	activeTheme: ActiveTheme | null,
-	/**  UI contributions of live plugins, projected by the client. */
-	ui: UiContribution[],
 };
 
 /**  A 0-based line / UTF-16 column position. */
@@ -13747,34 +12005,12 @@ export type ProjectUpdateTarget = {
 	detachedSubmodule: boolean,
 };
 
-export type ProjectViewNativeNode = {
-	id: string,
-	path: string,
-	label: string,
-	kind: ProjectViewNodeKind,
-};
-
-export type ProjectViewNodeKind = "file" | "directory";
-
-export type ProjectViewProjectionNode = { kind: "existingNode"; id: string; parent: string | null } | { kind: "virtualFolder"; id: string; parent: string | null; label: string; icon: string | null };
-
 /**  Payload for promoting an auto-memory note into `AGENTS.md`. */
 export type PromoteAgentMemoryInput = {
 	sourceId: string,
 	heading?: string | null,
 	removeSource?: boolean,
 };
-
-/**
- *  What a plugin asks the user (`ui.pick`, `ui.pick-many`, `ui.input`,
- *  `ui.input-multiline`, `ui.confirm`, `ui.message`).
- */
-export type Prompt = { kind: "quickPick"; title: string; items: PickItem[]; multiple: boolean; anchor: PickAnchor | null } | { kind: "input"; prompt: string; value: string | null; multiline: boolean } | { kind: "confirm"; title: string; message: string } | { kind: "message"; level: NotificationLevel; title: string; message: string } | { kind: "pickDirectory"; title: string; initial: string | null } | { kind: "pickFile"; title: string; save: boolean; name: string | null; filters: PluginFileFilter[] } | 
-/**
- *  The host's own question under `net:ask` (never plugin-initiated): the
- *  plugin reached an HTTPS host its manifest does not list.
- */
-{ kind: "netPermission"; host: string; sessionOnly: boolean };
 
 export type ProxyKind = "http" | "socks";
 
@@ -14387,63 +12623,6 @@ export type ResumeInterruptedPolicy =
 /**  Settle quietly to Ready with no Interrupted markers or balloons. */
 "off";
 
-export type ReviewComment = {
-	author: string,
-	body: string,
-	date: string,
-};
-
-export type ReviewFile = {
-	name: string,
-	comparisonKey: string,
-	status: ReviewStatus,
-};
-
-export type ReviewModel = {
-	rows: ReviewRow[],
-	directory: boolean,
-	toolbar: ViewButton[],
-	status: string | null,
-};
-
-export type ReviewReply = { kind: "mounted"; value: string } | { kind: "fallback" } | { kind: "model"; value: ReviewModel } | { kind: "message"; value: string } | { kind: "diff"; value: FileDiff } | { kind: "opened"; value: {
-	diff: FileDiff,
-	name: string | null,
-} } | { kind: "discussion"; value: {
-	session: string,
-	diff: FileDiff,
-	path: string,
-	review: DiffReview,
-} } | { kind: "done" };
-
-export type ReviewRequest = { kind: "open" } | { kind: "render" } | { kind: "preview"; value: ReviewTarget } | { kind: "activate"; value: ReviewTarget } | { kind: "tree"; value: ViewEvent } | { kind: "groupByDirectory"; value: boolean } | { kind: "expandAll" } | { kind: "collapseAll" } | { kind: "locate"; value: string } | { kind: "close" };
-
-export type ReviewRow = {
-	item: ViewTreeItem,
-	file: ReviewFile | null,
-};
-
-export type ReviewSide = "left" | "right";
-
-export type ReviewStatus = "added" | "modified" | "deleted" | "renamed" | "copied" | "untracked" | "conflicted" | "typeChanged";
-
-export type ReviewTarget = {
-	rowKey: string,
-	comparisonKey: string,
-};
-
-export type ReviewThread = {
-	id: string,
-	side: ReviewSide,
-	/**  Zero-based, inclusive range in the original side's text. */
-	start: number,
-	end: number,
-	resolved: boolean,
-	canReply: boolean,
-	canResolve: boolean,
-	comments: ReviewComment[],
-};
-
 /**  A file changed across several commits: its content at `before` ↔ at `after`. */
 export type RevisionChange = {
 	/**  Repository-relative path after the change (before it, for a deletion). */
@@ -14459,27 +12638,10 @@ export type RevisionChange = {
 	link?: LinkTarget | null,
 };
 
-export type RevisionComparison = {
-	repository: string,
-	left: string,
-	right: string,
-	leftLabel: string | null,
-	rightLabel: string | null,
-};
-
 export type RewrittenCommit = {
 	head: HeadChange,
 	commit: string,
 };
-
-/**  How a grant is presented (plan 4.2). */
-export type Risk = 
-/**  Listed on the install page, one confirmation. */
-"low" | 
-/**  Listed separately with its purpose. */
-"medium" | 
-/**  Separate dialog: "equivalent to running arbitrary code on this machine". */
-"high";
 
 export type RootKind = "source" | "test" | "resources" | "testResources" | "excluded";
 
@@ -14488,55 +12650,8 @@ export type RubySettings = {
 	interpreter?: string,
 };
 
-/**  A Run Anything entry from a plugin's `run-anything-provider` export (API 1.18). */
-export type RunAnythingItem = {
-	label: string,
-	detail: string | null,
-	/**  The line Tab completes and Enter runs; `label` when absent. */
-	line: string | null,
-};
-
-/**  A completion for a field of a plugin's own run configuration (API 1.18). */
-export type RunConfigCompletion = {
-	label: string,
-	detail: string | null,
-	/**  Replaces the UTF-16 range `[replace_start, replace_end)` of the field's text. */
-	insert: string,
-	replaceStart: number,
-	replaceEnd: number,
-};
-
-/**  Draft passed to `run.upsert-configuration` (API 1.21). */
-export type RunConfigDraft = {
-	id: string | null,
-	typeId: string,
-	name: string,
-	command: string | null,
-	args: string[],
-	cwd: string | null,
-	env: ([string, string])[],
-	params: ([string, string])[],
-	allowParallel: boolean,
-};
-
-/**  RunExited data exchanged with the IDE. */
-export type RunExited = {
-	id: string,
-	config: string,
-	status: number | null,
-	killed: boolean,
-};
-
 /**  A process started from a run configuration. */
 export type RunId = number;
-
-/**  Stdout/stderr output chunk delivered to `run-output` event subscribers (API 1.21). */
-export type RunOutputEvent = {
-	runId: string,
-	configId: string | null,
-	stream: string,
-	text: string,
-};
 
 /**  Run/Debug configuration behaviour. */
 export type RunSettings = {
@@ -14550,13 +12665,6 @@ export type RunSettings = {
 	pinTabs?: boolean,
 	/**  Grace period between interrupt and kill when stopping a process. */
 	terminationTimeoutMs?: number,
-};
-
-/**  RunStarted data exchanged with the IDE (API 1.21). */
-export type RunStarted = {
-	id: string,
-	config: string,
-	debug: boolean,
 };
 
 /**
@@ -14858,32 +12966,6 @@ export type ServerStatus = "starting" | "ready" | "busy" | "crashed" | "stopped"
  *  the message says what to change, and a settings change retries.
  */
 "misconfigured";
-
-export type ServiceLog = {
-	program: string,
-	args: string[],
-	toggles: ServiceLogToggle[],
-};
-
-/**  A switch above the log; when on, `args` are appended and the program restarts. */
-export type ServiceLogToggle = {
-	id: string,
-	label: string,
-	args: string[],
-};
-
-export type ServicePane = { kind: "message"; value: string } | 
-/**  Read-only text that can be selected and copied. */
-{ kind: "text"; value: string } | 
-/**  A program the IDE runs (with the plugin's `process:` grant), followed in a log. */
-{ kind: "log"; value: ServiceLog };
-
-/**  A tab of the Services pane of a plugin's node (`detail-provider.detail`). */
-export type ServiceTab = {
-	id: string,
-	label: string,
-	body: ServicePane,
-};
 
 /**  Top-level KPI counters for the selected scope. */
 export type SessionObservabilityKpis = SessionObservabilityKpis_Serialize | SessionObservabilityKpis_Deserialize;
@@ -15708,34 +13790,6 @@ export type Stash_Serialize = {
 	untracked?: string | null,
 };
 
-/**  A plugin's status bar item. */
-export type StatusItem = StatusItem_Serialize | StatusItem_Deserialize;
-
-/**  A plugin's status bar item. */
-export type StatusItem_Deserialize = {
-	text: string,
-	tooltip: string | null,
-	/**  One of the plugin's commands, run on click. */
-	command: string | null,
-	/**  Opened on click instead of running `command` when not empty (API 1.14). */
-	menu?: StatusMenuEntry[],
-};
-
-/**  A plugin's status bar item. */
-export type StatusItem_Serialize = {
-	text: string,
-	tooltip: string | null,
-	/**  One of the plugin's commands, run on click. */
-	command: string | null,
-	/**  Opened on click instead of running `command` when not empty (API 1.14). */
-	menu?: StatusMenuEntry[],
-};
-
-/**  An entry of a plugin status bar item's menu (API 1.14, `ui.set-status-item-menu`). */
-export type StatusMenuEntry = 
-/**  Runs one of the plugin's commands with `argument`. */
-{ kind: "action"; label: string; description: string | null; command: string; argument: string | null } | { kind: "separator" } | { kind: "header"; label: string };
-
 /**  Structural ranges around a position (selection, move / complete statement). */
 export type StructuralRanges = {
 	/**  Extend Selection chain, innermost first (shrink = walk it backwards). */
@@ -16018,26 +14072,6 @@ export type SyntaxCacheStats = {
 	fullParses: number,
 };
 
-/**  A theme-token mark returned by one plugin. `plugin` is assigned by the host. */
-export type SyntaxDecoration = {
-	plugin: string,
-	range: Range,
-	token: string,
-	/**  Checked colours, `#rrggbb` / `#rrggbbaa` in lower case; painted instead of `token`. */
-	foreground: SyntaxForeground | null,
-};
-
-/**
- *  Answer of `plugin_syntax_decorations`. `stale` means the document changed
- *  while the plugins were running; `marks` is then empty.
- */
-export type SyntaxDecorationBatch = {
-	version: number,
-	epoch: number,
-	stale: boolean,
-	marks: SyntaxDecoration[],
-};
-
 export type SyntaxError = {
 	kind: SyntaxErrorKind,
 	range: Range,
@@ -16058,12 +14092,6 @@ export type SyntaxErrors = {
 	errors: SyntaxError[],
 	/**  More errors exist than were returned (see `MAX_SYNTAX_ERRORS`). */
 	truncated: boolean,
-};
-
-/**  A mark's own foreground for dark and for light themes. */
-export type SyntaxForeground = {
-	dark: string,
-	light: string,
 };
 
 /**  Highlight classes sent to the UI, which maps each onto a Lezer tag. */
@@ -16096,28 +14124,6 @@ export type SyntaxNode = {
 	hasError: boolean,
 };
 
-/**
- *  One node of an editor syntax snapshot (`syntax-decorations-provider`).
- *  `parent` indexes this same list.
- */
-export type SyntaxNodeSnapshot = {
-	name: string,
-	range: Range,
-	parent: number | null,
-};
-
-/**  Trailing status dot tone shown on a plugin web tab (API 1.23). */
-export type TabBadge = "none" | "neutral" | "accent" | "warning" | "danger" | "success";
-
-/**  Where to open a plugin web tab relative to the active editor group (API 1.23). */
-export type TabPlacement = "active" | "splitLeft" | "splitRight" | "splitBottom" | "besideLeft" | "besideRight" | "besideBottom";
-
-/**  A sortable table's order: the column and the direction. */
-export type TableSort = {
-	column: number,
-	descending: boolean,
-};
-
 /**  A long-running background task shown in the status bar. */
 export type TaskId = number;
 
@@ -16135,14 +14141,6 @@ export type TaskRemote = {
 export type TerminalAttach = {
 	session: TerminalSessionInfo,
 	buffered: string,
-};
-
-/**  TerminalExited data exchanged with the IDE. */
-export type TerminalExited = {
-	id: string,
-	key: string,
-	status: number | null,
-	closed: boolean,
 };
 
 /**  An integrated terminal session. */
@@ -16228,42 +14226,6 @@ export type TerminalSettings = {
 	columnWidth?: number | null,
 };
 
-/**  Incremental test tree data. */
-export type TestFailed = {
-	id: string,
-	durationMs: number | null,
-	message: string,
-	expected: string | null,
-	actual: string | null,
-	location: PluginLocation | null,
-};
-
-/**  Incremental test tree data. */
-export type TestOutput = {
-	id: string,
-	text: string,
-};
-
-/**  Incremental test tree data. */
-export type TestPassed = {
-	id: string,
-	durationMs: number | null,
-};
-
-/**  Incremental test tree data. */
-export type TestSkipped = {
-	id: string,
-	reason: string | null,
-};
-
-/**  Incremental test tree data. */
-export type TestStart = {
-	id: string,
-	parent: string | null,
-	name: string,
-	location: PluginLocation | null,
-};
-
 /**  Editor › Color Scheme override of one text attribute. */
 export type TextAttributesOverride = TextAttributesOverride_Serialize | TextAttributesOverride_Deserialize;
 
@@ -16308,45 +14270,6 @@ export type TextEdit = {
 	range: Range,
 	new_text: string,
 };
-
-/**  A theme's background image; a value left out keeps the IDE's default. */
-export type ThemeBackgroundImage = {
-	/**  Relative to the package in the theme file; the resolved absolute path once loaded. */
-	path: string,
-	/**  Percent, 0–100. */
-	opacity?: number | null,
-	/**  `scale` | `plain` | `tile`. */
-	fill?: string | null,
-	/**  `center`, `top-left`, `top`, `top-right`, `left`, `right`, `bottom-left`, `bottom`, `bottom-right`. */
-	anchor?: string | null,
-};
-
-/**  `{"id", "name", "kind", "tokens": {"--bg-app": "#002b36", ...}, "glass"?: {...}, "backgroundImage"?: {...}}`. */
-export type ThemeDef = {
-	id: string,
-	name: string,
-	kind: ThemeKind,
-	tokens: { [key in string]: string },
-	/**  Appearance › Glass while the theme is selected and the user keeps the theme's glass. */
-	glass?: ThemeGlass | null,
-	/**  An image of the package shown while the theme is selected and the user has none of their own. */
-	backgroundImage?: ThemeBackgroundImage | null,
-};
-
-/**  A theme's glass defaults; a value left out keeps the IDE's default. */
-export type ThemeGlass = {
-	enabled?: boolean,
-	/**  Percent, 0–100 (100 is opaque). */
-	uiSolidity?: number | null,
-	/**  Percent, 0–100 (100 is opaque). */
-	popupSolidity?: number | null,
-	/**  Pixels, 0–40. */
-	blur?: number | null,
-	/**  Percent, 100–300. */
-	saturation?: number | null,
-};
-
-export type ThemeKind = "dark" | "light";
 
 /**  How the agent's reasoning shows. */
 export type ThinkingDisplay = 
@@ -16468,9 +14391,9 @@ export type ToolInfo = {
 };
 
 export type ToolKind = "languageServer" | "debugger" | 
-/**  Loaded into another tool's process, e.g. a jdtls agent. */
+/**  Loaded into another tool's process. */
 "plugin" | "formatter" | 
-/**  A command the IDE itself runs, e.g. the Dev Containers CLI. */
+/**  A command the IDE itself runs. */
 "cli";
 
 export type ToolSettings = {
@@ -16753,17 +14676,6 @@ export type Typo = {
  */
 export type TypoContext = "code" | "literal" | "comment" | "prose";
 
-/**  One projected declaration. */
-export type UiContribution = {
-	pluginId: string,
-	/**  Extension point id (`commands`, `iconThemes`, …). */
-	point: string,
-	/**  Stable within (plugin, point): the client keys its registrations on it. */
-	key: string,
-	/**  The validated declaration, shaped by the point. */
-	decl: unknown,
-};
-
 /**  What [`FileMoves::undo`] did. */
 export type UndoOutcome = {
 	/**  Moves reverted (each `from` is the original location again). */
@@ -16979,66 +14891,6 @@ export type VcsSettings = {
 	svn?: SvnSettings,
 };
 
-/**  What a view or custom editor shows. */
-export type View = {
-	toolbar: ViewButton[],
-	body: ViewBody,
-	status: string | null,
-};
-
-export type ViewBody = { kind: "message"; value: string } | { kind: "tree"; value: ViewTreeItem[] } | { kind: "list"; value: ViewListItem[] } | { kind: "form"; value: ViewField[] } | { kind: "table"; value: ViewTable } | { kind: "html"; value: string };
-
-export type ViewButton = {
-	id: string,
-	label: string,
-	icon: string | null,
-	enabled: boolean,
-};
-
-/**  A user action in a view. */
-export type ViewEvent = { kind: "button"; id: string } | { kind: "activate"; key: string } | { kind: "select"; key: string } | { kind: "expand"; key: string } | { kind: "collapse"; key: string } | { kind: "field"; key: string; value: string } | { kind: "cell"; row: number; column: number; value: string } | { kind: "insertRow"; before: number } | { kind: "deleteRows"; rows: number[] } | { kind: "message"; text: string } | { kind: "sort"; column: number; descending: boolean } | { kind: "tableSelect"; row: number } | { kind: "tableActivate"; row: number } | { kind: "closed" } | { kind: "tabMessage"; key: string; text: string } | { kind: "tabVisibility"; key: string; visible: boolean } | { kind: "tabClosed"; key: string };
-
-export type ViewField = {
-	key: string,
-	label: string,
-	value: FieldValue,
-};
-
-export type ViewListItem = {
-	key: string,
-	label: string,
-	icon: string | null,
-	detail: string | null,
-};
-
-export type ViewTable = {
-	columns: string[],
-	totalRows: number,
-	firstRow: number,
-	rows: string[][],
-	editable: boolean,
-	/**  The plugin opted its headers in to click-to-sort (a `table` body through `other`). */
-	sortable: boolean,
-	/**  The sort the plugin orders by (none: no arrow yet). */
-	sort: TableSort | null,
-};
-
-export type ViewTreeItem = {
-	key: string,
-	parent: string | null,
-	label: string,
-	icon: string | null,
-	detail: string | null,
-	expandable: boolean,
-	expanded: boolean,
-};
-
-/**  The table rows the UI shows. */
-export type Viewport = {
-	firstRow: number,
-	rows: number,
-};
-
 /**
  *  Read-only contents a language server provides for a non-`file:` URI
  *  (library class source or decompiled code from `jdt://`, …).
@@ -17082,25 +14934,6 @@ export type WebGoto = {
 	targets: Location[],
 };
 
-/**  The page of a web view, for the client to load in its frame. */
-export type WebPage = {
-	/**
-	 *  `<plugin id>/<revision>/<entry>` under the `openidea-plugin` scheme. The
-	 *  revision changes with the installed package, so a cached file is never
-	 *  stale; relative URLs in the page resolve to the package's files.
-	 */
-	path: string,
-};
-
-/**  A web frame's API 1.3 PTY request. The frame never supplies an executable path or cwd. */
-export type WebPtyCommand = {
-	program: string,
-	args: string[],
-	env: { [key in string]: string },
-	cols: number,
-	rows: number,
-};
-
 export type WebReference = {
 	kind: WebReferenceKind,
 	/**  Without sigil: `card`, `main`, `--accent`. */
@@ -17134,36 +14967,6 @@ export type WebServerSettings = {
 	host?: string | null,
 };
 
-/**  A plugin-owned web editor tab (`views.open-web-tab`, API 1.23). */
-export type WebTab = {
-	tabId: string,
-	key: string,
-	title: string,
-	icon: string | null,
-	iconData: string | null,
-	params: string | null,
-	badge: TabBadge | null,
-	badgeTooltip: string | null,
-	focus: boolean,
-	placement: TabPlacement,
-};
-
-/**  Partial update to an open plugin web tab (`views.update-web-tab`, API 1.23). */
-export type WebTabPatch = {
-	title: string | null,
-	icon: string | null,
-	iconData: string | null,
-	params: string | null,
-	badge: TabBadge | null,
-	badgeText?: string | null,
-	badgeTooltip: string | null,
-};
-
-export type WebsocketReady = {
-	pluginId: string,
-	connection: number,
-};
-
 export type WhileRunning = "queue" | "steer";
 
 /**  A caption button of a frameless window's title bar. */
@@ -17175,58 +14978,12 @@ export type WindowButtonLayout = {
 	right: WindowButton[],
 };
 
-/**  A request that the invoking window acknowledges through plugin_answer_command. */
-export type WindowRequest = 
-/**  Connect and introspect using the normal Database action in this window. */
-{ kind: "databaseConnect"; id: string } | 
-/**  Open and acknowledge validation by the shared content editor. */
-{ kind: "contentTab"; tab: ContentTab } | 
-/**  Open the native comparison of two commits in this window's Compare tool window. */
-{ kind: "revisionComparison"; comparison: RevisionComparison; project: string } | { kind: "terminal"; operation: string; key: string; title: string; program: IpcPath; args: string[]; env: { [key in string]: string }; cwd: IpcPath } | 
-/**  Stop an active run/debug session belonging to this plugin (API 1.21). */
-{ kind: "stopRun"; id: string } | 
-/**  Create or update a saved run configuration for one of this plugin's own types (API 1.21). */
-{ kind: "upsertRunConfiguration"; draft: RunConfigDraft } | 
-/**  Open Run/Debug Configurations dialog, optionally selecting `config_id` (API 1.21). */
-{ kind: "openEditConfigurations"; configId: string | null } | 
-/**  Trigger native Maven reload in the invoking window (API 1.23). */
-{ kind: "mavenReload" } | 
-/**  Run, debug, or save a Maven goal configuration in the invoking window (API 1.23). */
-{ kind: "mavenRun"; pom: string; goals: string[]; debug: boolean; name: string | null; saveConfiguration: boolean };
-
 export type WindowTab = {
 	label: string,
 	name: string,
 	root: IpcPath | null,
 	current: boolean,
 };
-
-/**  A workbench event delivered to plugins. */
-export type WorkbenchEvent = { kind: "documentChanged"; value: DocumentChanged } | { kind: "websocketReady"; value: WebsocketReady } | { kind: "runStarted"; value: RunStarted } | { kind: "runOutput"; value: RunOutputEvent } | { kind: "runExited"; value: RunExited } | { kind: "terminalExited"; value: TerminalExited } | { kind: "contentTabAction"; value: ContentTabAction } | { kind: "diffReviewAction"; value: DiffReviewEvent } | { kind: "fileClosed"; value: string } | { kind: "settingsChanged"; value: string[] } | 
-/**  Ids of extension points the receiving plugin declares whose contributions changed. */
-{ kind: "extensionsChanged"; value: string[] } | { kind: "inputModeChanged"; value: InputMode } | { kind: "fileOpened"; value: string } | { kind: "fileSaved"; value: string } | { kind: "filesChanged"; value: FilesChanged } | { kind: "editorFocused"; value: string | null } | { kind: "caretMoved"; value: CaretMoved } | { kind: "actionPerformed"; value: ActionPerformed } | { kind: "vcsChanged"; value: string } | 
-/**  Problems of the window's files changed; plugins re-read `problems`. */
-{ kind: "problemsChanged" } | 
-/**  A project closed (API 1.18); payload is the canonical absolute root path. */
-{ kind: "projectClosed"; value: string } | 
-/**
- *  Changes to paths outside the project watched with `events.watch-paths` (API 1.18);
- *  `project` is the project the watch belongs to, `generation` is unset.
- */
-{ kind: "watchedFilesChanged"; value: FilesChanged } | 
-/**  Project tree folders newly expanded, or already expanded when a plugin subscribes (API 1.21). */
-{ kind: "projectTreeExpanded"; value: string[] } | 
-/**  A Maven or Gradle build sync finished (API 1.23). */
-{ kind: "buildSynced"; value: {
-	tool: string,
-	ok: boolean,
-} } | 
-/**  A Java debug session redefined classes through HotSwap (API 1.23). */
-{ kind: "javaClassesRedefined"; value: JavaClassesRedefined } | 
-/**  An agent provider's cached usage limits changed or were cleared (API 1.24). */
-{ kind: "agentLimitsChanged"; value: AgentLimitsChangedEvent } | { kind: "scheduled" } | 
-/**  A timer this plugin set with `events.schedule` fired (API 1.21): its id. */
-{ kind: "timer"; value: string };
 
 export type WorkingTreeChange = {
 	path: string,

@@ -70,19 +70,6 @@ export function runAnythingProviderList(): RunAnythingProvider[] {
   );
 }
 
-/** Optional plugin test parser; the Run feature keeps the existing test tree. */
-type PluginTestParser = (config: string, chunk: string) => Promise<import("@/bindings").PluginTestEvent[] | null>;
-let pluginTestParser: PluginTestParser | null = null;
-export function providePluginTestParser(parser: PluginTestParser): () => void {
-  pluginTestParser = parser;
-  return () => {
-    if (pluginTestParser === parser) pluginTestParser = null;
-  };
-}
-export function parsePluginTests(config: string, chunk: string) {
-  return pluginTestParser?.(config, chunk) ?? Promise.resolve(null);
-}
-
 /** Optional selection support owned by the same host as the plugin test parser. */
 type PluginTestSelector = (config: string, tests: string[][]) => Promise<string[] | null>;
 let pluginTestSelector: PluginTestSelector | null = null;

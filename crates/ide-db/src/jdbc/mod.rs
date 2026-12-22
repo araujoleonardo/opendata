@@ -126,7 +126,7 @@ impl DbManager {
     }
 
     fn update_jdbc_driver(&self, id: &str, driver: Option<DbJdbcDriver>) -> IdeResult<()> {
-        let _guard = crate::plugin::EDIT.lock();
+        let _guard = crate::source::EDIT.lock();
         let path = self.jdbc_registry()?;
         let mut list = self.jdbc_drivers()?;
         list.retain(|d| d.id != id);
@@ -197,7 +197,7 @@ impl DbManager {
 
     /// Called only for the source the user explicitly saved in the connection dialog.
     pub fn approve_jdbc_source(&self, source: &DataSource) -> IdeResult<()> {
-        if source.driver != crate::DbDriver::Jdbc || source.plugin_owner.is_some() {
+        if source.driver != crate::DbDriver::Jdbc {
             return Err(IdeError::invalid("Expected a user-managed JDBC data source"));
         }
         if source.duck_lake.is_some() {
@@ -286,9 +286,6 @@ impl DbManager {
     }
 
     fn approved_jdbc_driver(&self, source: &DataSource, testing: bool) -> IdeResult<DbJdbcDriver> {
-        if source.plugin_owner.is_some() {
-            return Err(IdeError::invalid("Plugins cannot start custom JDBC drivers"));
-        }
         self.check_jdbc_project_approval(source, testing)?;
         let driver = self.jdbc_driver_by_id(&source.jdbc_driver)?;
         if !source.vendor.is_empty() {

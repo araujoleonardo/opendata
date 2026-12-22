@@ -26,7 +26,6 @@ import {
   type BranchUpdateTarget,
 } from "./branchOps";
 import { branchRebaseProblem } from "./branchRebase";
-import { gitBranchContextActions } from "./gitPluginActions";
 import type { CommonBranch } from "./repoBranches";
 import { currentRepo, currentRepoRoot, focusRepo, useVcs, vcsKindOf } from "./store";
 import { openWorktree } from "./openWorktree";
@@ -144,7 +143,7 @@ export function branchMenu(
   if (vcsKindOf(repo) !== "git") {
     return b.current ? [favoriteItem] : [{ label: "Switch", run: run(() => checkoutBranch(b)) }, favoriteItem];
   }
-  const extensionItems = gitBranchContextActions(b, repo ? [repo] : [], done);
+  const extensionItems: MenuItem[] = [];
   const newWorktree = worktreeMenuItem(b, run);
   // Update Selected acts on every selected local branch, each in its own repository.
   const updating = !!useVcs.getState().remoteBusy;
@@ -335,7 +334,7 @@ export function commonBranchMenu(
 ): MenuItem[] {
   // A Git branch: a working copy among the roots takes no part.
   const roots = all.filter((root) => vcsKindOf(root) === "git");
-  const extensionItems = gitBranchContextActions(b, roots, done);
+  const extensionItems: MenuItem[] = [];
   const run = (fn: () => unknown) => () => {
     done();
     void fn();

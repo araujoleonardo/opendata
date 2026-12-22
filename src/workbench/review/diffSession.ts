@@ -1,7 +1,24 @@
 import { createCommentDraft, type CommentDraft } from "./commentDraft";
 import type { LineRange } from "./reviewGutter";
-import type { DiffReview, DiffReviewAction, ReviewSide } from "@/bindings";
 import { tx } from "@/platform/i18n";
+
+export type ReviewSide = "left" | "right";
+export type ReviewComment = { author: string; body: string; date: string };
+export type ReviewThread = {
+  id: string;
+  side: ReviewSide;
+  start: number;
+  end: number;
+  resolved: boolean;
+  canReply: boolean;
+  canResolve: boolean;
+  comments: ReviewComment[];
+};
+export type DiffReview = { canComment: boolean; threads: ReviewThread[] };
+export type DiffReviewAction =
+  | { kind: "comment"; side: ReviewSide; start: number; end: number; body: string }
+  | { kind: "reply"; thread: string; body: string }
+  | { kind: "setResolved"; thread: string; resolved: boolean };
 
 export const DIFF_REVIEW_KIND = "review.diff";
 

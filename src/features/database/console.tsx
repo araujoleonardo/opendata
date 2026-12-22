@@ -499,7 +499,7 @@ function ConsoleBar({ path, view }: { path: string; view: EditorView }) {
       <IconButton
         icon="toolwindow-agents"
         title="Ask Agent about SQL"
-        disabled={!source?.id || !!source.pluginOwner || !trusted}
+        disabled={!source?.id || !trusted}
         onClick={() => {
           view.focus();
           void executeAction("db.askAgent");

@@ -3480,23 +3480,13 @@ async fn sql_patch_waits_for_review_and_does_not_apply_to_a_new_revision() {
     assert_eq!(std::fs::read_to_string(&path).unwrap(), after);
 }
 
-/// A crafted project file cannot route a tool to a plugin-owned source: its id is refused when
-/// plugin-owned, a `:database` suffix is refused, and two entries with one id are refused.
+/// A `:database` suffix is refused, and two entries with one id are refused.
 #[tokio::test(flavor = "multi_thread")]
-async fn database_tools_refuse_plugin_and_ambiguous_connection_ids() {
+async fn database_tools_refuse_ambiguous_connection_ids() {
     let h = Harness::new();
     sqlite_fixture(&h).await;
     h.trust().await;
     let file: ide_core::IpcPath = h.root.join("data.sqlite").into();
-    let plugin = |id: &str| DataSource {
-        id: id.into(),
-        name: "Plugin source".into(),
-        driver: DbDriver::Sqlite,
-        file: Some(file.clone()),
-        plugin_owner: Some("sample".into()),
-        plugin_source_id: Some("owned".into()),
-        ..Default::default()
-    };
     let user = |id: &str| DataSource {
         id: id.into(),
         name: "User source".into(),
@@ -3504,27 +3494,12 @@ async fn database_tools_refuse_plugin_and_ambiguous_connection_ids() {
         file: Some(file.clone()),
         ..Default::default()
     };
-    write_sources_file(
-        &h.root,
-        &[
-            plugin("plugin-owned"),
-            user("plugin-owned:database"),
-            // The plugin entry first: `DbManager` takes the first matching prefix.
-            plugin("dup"),
-            user("dup"),
-        ],
-    );
+    write_sources_file(&h.root, &[user("my-source:database"), user("dup"), user("dup")]);
 
-    let colon = h.error("list_database_schemas", json!({"connectionId": "plugin-owned:database"})).await;
+    let colon = h.error("list_database_schemas", json!({"connectionId": "my-source:database"})).await;
     assert!(colon.contains("without a `:database` part"), "{colon}");
-    let owned = h.error("list_database_schemas", json!({"connectionId": "plugin-owned"})).await;
-    assert!(owned.contains("no data source plugin-owned"), "{owned}");
     let duplicate = h.error("list_database_schemas", json!({"connectionId": "dup"})).await;
     assert!(duplicate.contains("more than one data source"), "{duplicate}");
-    // `list_database_connections` keeps its own filter: only the user entries appear.
-    let listed: Value = serde_json::from_str(&h.call("list_database_connections", json!({})).await).unwrap();
-    let ids: Vec<&str> = listed["connections"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
-    assert!(!ids.contains(&"plugin-owned"), "{listed}");
 }
 
 /// Driver and tunnel errors can name the user or the host; no database tool may pass them on.

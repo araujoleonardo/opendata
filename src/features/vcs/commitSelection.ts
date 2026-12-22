@@ -4,7 +4,8 @@
  * contributed before-commit checks run on. Its `revision` changes with the message,
  * Amend and the inclusion, so a plugin's message never replaces newer typing.
  */
-import type { CommitOptions, CommitSelection, FileStatus, PartialCommitFile, PartialCommitHunk } from "@/bindings";
+import type { CommitOptions, FileStatus, PartialCommitFile, PartialCommitHunk } from "@/bindings";
+import type { CommitSelection } from "@/workbench/contributions/vcs";
 import { EditorView } from "@codemirror/view";
 import { useMemo } from "react";
 import { registerEditorContribution } from "@/editor/api";

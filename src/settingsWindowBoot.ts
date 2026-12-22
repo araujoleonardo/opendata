@@ -3,7 +3,6 @@ import { activateSettingsPages as agentsPages } from "./features/agents/settings
 import { installLocaleSync } from "./features/app/locale";
 import { activateSettingsPages as databasePages } from "./features/database/settingsPages";
 import { deferredSettingsPages } from "./features/deferredSettingsPages";
-import { activateSettingsPages as pluginsPages } from "./features/plugins/settingsPages";
 import { activate as projectTrust } from "./features/project-trust";
 import { activateSettingsWindow } from "./features/settings/settingsWindow";
 import { SettingsWindow } from "./features/settings/window/SettingsWindow";
@@ -32,7 +31,6 @@ export function bootSettingsWindow(parent: string): ComponentType {
     ["locale", installLocaleSync],
     ["settings", () => activateSettingsWindow(parent)],
     ...deferredSettingsPages,
-    ["plugins", pluginsPages],
     ["agents", agentsPages],
     ["terminal", embeddedTerminal],
     ["vcs", vcsPages],

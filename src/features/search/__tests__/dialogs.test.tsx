@@ -1041,7 +1041,7 @@ describe("Find in Files dialog", () => {
 });
 
 it("restarts a custom query restored before its debounce expires", async () => {
-  let resolve!: (page: import("@/bindings").PluginSearchPage) => void;
+  let resolve!: (page: import("@/workbench/contributions/shellServices").PluginSearchPage) => void;
   const search = vi
     .fn()
     .mockImplementationOnce(

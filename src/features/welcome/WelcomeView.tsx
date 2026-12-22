@@ -1,13 +1,10 @@
 /** IntelliJ-style welcome window: brand + navigation on the left, the selected page on the right. */
 import { useEffect, useRef, useState } from "react";
-import clsx from "clsx";
 import { executeAction } from "@/platform/actions";
 import { useT, useTx } from "@/platform/i18n";
 import { isTauri } from "@/platform/ipc";
 import { useProject } from "@/platform/project";
 import { Icon, IconButton, Menu, Spinner, type MenuItem, Button, T } from "@/ui";
-import { useSettingsPages } from "@/workbench/contributions";
-import { ErrorBoundary, Slot } from "@/workbench/ErrorBoundary";
 import wordmark from "@/assets/opendata-wordmark.svg";
 import darkWordmark from "@/assets/opendata-wordmark-dark.svg";
 import { ConnectionsPage } from "./ConnectionsPage";
@@ -18,22 +15,17 @@ import { cancelReopen, useSession } from "./session";
 import styles from "./Welcome.module.css";
 import { ipcPath } from "@/platform/paths";
 
-export type WelcomePage = "connections" | "projects" | "customize" | "plugins";
-
-/** Settings page id contributed by the plugins feature (embedded as Welcome › Plugins). */
-const PLUGINS_PAGE = "plugins";
+export type WelcomePage = "connections" | "projects" | "customize";
 
 const PAGE_LABELS = {
   connections: "Connections",
   projects: "Projects",
   customize: "Customize",
-  plugins: "Plugins",
 } as const;
 
 export const GEAR_MENU: MenuItem[] = [
   { kind: "action", action: "file.settings" },
   { kind: "action", action: "settings.keymap" },
-  { kind: "action", action: "plugins.installFromDisk" },
   { kind: "separator" },
   { kind: "action", action: "help.keymapReference" },
   { kind: "action", action: "help.showLog" },
@@ -139,10 +131,8 @@ export function WelcomeView({ initialPage = "connections" }: { initialPage?: Wel
   const version = useRecent((s) => s.version);
   const reopening = useSession((s) => s.reopening);
   const opening = useProject((s) => s.opening);
-  const Plugins = useSettingsPages((s) => s.pages.get(PLUGINS_PAGE)?.component);
   const [page, setPage] = useState<WelcomePage>(initialPage);
   const dropping = useFolderDrop();
-  const shown = page === "plugins" && !Plugins ? "connections" : page;
 
   useEffect(() => {
     void loadRecent();
@@ -162,29 +152,19 @@ export function WelcomeView({ initialPage = "connections" }: { initialPage?: Wel
         </div>
         <p className={styles.tagline}>{t("app.about.tagline")}</p>
         <nav className={styles.nav} aria-label={tx("Welcome")}>
-          <NavItem id="connections" page={shown} onSelect={setPage} />
-          <NavItem id="projects" page={shown} onSelect={setPage} />
-          <NavItem id="customize" page={shown} onSelect={setPage} />
-          {Plugins && <NavItem id="plugins" page={shown} onSelect={setPage} />}
+          <NavItem id="connections" page={page} onSelect={setPage} />
+          <NavItem id="projects" page={page} onSelect={setPage} />
+          <NavItem id="customize" page={page} onSelect={setPage} />
         </nav>
         <div className={styles.sidebarSpacer} />
         <div className={styles.sidebarFooter}>
           <GearButton />
         </div>
       </aside>
-      <section
-        className={clsx(styles.content, shown === "plugins" && styles.contentPlugins)}
-        aria-label={tx(PAGE_LABELS[shown])}
-        aria-busy={opening || undefined}
-      >
-        {shown === "connections" && <ConnectionsPage />}
-        {shown === "projects" && <ProjectsPage />}
-        {shown === "customize" && <CustomizePage />}
-        {shown === "plugins" && Plugins && (
-          <ErrorBoundary name="welcome plugins page">
-            <Slot component={Plugins} />
-          </ErrorBoundary>
-        )}
+      <section className={styles.content} aria-label={tx(PAGE_LABELS[page])} aria-busy={opening || undefined}>
+        {page === "connections" && <ConnectionsPage />}
+        {page === "projects" && <ProjectsPage />}
+        {page === "customize" && <CustomizePage />}
         {dropping && (
           <div className={styles.dropOverlay} aria-hidden>
             <Icon name="folder-open" size={20} />

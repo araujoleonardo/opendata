@@ -48,9 +48,6 @@ fn connection(call: &Call, id: &str) -> IdeResult<DataSource> {
             "more than one data source has the id {id}; rename or remove one in the Database tool window"
         )));
     }
-    if source.plugin_owner.is_some() {
-        return Err(IdeError::not_found(format!("no data source {id}")));
-    }
     source.resolved()
 }
 
@@ -243,7 +240,6 @@ Never returns passwords, secrets, URLs, hosts or user names.",
                 .db
                 .sources()?
                 .into_iter()
-                .filter(|source| source.plugin_owner.is_none())
                 .map(|source| {
                     let database = database_field(&source);
                     ConnectionInfo {

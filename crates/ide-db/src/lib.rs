@@ -18,7 +18,6 @@ pub mod export_stream;
 pub mod history;
 mod oracle;
 pub mod plan;
-pub mod plugin;
 pub mod secrets;
 pub mod sessions;
 mod snowflake;
@@ -774,11 +773,8 @@ impl DbManager {
         for source in &sources {
             source.validate_duck_lake()?;
         }
-        if sources.iter().any(|s| s.global && s.plugin_owner.is_some()) {
-            return Err(IdeError::invalid("plugin-owned data sources must stay project-scoped"));
-        }
         let old = {
-            let _guard = plugin::EDIT.lock();
+            let _guard = source::EDIT.lock();
             let old = self.sources().unwrap_or_default();
             for source in sources.iter_mut().filter(|s| s.driver == DbDriver::Jdbc && s.duck_lake.is_none()) {
                 // Retain the credential scope even when URL-only settings supplied the old authenticator.
@@ -852,7 +848,7 @@ impl DbManager {
 
     /// Updates one scope of a source's visibility against its latest saved rules.
     pub fn save_source_visibility(&self, id: &str, available: &[String], change: DbVisibilityChange) -> IdeResult<()> {
-        let _guard = plugin::EDIT.lock();
+        let _guard = source::EDIT.lock();
         let mut sources = source::load(&self.root)?;
         let scoped_global = self.global.as_ref().filter(|_| !sources.iter().any(|source| source.id == id));
         if let Some((dir, _)) = scoped_global {
@@ -2733,7 +2729,6 @@ mod tests {
         for bad in [
             DataSource { ssl: DbSslMode::VerifyFull, ..source.clone() },
             DataSource { url_only: true, ..source.clone() },
-            DataSource { plugin_owner: Some("sample".into()), ..source.clone() },
             DataSource { driver: DbDriver::Jdbc, ..source.clone() },
             DataSource { driver: DbDriver::Sqlite, ..source.clone() },
             DataSource { driver: DbDriver::Snowflake, ..source.clone() },

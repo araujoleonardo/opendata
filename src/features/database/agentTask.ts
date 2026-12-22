@@ -26,7 +26,7 @@ export async function askAgentAboutSql() {
 
   const target = consoleSource(path);
   const source = sourceById(target);
-  if (!target || !source || source.pluginOwner) return;
+  if (!target || !source) return;
   const { id, database } = splitTarget(target);
   const schema = consoleSchema(path);
   const folder = projectFolder(project, path);

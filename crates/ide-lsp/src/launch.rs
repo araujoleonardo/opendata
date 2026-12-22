@@ -99,34 +99,26 @@ impl Launcher for ProcessLauncher {
             return Err(LaunchError::Missing);
         }
         let search = server_search_path(config, root);
-        let binary = match &config.pinned {
-            // A plugin's server: the approved program, unchanged since.
-            Some(pin) => Some(pin.verify().map_err(LaunchError::Failed)?.to_path_buf()),
-            None => ide_core::tool_path::find_command(&config.command, &search, root)
-                .and_then(|b| resolve_rustup_proxy(&config.command, b, root)),
-        };
+        let binary = ide_core::tool_path::find_command(&config.command, &search, root)
+            .and_then(|b| resolve_rustup_proxy(&config.command, b, root));
         let mut env: Vec<(String, String)> = vec![("PATH".into(), search.to_string_lossy().into_owned())];
         env.extend(config.env.iter().filter(|(k, _)| !is_path_var(k)).map(|(k, v)| (k.clone(), v.clone())));
         #[cfg(windows)]
         let mut config = std::borrow::Cow::Borrowed(config);
-        let binary = if config.pinned.is_none() {
-            binary.and_then(|binary| {
-                #[cfg(windows)]
-                if let Some(program) = ide_core::process::resolve_mise_program(&binary, root, &mut env, Some(cancel)) {
-                    return Some(program.prepend_to(&mut config.to_mut().args));
-                }
-                if cancel.is_cancelled() {
-                    return None;
-                }
-                match reject_dead_shim(binary, &search, root) {
-                    // mise can delegate to rustup, which tries the same shim again.
-                    None if config.command == "rust-analyzer" => installed_rustup_tool(&config.command),
-                    other => other,
-                }
-            })
-        } else {
-            binary
-        };
+        let binary = binary.and_then(|binary| {
+            #[cfg(windows)]
+            if let Some(program) = ide_core::process::resolve_mise_program(&binary, root, &mut env, Some(cancel)) {
+                return Some(program.prepend_to(&mut config.to_mut().args));
+            }
+            if cancel.is_cancelled() {
+                return None;
+            }
+            match reject_dead_shim(binary, &search, root) {
+                // mise can delegate to rustup, which tries the same shim again.
+                None if config.command == "rust-analyzer" => installed_rustup_tool(&config.command),
+                other => other,
+            }
+        });
         if cancel.is_cancelled() {
             return Err(LaunchError::Failed("language server launch cancelled".into()));
         }
@@ -154,9 +146,6 @@ impl Launcher for ProcessLauncher {
     fn available(&self, config: &LanguageServerConfig, root: &Path) -> bool {
         if !required_env_set(config, root) {
             return false;
-        }
-        if let Some(pin) = &config.pinned {
-            return pin.path.is_file();
         }
         ide_core::tool_path::find_command(&config.command, &server_search_path(config, root), root).is_some()
     }

@@ -194,7 +194,6 @@ export function gearMenuItems(
   const restore = preview && (() => preview.restore());
   return [
     { kind: "action", action: "file.settings" },
-    { kind: "action", action: "plugins.settings" },
     { kind: "separator" },
     {
       id: "gear.theme",

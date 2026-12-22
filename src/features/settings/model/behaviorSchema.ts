@@ -4,8 +4,8 @@
  * `ide-core::settings` defaults; validation never throws.
  */
 
-import { isThemeChoiceId, type ThemeChoiceId } from "@/platform/themes";
-import type { FileIconThemeOptions, ThemeBackgroundImage, ThemeGlass } from "@/bindings";
+import { isThemeChoiceId, type ThemeBackgroundImage, type ThemeChoiceId, type ThemeGlass } from "@/platform/themes";
+import type { FileIconThemeOptions } from "@/bindings";
 import { usePlatform } from "@/platform/platformInfo";
 import { ZOOM_LIMITS } from "@/platform/zoom";
 import { validateIconThemeOptionsMap } from "@/platform/iconThemeOptions";

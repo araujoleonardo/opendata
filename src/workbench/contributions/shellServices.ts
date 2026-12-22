@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
-import type { CommitSelection, ConsoleLinkRule, ConsoleRule, FileMatches, RunId, SearchQuery } from "@/bindings";
+import type { FileMatches, Location, RunId, SearchQuery } from "@/bindings";
+import type { ConsoleLinkRule, ConsoleRule } from "@/ui/consoleRules";
+import type { CommitSelection } from "./vcs";
 import { notifyEach } from "@/platform/listeners";
 import type { MenuItem } from "@/ui/Menu";
 import { create } from "zustand";
@@ -371,14 +373,23 @@ export function resetSurfaceFontZoom(): void {
 // ---------------------------------------------------------------------------
 // Search Everywhere categories. Custom categories are opt-in tabs, never All sources.
 export type SearchCategoryId = `plugin:${string}:${string}`;
+export type PluginSearchTarget =
+  | { kind: "location"; value: Location }
+  | { kind: "command"; value: { id: string; arg: string | null } };
+export type PluginSearchItem = {
+  id: string;
+  title: string;
+  description: string | null;
+  target: PluginSearchTarget;
+};
+export type PluginSearchPage = {
+  items: PluginSearchItem[];
+  hasMore: boolean;
+};
 export interface SearchCategory {
   id: SearchCategoryId;
   title: string;
-  search(
-    request: import("@/bindings").RequestId,
-    query: string,
-    limit: number,
-  ): Promise<import("@/bindings").PluginSearchPage>;
+  search(request: import("@/bindings").RequestId, query: string, limit: number): Promise<PluginSearchPage>;
   /** Resolve within this provider, rather than looking up an ambiguous global action id. */
   command(id: string): import("@/platform/actions").Action | undefined;
 }

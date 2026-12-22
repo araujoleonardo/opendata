@@ -43,7 +43,6 @@ import { useContributions } from "@/workbench/contributions";
 import { parseIcls, SchemeParseError, importScheme, deleteScheme, exportIcls } from "@/platform/icls";
 import { tx, txPart, useTx } from "@/platform/i18n";
 import { selectPage } from "../../model/staging";
-import { usePlugins } from "@/features/plugins/store";
 import { useContributedSchemes } from "@/platform/themes";
 import { schemeSelectOptions } from "@/workbench/theme";
 
@@ -1977,10 +1976,7 @@ export function ColorSchemePage({
     crossPageReveal = null;
   });
   const id = effectiveScheme(scheme, undefined, customs);
-  // A scheme that follows the IDE theme shows a plugin theme's colours, as the editor does (`schemeCss`).
-  const pluginTheme = usePlugins((s) => s.activeTheme);
-  const followed = pluginTheme && id !== scheme ? pluginTheme.theme : undefined;
-  const themeTokens = followed?.tokens;
+  const themeTokens = undefined;
   const mine = overrides?.[id];
   /** Keys of every group containing an overridden attribute, so the blue marks the path to the root. */
   const modifiedKeys = useMemo(() => {
@@ -2176,9 +2172,7 @@ export function ColorSchemePage({
         </div>
       )}
       {scheme === "theme-default" && (
-        <div
-          className={styles.note}
-        >{tx`Follows the IDE theme: currently ${txPart(followed?.name ?? schemeName)}.`}</div>
+        <div className={styles.note}>{tx`Follows the IDE theme: currently ${txPart(schemeName)}.`}</div>
       )}
       {redGreen && (id === "dark" || id === "light") && (
         <div className={styles.note}>

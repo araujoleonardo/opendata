@@ -14,7 +14,7 @@ impl DbManager {
         if !self.local_external_tunnels {
             return Err(IdeError::invalid("External database tunnels require a local desktop project"));
         }
-        if !crate::tunneled(source.driver) || source.plugin_owner.is_some() || source.url_only {
+        if !crate::tunneled(source.driver) || source.url_only {
             return Err(IdeError::invalid(
                 "Use a user-managed network database source with host and port for an external tunnel",
             ));

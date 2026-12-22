@@ -1,6 +1,5 @@
 import type { ComponentType } from "react";
 import { installLocaleSync } from "./features/app/locale";
-import { startCloneSourcePlugins } from "./features/plugins/cloneSource";
 import { trackRuntimeSettings } from "./features/settings/runtime";
 import { activateCloneLaunches, CloneWindow } from "./features/vcs/cloneWindow";
 import { VcsDialogHost } from "./features/vcs/dialogs";
@@ -24,7 +23,6 @@ export function bootCloneWindow(parent: string): ComponentType {
     ["locale", installLocaleSync],
     ["settings", trackRuntimeSettings],
     ["terminal", embeddedTerminal],
-    ["plugin clone sources", startCloneSourcePlugins],
     ["dialog", () => activateDialogWindow(parent)],
     // Subversion's repository locations and SVN Checkout Options open dialogs of their own.
     ["vcs dialogs", () => registerOverlay({ id: "vcs.dialogs", component: VcsDialogHost })],

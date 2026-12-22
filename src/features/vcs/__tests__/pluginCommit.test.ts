@@ -21,7 +21,8 @@ vi.mock("@/platform/ipc", async (importOriginal) => {
   };
 });
 
-import type { CommitSelection, FileStatus } from "@/bindings";
+import type { FileStatus } from "@/bindings";
+import type { CommitSelection } from "@/workbench/contributions/vcs";
 import { useProject } from "@/platform/project";
 import { deferred } from "@/test/deferred";
 import { maybeCommitService, registerCommitCheckProvider } from "@/workbench/contributions";

@@ -11,14 +11,13 @@ pub use background::{BackgroundProjects, McpBackgroundHold, McpBackgroundProject
 pub use requests::Requests;
 mod files;
 mod page;
-mod plugins;
 pub mod reports;
 mod search;
 pub mod service;
 mod symbols;
 mod tool;
 
-pub(crate) use tool::{PROJECT_PATH, trusted_attachments};
+pub(crate) use tool::trusted_attachments;
 mod util;
 
 use crate::Host;
@@ -27,7 +26,6 @@ use ide_mcp::{ToolCallError, ToolRegistry};
 pub use reports::{
     FileProblems, FocusedEditor, Reports, mcp_report_problems, mcp_set_focused_editor, mcp_set_open_editors,
 };
-use serde_json::json;
 pub use service::{McpServerStatus, McpService};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -62,7 +60,6 @@ fn tool_groups(local_desktop: bool, development_tools: bool) -> Vec<(&'static st
     ];
     let _ = (local_desktop, development_tools);
     groups.push(("Automations", automations::tools()));
-    groups.push(("Plugins", plugins::tools()));
     groups
 }
 
@@ -82,14 +79,11 @@ fn disabled_tools(host: &Host) -> Vec<String> {
 }
 
 /// Every tool `root` may list, by group, including the ones turned off in the settings.
-fn tool_list(host: &Host, root: &Path, trusted: bool) -> Vec<(&'static str, ide_mcp::Tool)> {
-    let mut all: Vec<_> = tool_groups(host.local_desktop, host.development_tools)
+fn tool_list(host: &Host, _root: &Path, trusted: bool) -> Vec<(&'static str, ide_mcp::Tool)> {
+    let all: Vec<_> = tool_groups(host.local_desktop, host.development_tools)
         .into_iter()
         .flat_map(|(group, tools)| tools.into_iter().map(move |t| (group, t.metadata)))
         .collect();
-    if let Some(plugins) = host.plugin_host() {
-        all.extend(plugins.mcp_tools(root).into_iter().map(|(_, _, tool)| ("Plugins", with_project_path(tool))));
-    }
     all.into_iter().filter(|(_, t)| allowed(t, trusted)).collect()
 }
 
@@ -98,32 +92,7 @@ fn tools_for(host: &Host, root: &Path, trusted: bool) -> Vec<ide_mcp::Tool> {
     tool_list(host, root, trusted).into_iter().map(|(_, t)| t).filter(|t| !disabled.contains(&t.name)).collect()
 }
 
-/// A plugin's tool as clients see it: it takes `projectPath` like every other tool, which the
-/// plugin gets only if its own schema takes it (`PluginHost::call_mcp_tool`).
-fn with_project_path(mut tool: ide_mcp::Tool) -> ide_mcp::Tool {
-    if let Some(schema) = tool.input_schema.as_object_mut()
-        && let Some(properties) = schema.entry("properties").or_insert_with(|| json!({})).as_object_mut()
-    {
-        properties.entry(tool::PROJECT_PATH).or_insert_with(tool::project_path);
-    }
-    tool
-}
-
-/// The tool a call runs: a plugin's or a built-in one.
-enum Found {
-    Plugin { plugins: Arc<crate::plugins::PluginHost>, plugin: String, tool: String, metadata: ide_mcp::Tool },
-    Builtin(tool::Tool),
-}
-impl Found {
-    fn writes(&self) -> bool {
-        match self {
-            Self::Plugin { metadata, .. } => !metadata.read_only,
-            Self::Builtin(tool) => !tool.metadata.read_only,
-        }
-    }
-}
-
-/// Lists the built-in IDE and plugin-contributed MCP tools visible to `window`, by group, the
+/// Lists the built-in IDE MCP tools visible to `window`, by group, the
 /// ones turned off in the settings included.
 pub(crate) fn list_tools_for_window(host: &Host, window: &str) -> Vec<(&'static str, ide_mcp::Tool)> {
     match host.project(window).ok().filter(|p| !p.light) {
@@ -169,17 +138,9 @@ impl Registry {
         }
     }
 
-    /// The tool `name` for `root`: a plugin's first. Loads nothing.
-    fn find(&self, root: &Path, name: &str) -> Option<Found> {
-        if let Some(plugins) = self.0.plugin_host()
-            && let Some((plugin, tool, metadata)) = plugins.mcp_tools(root).into_iter().find(|(_, _, t)| t.name == name)
-        {
-            return Some(Found::Plugin { plugins, plugin, tool, metadata });
-        }
-        tools(self.0.local_desktop, self.0.development_tools)
-            .into_iter()
-            .find(|t| t.metadata.name == name)
-            .map(Found::Builtin)
+    /// The built-in tool `name`. Loads nothing.
+    fn find(&self, _root: &Path, name: &str) -> Option<tool::Tool> {
+        tools(self.0.local_desktop, self.0.development_tools).into_iter().find(|t| t.metadata.name == name)
     }
 
     /// Whether the tools listed for `root` include those that write and run. Opens nothing:
@@ -327,35 +288,16 @@ impl ToolRegistry for Registry {
         }
         // Before the project loads, so the refusal neither loads a background project nor
         // unloads an idle one at the limit to make room.
-        if self.find(root, name).ok_or_else(unknown)?.writes() && self.lists_as_trusted(root) == Ok(false) {
+        if !self.find(root, name).ok_or_else(unknown)?.metadata.read_only && self.lists_as_trusted(root) == Ok(false) {
             return Err(ToolCallError::Failed(crate::project::RESTRICTED_MODE.into()));
         }
         // The guard lives until the call ends, whichever way it leaves: neither the idle
         // sweep nor the limit unloads a background project a call runs in.
         let (window, project, _activity) = self.target(root).map_err(ToolCallError::Failed)?;
-        // Found again: a plugin can change while a background project opens, and the call
-        // runs the tool as it is now.
-        let found = self.find(root, name).ok_or_else(unknown)?;
-        if found.writes() {
+        let tool = self.find(root, name).ok_or_else(unknown)?;
+        if !tool.metadata.read_only {
             project.require_trust().map_err(|e| ToolCallError::Failed(e.message))?;
         }
-        let tool = match found {
-            Found::Plugin { plugins, plugin, tool, metadata } => {
-                return self.call_plugin(
-                    window,
-                    project,
-                    plugins,
-                    plugin,
-                    tool,
-                    metadata,
-                    arguments,
-                    cancel,
-                    client,
-                    caller_session.as_ref(),
-                );
-            }
-            Found::Builtin(tool) => tool,
-        };
         let args = serde_json::from_str(arguments).map_err(|e| ToolCallError::Failed(e.to_string()))?;
         let task_id_for_ledger = caller_session.as_ref().map(|c| c.task_id.clone());
         let call = tool::Call {
@@ -402,99 +344,6 @@ impl ToolRegistry for Registry {
                     started_ms,
                     duration_ms,
                     confirm_wait_ms: 0,
-                    ok,
-                    error,
-                    result_bytes,
-                    turn_index: 0,
-                },
-            );
-        }
-        mapped
-    }
-}
-
-impl Registry {
-    #[allow(clippy::too_many_arguments)]
-    fn call_plugin(
-        &self,
-        window: String,
-        project: Arc<crate::Project>,
-        plugins: Arc<crate::plugins::PluginHost>,
-        plugin: String,
-        tool: String,
-        metadata: ide_mcp::Tool,
-        arguments: &str,
-        cancel: CancellationToken,
-        client: &str,
-        caller_session: Option<&ide_agent::McpCallerSession>,
-    ) -> Result<String, ToolCallError> {
-        let started_ms = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs_f64() * 1000.0)
-            .unwrap_or(0.0);
-        let started = std::time::Instant::now();
-        let mut confirm_wait_ms = 0u32;
-        let full_tool_name = metadata.name.clone();
-        let plugin_name = plugins
-            .list(Some(&project.root))
-            .plugins
-            .into_iter()
-            .find(|p| p.id == plugin)
-            .map(|p| p.name)
-            .unwrap_or_else(|| plugin.clone());
-        let run = || -> ide_core::IdeResult<String> {
-            let args = serde_json::from_str(arguments).map_err(|e| IdeError::invalid(e.to_string()))?;
-            let call = tool::Call {
-                host: self.0.clone(),
-                project: project.clone(),
-                window: window.clone(),
-                args,
-                cancel: cancel.clone(),
-                client: client.into(),
-                caller_session: caller_session.cloned(),
-                tool: metadata.name,
-            };
-            if cancel.is_cancelled() {
-                return Err(IdeError::cancelled());
-            }
-            if metadata.destructive {
-                let confirm_started = std::time::Instant::now();
-                let res = self.0.runtime.block_on(call.confirm(&metadata.description, None));
-                confirm_wait_ms = u32::try_from(confirm_started.elapsed().as_millis()).unwrap_or(u32::MAX);
-                res?;
-            }
-            if !metadata.read_only {
-                project.require_trust()?;
-            }
-            let invocation = ide_plugin::Invocation {
-                client: Host::is_project_window(&window).then_some(window),
-                workspace_root: Some(project.root.clone()),
-                ..Default::default()
-            };
-            plugins.call_mcp_tool(&plugin, &tool, arguments, invocation, &cancel)
-        };
-        let mapped = run().map_err(|e| ToolCallError::Failed(e.message));
-        let duration_ms = u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
-        if let Some(caller) = caller_session {
-            let (ok, error, result_bytes) = match &mapped {
-                Ok(out) => (true, None, u32::try_from(out.len()).unwrap_or(u32::MAX)),
-                Err(ToolCallError::Failed(msg) | ToolCallError::UnknownTool(msg)) => {
-                    (false, Some(msg.chars().take(160).collect()), 0)
-                }
-            };
-            self.0.automations.record_ide_mcp_invocation(
-                &self.0,
-                &caller.task_id,
-                ide_agent::McpInvocationRecord {
-                    tool_name: full_tool_name,
-                    plugin: Some(ide_agent::AgentPluginRef {
-                        ecosystem: ide_agent::AgentPluginEcosystem::IdeWasm,
-                        id: plugin,
-                        name: plugin_name,
-                    }),
-                    started_ms,
-                    duration_ms,
-                    confirm_wait_ms,
                     ok,
                     error,
                     result_bytes,

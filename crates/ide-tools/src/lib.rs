@@ -181,14 +181,14 @@ struct DotnetToolOptions {
     min_sdk: u32,
 }
 
-fn managed_bin_dir(root: &Path, spec: &ToolSpec, platform: Platform) -> Option<PathBuf> {
-    match spec.fallback.unwrap_or(spec.method) {
+fn method_bin_dir(root: &Path, name: &str, method: Method, platform: Platform) -> Option<PathBuf> {
+    match method {
         Method::Npm { .. } => Some(root.join("node_modules").join(".bin")),
         Method::Go { .. } | Method::Gem { .. } | Method::DotnetTool { .. } | Method::Release { .. } => {
-            Some(root.join(spec.name).join("bin"))
+            Some(root.join(name).join("bin"))
         }
         Method::PipVenv { .. } => {
-            Some(root.join(spec.name).join("venv").join(if platform.os == Os::Windows { "Scripts" } else { "bin" }))
+            Some(root.join(name).join("venv").join(if platform.os == Os::Windows { "Scripts" } else { "bin" }))
         }
         Method::Bundled { .. }
         | Method::Rustup { .. }
@@ -196,6 +196,11 @@ fn managed_bin_dir(root: &Path, spec: &ToolSpec, platform: Platform) -> Option<P
         | Method::PipTarget { .. }
         | Method::GemActive { .. } => None,
     }
+}
+
+fn managed_bin_dir(root: &Path, spec: &ToolSpec, platform: Platform) -> Option<PathBuf> {
+    method_bin_dir(root, spec.name, spec.method, platform)
+        .or_else(|| spec.fallback.and_then(|fb| method_bin_dir(root, spec.name, fb, platform)))
 }
 
 /// Prepends [`tools_bin_dirs`] to this process's `PATH` so language servers,

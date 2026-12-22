@@ -21,7 +21,6 @@ import { activate as settings } from "./settings";
 import { deferredSettingsPages } from "./deferredSettingsPages";
 import { activate as app } from "./app";
 import { activate as perf } from "./perf";
-import { activate as plugins } from "./plugins";
 import { activate as tools } from "./tools";
 import { activate as scratch } from "./scratch";
 import { activate as viewers } from "./viewers";
@@ -54,7 +53,6 @@ const features: Array<[string, Activate?]> = [
   ["settings", settings],
   ...deferredSettingsPages,
   ["perf", perf],
-  ["plugins", plugins],
   ["tools", tools],
   ["scratch", scratch],
   ["viewers", viewers],
