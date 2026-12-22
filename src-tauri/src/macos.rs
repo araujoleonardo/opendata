@@ -52,12 +52,9 @@ pub fn new_project_tab_target(app: &AppHandle, launch: &Launch) -> IdeResult<Opt
         let label = crate::windows::auxiliary_parent(w.label()).unwrap_or(w.label());
         windows.get(label).cloned()
     });
-    let active = active.filter(|w| {
-        let host = app.state::<crate::state::AppState>();
-        host.project(w.label()).is_ok_and(|p| !p.light) || host.remote_dev.get(w.label()).is_some()
-    });
+    let active = active.filter(|w| app.state::<crate::state::AppState>().project(w.label()).is_ok_and(|p| !p.light));
     let fullscreen = active.as_ref().is_some_and(|w| w.is_fullscreen().unwrap_or(false));
-    let light_edit = launch.project.is_none() && launch.remote.is_none();
+    let light_edit = launch.project.is_none();
     Ok(should_group_new_project(tabbing_preference(app)?, fullscreen, active.is_some(), light_edit)
         .then_some(active)
         .flatten())
@@ -106,11 +103,6 @@ pub fn shown_tab(window: &WebviewWindow, members: &[WebviewWindow]) -> bool {
         native.tabGroup().and_then(|g| g.selectedWindow()).is_some_and(|w| std::ptr::eq(Retained::as_ptr(&w), native))
             && members.iter().filter_map(self::native).all(|m| same_group(native, m))
     })
-}
-
-/// Whether `window` is on the desktop (Space) shown now. Main thread only.
-pub(crate) fn on_active_space(window: &WebviewWindow) -> bool {
-    native(window).is_some_and(|w| w.isOnActiveSpace())
 }
 
 pub(crate) fn same_group(a: &NSWindow, b: &NSWindow) -> bool {

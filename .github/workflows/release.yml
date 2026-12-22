@@ -82,7 +82,7 @@ jobs:
               owner, repo, tag_name: tag, previous_tag_name: previous?.tag_name,
             });
             const { data } = await github.rest.repos.createRelease({
-              owner, repo, tag_name: tag, name: `OpenIDEA ${tag}`,
+              owner, repo, tag_name: tag, name: `OpenData ${tag}`,
               draft: true, prerelease: tag.includes("-"), body: notes.body,
             });
             core.setOutput("id", data.id);
@@ -185,7 +185,7 @@ jobs:
     with: { tag: "${{ inputs.tag || github.ref_name }}" }
     secrets: inherit
 
-  # The cask in l0ng-ai/homebrew-tap; skipped for prereleases and without HOMEBREW_TAP_DEPLOY_KEY.
+  # The OpenData cask, when the fork configures a tap and a deploy key.
   homebrew:
     needs: publish
     if: ${{ !inputs.nightly }}

@@ -15,37 +15,31 @@ import {
   type DbTablePage,
   type RequestId,
 } from "@/platform/ipc";
+import { useProject } from "@/platform/project";
 import { Button, EmptyState, Icon, IconButton, Select, Spinner, Toolbar, showContextMenu, type MenuItem } from "@/ui";
 import { editorService, notifications, type EditorInput } from "@/workbench/contributions";
 import { SqlFilterInput } from "./SqlFilterInput";
 import { FilterHistoryMenu } from "./FilterHistoryMenu";
 import { clearHistory, historyEntries, recordHistory, removeHistory, type FilterHistoryKind } from "./filterHistory";
 import { ColumnsPopup } from "./ColumnsPopup";
-import {
-  TableColoringMenu,
-  DataView,
-  ExtractorSelect,
-  PanelToggle,
-  copyFormatOf,
-  exportMenu,
-  type DataPanel,
-} from "./DataView";
+import { DataView, ExtractorSelect, PanelToggle, copyFormatOf, exportMenu, type DataPanel } from "./DataView";
+import { cutLength } from "./cutCells";
 import { tableTarget, type ExportData, type ExportFormat } from "./export";
 import {
   buildRowEdits,
+  canCompareOriginal,
   colorVar,
   emptyEdits,
   formatOrderBy,
   hasEdits,
   parseOrderBy,
-  duplicateRows,
   revertRows,
   rowsHaveEdits,
   type Cell,
   type PendingEdits,
 } from "./model";
 import { loadCompletion, openDialog, openDdl, prefetchDdl, sourceById, useDatabase, withConnection } from "./store";
-import { tableInput, takePendingColumn, usePendingColumns, type TableRef } from "./tableInput";
+import { tableInput, type TableRef } from "./tableInput";
 import { relatedRows, type RelatedRows } from "./relatedRows";
 import styles from "./Database.module.css";
 import { registerTableEditor, tableEditorChanged, type TableEditorHandle } from "./tableEditorFocus";
@@ -80,6 +74,11 @@ function rememberViewState(key: string, state: TableViewState) {
 /** Filters of the table tabs that are open: a WHERE to show instead of theirs. */
 const filterRequests = new Map<string, (where: string) => void>();
 
+function defaultPageSize(): number {
+  const n = useProject.getState().settings?.database?.pageSize;
+  return typeof n === "number" && n >= 10 && n <= 10000 ? n : 500;
+}
+
 /** Opens a table's tab showing the rows `where` matches (Go to Related Rows). */
 export function openTableRows(id: string, schema: string, table: string, catalog: string | undefined, where: string) {
   const input = tableInput(id, schema, table, catalog);
@@ -88,7 +87,7 @@ export function openTableRows(id: string, schema: string, table: string, catalog
   else
     rememberViewState(input.key, {
       offset: 0,
-      limit: viewStates.get(input.key)?.limit ?? 500,
+      limit: viewStates.get(input.key)?.limit ?? defaultPageSize(),
       sort: [],
       filterText: where,
       filter: where,
@@ -106,7 +105,7 @@ export function TableEditor({ input }: { input: EditorInput }) {
   const ref = input.data as TableRef;
   const [initial] = useState(() => viewStates.get(input.key));
   const [offset, setOffset] = useState(initial?.offset ?? 0);
-  const [limit, setLimit] = useState(initial?.limit ?? 500);
+  const [limit, setLimit] = useState(() => initial?.limit ?? defaultPageSize());
   const [sort, setSort] = useState<DbSortKey[]>(initial?.sort ?? []);
   const [filterText, setFilterText] = useState(initial?.filterText ?? "");
   const [filter, setFilter] = useState(initial?.filter ?? "");
@@ -132,6 +131,8 @@ export function TableEditor({ input }: { input: EditorInput }) {
     },
     [input.key],
   );
+  const submitting = useRef(false);
+  const [saving, setSaving] = useState(false);
   const [nonce, setNonce] = useState(0);
   // The DDL travels to the backend and back, so the button shows it is working instead of
   // leaving a click with nothing on screen for a few hundred milliseconds.
@@ -167,6 +168,7 @@ export function TableEditor({ input }: { input: EditorInput }) {
 
   useEffect(() => {
     const id: RequestId = nextRequestId();
+    let active = true;
     let done = false;
     prefetchDdl(ref.id, ref.schema, ref.table, ref.catalog);
     void (async () => {
@@ -188,10 +190,11 @@ export function TableEditor({ input }: { input: EditorInput }) {
                 ),
           ),
         );
+        if (!active) return;
         setLoadedPage({ key, page: p, error: null });
         setEdits(emptyEdits());
       } catch (e) {
-        if (!isCancelled(e))
+        if (active && !isCancelled(e))
           setLoadedPage((prev) => ({
             key,
             page: prev?.page ?? null,
@@ -202,7 +205,8 @@ export function TableEditor({ input }: { input: EditorInput }) {
       }
     })();
     return () => {
-      if (!done) void commands.cancelRequest(id);
+      active = false;
+      if (!done) void commands.cancelRequest(id).catch(() => {});
     };
   }, [key, ref.id, ref.catalog, ref.schema, ref.table, filter, sort, offset, limit]);
 
@@ -213,6 +217,7 @@ export function TableEditor({ input }: { input: EditorInput }) {
   const source = sourceById(ref.id);
   const editable =
     ref.catalog === undefined && pk.length > 0 && !source?.readOnly && canModifyTable(source?.driver ?? "sqlite");
+  const rowsEditable = editable && !loading && !saving && !error;
   const loaded = page?.result.rows.length ?? 0;
   const rowCount = loaded + edits.inserts.length;
   const gridColumns = useMemo(
@@ -287,22 +292,23 @@ export function TableEditor({ input }: { input: EditorInput }) {
       return { ...e, deletes, inserts: e.inserts.filter((_, i) => !insertsGone.has(i)) };
     });
 
-  // Duplicate Row selects the first copy, scrolling to it: the copies go to the end of the page.
-  const [revealCell, setRevealCell] = useState<{ row: number; col: number } | null>(null);
-  const duplicateSelected = (rows: number[]) => {
-    const copy = names.flatMap((name, index) => (pk.includes(name) ? [] : [{ name, index }]));
-    if (!rows.length) return;
-    setRevealCell({ row: loaded + edits.inserts.length, col: copy[0]?.index ?? 0 });
-    setEdits((e) => duplicateRows(e, rows, copy, value));
-  };
-
   const submit = async () => {
-    if (!page || !editable) return;
+    if (!page || !rowsEditable || !hasEdits(edits) || submitting.current) return;
+    submitting.current = true;
+    setSaving(true);
     try {
-      const n = await call(
-        commands.dbApplyEdits(ref.id, ref.schema, ref.table, buildRowEdits(names, page.result.rows, pk, edits)),
+      const list = buildRowEdits(
+        names,
+        page.result.rows,
+        pk,
+        edits,
+        (row, col) =>
+          cutLength(page.result, row, col) === null &&
+          canCompareOriginal(source?.driver ?? "sqlite", gridColumns[col]?.type ?? ""),
       );
+      const n = await call(commands.dbApplyEdits(ref.id, ref.schema, ref.table, list));
       notifications().notify({ level: "info", title: `${ref.table}: ${n} row(s) changed`, key: "db-submit" });
+      setEdits(emptyEdits());
       reload();
     } catch (e) {
       notifications().notify({
@@ -311,11 +317,15 @@ export function TableEditor({ input }: { input: EditorInput }) {
         body: e instanceof Error ? e.message : String(e),
         key: "db-submit",
       });
+    } finally {
+      submitting.current = false;
+      setSaving(false);
     }
   };
 
   /** Shows the rows `next` describes, which drops the edits of these. */
   const showRows = (next: Partial<Pick<TableViewState, "offset" | "limit" | "sort" | "filter">>) => {
+    if (submitting.current) return;
     const shown = { offset, limit, sort, filter };
     const to = { ...shown, ...next };
     if (JSON.stringify(to) === JSON.stringify(shown)) return;
@@ -389,7 +399,9 @@ export function TableEditor({ input }: { input: EditorInput }) {
     const { left, bottom } = popup.cell.getBoundingClientRect();
     showContextMenu({ x: left, y: bottom }, popup.items, { owner: popup.cell, title: "Go to Related Rows" });
   };
-  const reloadPage = () => discardingEdits(edits, reload);
+  const reloadPage = () => {
+    if (!submitting.current) discardingEdits(edits, reload);
+  };
   const previousPage = () => showRows({ offset: Math.max(0, offset - limit) });
   const nextPage = () => showRows({ offset: offset + limit });
 
@@ -401,25 +413,6 @@ export function TableEditor({ input }: { input: EditorInput }) {
     showRows({ sort: next ? [...rest, next] : rest });
   };
 
-  // The rows being loaded drop the edits: none can be added meanwhile.
-  const rowsEditable = editable && !loading;
-  // As in IDEA, rows already marked for deletion cannot be deleted again.
-  const canDeleteRows = useCallback(
-    (rows: number[]) => rowsEditable && rows.length > 0 && !rows.every((r) => edits.deletes.has(r)),
-    [rowsEditable, edits.deletes],
-  );
-  // The grid's selected rows, read by the Delete Rows button. Only whether they can be deleted is state, so moving the
-  // selection re-renders the editor only when the button turns on or off. The grid reports the rows again when this
-  // callback changes, which is when the rule does.
-  const selectedRows = useRef<number[]>([]);
-  const [canDeleteSelected, setCanDeleteSelected] = useState(false);
-  const onSelectedRowsChange = useCallback(
-    (rows: number[]) => {
-      selectedRows.current = rows;
-      setCanDeleteSelected(canDeleteRows(rows));
-    },
-    [canDeleteRows],
-  );
   const dirty = hasEdits(edits);
   // Submit / Revert actions (⌘↩ / ⌥⌘Z) reach the latest state through the handle.
   const viewRef = useRef<HTMLDivElement>(null);
@@ -429,21 +422,13 @@ export function TableEditor({ input }: { input: EditorInput }) {
     revert: () => {},
     showColumns: () => {},
   }).current;
-  handle.dirty = editable && dirty;
-  handle.submit = () => {
-    if (editable && dirty) void submit();
+  handle.dirty = rowsEditable && dirty;
+  handle.submit = () => void submit();
+  handle.revert = () => {
+    if (!submitting.current) setEdits(emptyEdits());
   };
-  handle.revert = () => setEdits(emptyEdits());
   const [columnsAt, setColumnsAt] = useState<{ x: number; y: number } | null>(null);
   const [revealColumn, setRevealColumn] = useState<{ col: number } | null>(null);
-  // A column the Database view opened this table at (double-click or Edit Data on a column).
-  const pendingColumn = usePendingColumns((s) => s[input.key]);
-  useEffect(() => {
-    if (pendingColumn === undefined || !page) return;
-    takePendingColumn(input.key);
-    const col = gridColumns.findIndex((c) => c.name === pendingColumn);
-    if (col >= 0) setRevealColumn({ col });
-  }, [pendingColumn, page, gridColumns, input.key]);
   handle.showColumns = () => {
     const r = viewRef.current?.getBoundingClientRect();
     if (page && r) setColumnsAt({ x: r.left + r.width / 2, y: r.top + 48 });
@@ -471,16 +456,26 @@ export function TableEditor({ input }: { input: EditorInput }) {
     return { columns: gridColumns, rows: p.result.rows, table: ref.table, target, driver };
   };
   const showExport = (at: { x: number; y: number }) =>
-    page && showContextMenu(at, exportMenu(exportSource(page), `${ref.schema}.${ref.table}`, extractor));
-  const canPrevious = offset > 0 && !loading;
-  const canNext = !!page?.result.hasMore && !loading;
+    page &&
+    showContextMenu(
+      at,
+      exportMenu(
+        exportSource(page),
+        `${ref.schema}.${ref.table}`,
+        extractor,
+        ref.catalog
+          ? undefined
+          : { id: ref.id, schema: ref.schema, table: ref.table, filter: filter || undefined, sort },
+      ),
+    );
+  const canPrevious = offset > 0 && !loading && !saving;
+  const canNext = !!page?.result.hasMore && !loading && !saving;
   handle.commands = {
-    reload: { enabled: () => !loading, run: reloadPage },
+    reload: { enabled: () => !loading && !saving, run: reloadPage },
     firstPage: { enabled: () => canPrevious, run: () => showRows({ offset: 0 }) },
     previousPage: { enabled: () => canPrevious, run: previousPage },
     nextPage: { enabled: () => canNext, run: nextPage },
     addRow: { enabled: () => rowsEditable, run: addRow },
-    duplicateRows: { enabled: (rows) => rowsEditable && rows.length > 0, run: duplicateSelected },
     relatedRows: { enabled: (rows) => !!relatedPopup(rows), run: showRelated },
     exportData: {
       enabled: () => !!page,
@@ -489,15 +484,15 @@ export function TableEditor({ input }: { input: EditorInput }) {
         if (r) showExport({ x: r.left, y: r.bottom });
       },
     },
-    deleteRows: { enabled: canDeleteRows, run: deleteRows },
-    restoreRows: { enabled: (rows) => editable && rows.some((r) => edits.deletes.has(r)), run: restoreRows },
+    deleteRows: { enabled: (rows) => rowsEditable && rows.length > 0, run: deleteRows },
+    restoreRows: { enabled: (rows) => rowsEditable && rows.some((r) => edits.deletes.has(r)), run: restoreRows },
     revertRows: {
-      enabled: (rows) => editable && rowsHaveEdits(edits, rows, loaded),
+      enabled: (rows) => rowsEditable && rowsHaveEdits(edits, rows, loaded),
       run: (rows) => setEdits((e) => revertRows(e, rows, loaded)),
     },
   };
   useEffect(() => registerTableEditor(viewRef.current!, handle), [handle]);
-  useEffect(() => tableEditorChanged(handle), [handle, dirty, editable]);
+  useEffect(() => tableEditorChanged(handle), [handle, dirty, rowsEditable]);
   const orderInvalid = orderDraft !== null && !parseOrderBy(orderDraft, names);
   const hasMore = page?.result.hasMore ?? false;
   const { first, last, total } = pageWindow({
@@ -522,7 +517,7 @@ export function TableEditor({ input }: { input: EditorInput }) {
           title="Reload Page"
           shortcut={shortcutLabel("db.reloadPage")}
           onClick={reloadPage}
-          disabled={loading}
+          disabled={loading || saving}
         />
         <IconButton
           icon="search"
@@ -547,34 +542,26 @@ export function TableEditor({ input }: { input: EditorInput }) {
               icon="plus"
               title="Add Row"
               shortcut={shortcutLabel("db.addRow")}
-              disabled={loading}
+              disabled={!rowsEditable}
               onClick={addRow}
-            />
-            {/* After Add Row, as in IDEA's data editor toolbar. */}
-            <IconButton
-              icon="minus"
-              title="Delete Rows"
-              shortcut={shortcutLabel("db.deleteRows")}
-              disabled={!canDeleteSelected}
-              onClick={() => deleteRows(selectedRows.current)}
             />
             <IconButton
               icon="revert"
               title="Revert"
               shortcut={shortcutLabel("db.revertChanges")}
-              disabled={!dirty}
+              disabled={!dirty || saving}
               onClick={() => setEdits(emptyEdits())}
             />
             <IconButton
               icon="arrow-up"
               title="Submit"
               shortcut={shortcutLabel("db.submitChanges")}
-              disabled={!dirty}
+              disabled={!dirty || !rowsEditable}
               onClick={() => void submit()}
             />
           </>
         )}
-        {loading && <Spinner size={12} />}
+        {(loading || saving) && <Spinner size={12} />}
         <span className={styles.spacer} />
         <ExtractorSelect value={extractor} onChange={setExtractor} />
         <IconButton
@@ -588,11 +575,10 @@ export function TableEditor({ input }: { input: EditorInput }) {
         <IconButton
           icon="import"
           title="Import Data from File…"
-          disabled={!editable}
+          disabled={!rowsEditable}
           onClick={() => openDialog({ kind: "import", id: ref.id, schema: ref.schema, table: ref.table })}
         />
         <PanelToggle panel={panel} onChange={setPanel} />
-        <TableColoringMenu />
       </Toolbar>
       <div className={styles.filterBar}>
         <label className={styles.filterField} ref={whereField}>
@@ -736,11 +722,9 @@ export function TableEditor({ input }: { input: EditorInput }) {
             rowCount={rowCount}
             fixedRows={loaded}
             revealColumn={revealColumn}
-            revealCell={revealCell}
             value={value}
             panel={panel}
             onPanelChange={setPanel}
-            onSelectedRowsChange={onSelectedRowsChange}
             copyFormat={copyFormatOf(extractor)}
             extractor={{
               value: extractor,
@@ -799,8 +783,7 @@ export function TableEditor({ input }: { input: EditorInput }) {
               ...relatedMenu(rows),
               ...(editable
                 ? ([
-                    { kind: "action", action: "db.duplicateRows", arg: { rows, editor: handle } },
-                    { kind: "action", action: "db.deleteRows", icon: "minus", arg: { rows, editor: handle } },
+                    { kind: "action", action: "db.deleteRows", icon: "trash", arg: { rows, editor: handle } },
                     { kind: "action", action: "db.restoreRows", arg: { rows, editor: handle } },
                     { kind: "action", action: "db.revertSelected", icon: "revert", arg: { rows, editor: handle } },
                   ] as MenuItem[])

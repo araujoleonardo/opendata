@@ -366,11 +366,6 @@ interface BranchPreset {
 
 /** New Branch from the current HEAD or a selected revision. */
 export async function newBranch(from?: BranchSource, repo = currentRepo(), preset?: BranchPreset) {
-  // A Subversion working copy has no local branches: New Branch is Create Branch or Tag.
-  if (vcsKindOf(repo) === "subversion") {
-    const { createSvnLine } = await import("./svn");
-    return createSvnLine(repo);
-  }
   // Git's branches: the project's Git repositories only (a working copy has none to make).
   const roots = useVcs.getState().roots.filter((root) => vcsKindOf(root) === "git");
   if (!from && roots.length > 1) return createBranch(roots, from, repo && roots.includes(repo) ? repo : roots[0]);
@@ -378,28 +373,6 @@ export async function newBranch(from?: BranchSource, repo = currentRepo(), prese
 }
 
 const ALL_BRANCH_REPOS = "*";
-
-async function suggestedBranchName(
-  from: BranchSource | undefined,
-  repo: string | null,
-  branches: readonly Branch[],
-  current: string | null | undefined,
-): Promise<string> {
-  if (!from) return current ?? "";
-  if (typeof from !== "string") {
-    if ("tag" in from) return `${from.tag}-copy`;
-    if (from.remote) return splitTracked(from.name, await configuredRemoteNames(repo)).branch;
-    return from.name;
-  }
-
-  // Git Log passes a commit id: the one name the branches at that commit share (a remote
-  // branch by its local name), else nothing, as IDEA's New Branch from a commit suggests.
-  const tips = branches.filter((b) => b.commit === from && !(b.remote && b.name.endsWith("/HEAD")));
-  if (!tips.length) return "";
-  const remotes = tips.some((b) => b.remote) ? await configuredRemoteNames(repo) : [];
-  const names = new Set(tips.map((b) => (b.remote ? splitTracked(b.name, remotes).branch : b.name)));
-  return names.size === 1 ? [...names][0]! : "";
-}
 
 async function createBranch(
   roots: readonly (string | null)[],
@@ -434,10 +407,19 @@ async function createBranch(
   if (!scopes || useProject.getState().project !== project) return;
   const multipleRoots = roots.length > 1;
   const seedRepo = initialRepo ?? (roots.includes(state.repo) ? state.repo : roots[0]!);
-  const seedBranches = scopes.find(({ repo }) => repo === seedRepo)?.branches ?? [];
   const knownHead = head(seedRepo);
-  const currentBranch = knownHead === undefined ? seedBranches.find((branch) => branch.current)?.name : knownHead;
-  const suggestion = preset?.suggestedName ?? (await suggestedBranchName(from, seedRepo, seedBranches, currentBranch));
+  const currentBranch =
+    knownHead === undefined
+      ? scopes.find(({ repo }) => repo === seedRepo)?.branches.find((branch) => branch.current)?.name
+      : knownHead;
+  const suggestion =
+    typeof from === "object" && "remote" in from
+      ? from.remote
+        ? splitTracked(from.name, await configuredRemoteNames(seedRepo)).branch
+        : from.name
+      : sourceName
+        ? `${sourceName}-copy`
+        : (currentBranch ?? "");
   if (useProject.getState().project !== project) return;
   const inScope = (scope?: string) =>
     scopes.filter(({ repo }) => !scope || scope === ALL_BRANCH_REPOS || repo === scope);
@@ -448,7 +430,7 @@ async function createBranch(
     label: "New branch name:",
     labelPlacement: "inline",
     // Kept even when that branch exists (the current one always does): the user edits it.
-    initial: suggestion,
+    initial: preset?.suggestedName ?? suggestion,
     prefixes: (scope) => (scope && scope !== ALL_BRANCH_REPOS ? (repoPrefixes.get(scope) ?? []) : allPrefixes),
     scope: multipleRoots
       ? {

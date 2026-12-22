@@ -1,5 +1,3 @@
-import { remoteLocation, useRemote } from "@/platform/remote";
-
 const KEY = "openidea.vcs.recentPushTargets:";
 const MAX_ENTRIES = 10;
 
@@ -7,11 +5,6 @@ interface Entry {
   source: string;
   remote: string;
   target: string;
-}
-
-export function pushHistoryRepo(root: string): string {
-  const session = useRemote.getState().session;
-  return session ? remoteLocation(session.target, root) : root;
 }
 
 function read(repo: string): Entry[] {
@@ -31,7 +24,7 @@ function read(repo: string): Entry[] {
 
 export function recentPushTargets(root: string | null, source: string | null, remote: string | null): string[] {
   if (!root || !source || !remote) return [];
-  return read(pushHistoryRepo(root))
+  return read(root)
     .filter((entry) => entry.source === source && entry.remote === remote)
     .map((entry) => entry.target);
 }

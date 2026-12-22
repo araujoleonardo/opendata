@@ -4,7 +4,6 @@ import { executeAction } from "@/platform/actions";
 import { writeClipboardText } from "@/platform/clipboard";
 import { useFormFactor } from "@/platform/formFactor";
 import { useProject } from "@/platform/project";
-import { isRemoteWindow, projectLocation, useRemote } from "@/platform/remote";
 import { EDITOR_TAB_MIME, toolWindowService } from "@/workbench/contributions";
 import { ToolWindowHeader, useOwnToolWindowHeader } from "@/workbench/toolwindows/ToolWindows";
 import { usePlatform } from "@/platform/platformInfo";
@@ -54,13 +53,11 @@ import {
   tabTitle,
   topRightGroup,
   useTerminals,
-  waitForTerminalRestore,
   type GroupLayout,
   type TerminalTab,
 } from "./store";
 import { TERMINAL_TAB_MIME, cliEditorPayload, moveEditorToTerminal } from "./cli";
 import { openTerminalFind, TerminalFindBar, useTerminalFind } from "./FindBar";
-import { TerminalFontZoomIndicator } from "./TerminalFontZoomIndicator";
 import styles from "./Terminal.module.css";
 
 const TAB_PREFIX = "openidea-terminal";
@@ -90,20 +87,17 @@ function TerminalPane({ sessionKey, active, autofocus }: { sessionKey: string; a
   }, [sessionKey, active]);
 
   return (
-    <>
-      <div
-        ref={ref}
-        className={clsx(styles.pane, (status === "exited" || status === "error") && styles.exited)}
-        tabIndex={-1}
-        data-autofocus={autofocus ? "" : undefined}
-        onFocus={(e) => {
-          // The tool window focuses the pane; hand focus on to xterm's textarea.
-          if (e.target === e.currentTarget) getSession(sessionKey)?.focus();
-        }}
-        onContextMenu={(e) => paneMenu(e, sessionKey)}
-      />
-      {active && <TerminalFontZoomIndicator session={getSession(sessionKey)} />}
-    </>
+    <div
+      ref={ref}
+      className={clsx(styles.pane, (status === "exited" || status === "error") && styles.exited)}
+      tabIndex={-1}
+      data-autofocus={autofocus ? "" : undefined}
+      onFocus={(e) => {
+        // The tool window focuses the pane; hand focus on to xterm's textarea.
+        if (e.target === e.currentTarget) getSession(sessionKey)?.focus();
+      }}
+      onContextMenu={(e) => paneMenu(e, sessionKey)}
+    />
   );
 }
 
@@ -121,7 +115,7 @@ function paneMenu(e: MouseEvent, key: string) {
   const exited = session.state.status === "exited" || session.state.status === "error";
   const mac = usePlatform.getState().os === "macos";
   const items: MenuItem[] = [
-    { label: "Find in Terminal", icon: "search", shortcut: mac ? "⌘F" : undefined, run: () => openTerminalFind() },
+    { label: "Find in Terminal", icon: "search", shortcut: mac ? "⌘F" : undefined, run: openTerminalFind },
     { kind: "action", action: "terminal.new" },
     ...(exited ? [{ label: "Restart Session", icon: "rerun", run: () => session.restart() }] : []),
     {
@@ -331,8 +325,6 @@ function RenamePopup({ tab, anchor, onClose }: { tab: TerminalTab; anchor: Eleme
 export function TerminalView() {
   const layout = useTerminals((s) => s.layout);
   const root = useProject((s) => s.project?.root);
-  const remoteSession = useRemote((s) => s.session);
-  const scope = projectLocation(root);
   const rootRef = useRef<HTMLDivElement>(null);
   const split = typeof layout !== "string";
   // Split, each group shows a header of its own, as in IDEA.
@@ -349,16 +341,8 @@ export function TerminalView() {
       if (!alive || el.clientHeight <= 0) return;
       // Restore this project's tabs once the pane is actually visible. A project
       // switch while the runtime is loaded restores from the project subscription.
-      syncTerminalProject(root, scope);
+      syncTerminalProject(root);
       if (useTerminals.getState().tabs.length === 0) {
-        if (isRemoteWindow()) {
-          void waitForTerminalRestore().then(() => {
-            if (!alive || el.clientHeight <= 0 || useProject.getState().project?.root !== root) return;
-            if (useTerminals.getState().tabs.length === 0) newTab(root);
-            refitSessions();
-          });
-          return;
-        }
         newTab(root);
       }
       // Sessions created while this window was hidden open once it actually has a box.
@@ -372,7 +356,7 @@ export function TerminalView() {
       alive = false;
       ro.disconnect();
     };
-  }, [root, scope, remoteSession]);
+  }, [root]);
 
   return (
     <div

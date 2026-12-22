@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MessagesHost } from "@/workbench/messages";
@@ -24,7 +24,6 @@ const mocks = vi.hoisted(() => ({
   hasCommit: vi.fn(),
   chooseRevision: vi.fn(),
   executeAction: vi.fn(),
-  windowOpenRemote: vi.fn(),
   rebase: vi.fn(),
   freeze: vi.fn(),
 }));
@@ -77,7 +76,6 @@ vi.mock("@/platform/ipc", async (original) => {
       vcsCheckout: mocks.checkout,
       vcsRebase: mocks.rebase,
       vcsHasCommit: mocks.hasCommit,
-      windowOpenRemote: mocks.windowOpenRemote,
     },
   };
 });
@@ -97,7 +95,6 @@ import {
 } from "../branchOps";
 import { useVcs } from "../store";
 import { useProject } from "@/platform/project";
-import { useRemote } from "@/platform/remote";
 
 const branch = (head: string | null): BranchInfo => ({
   head,
@@ -162,64 +159,6 @@ it("prefills nothing when HEAD is detached", async () => {
   useVcs.setState({ branch: branch(null) });
   await newBranch();
   expect(mocks.prompt.mock.calls[0]?.[0].initial).toBe("");
-});
-
-it("suggests the branch pointing at the selected commit", async () => {
-  const commit = "a".repeat(40);
-  useVcs.setState({
-    branches: [
-      local("feature/ui", true),
-      { ...local("origin/other"), remote: true },
-      { ...local("修复/限制"), commit },
-    ],
-  });
-  await newBranch(commit);
-  expect(mocks.prompt.mock.calls[0]?.[0].initial).toBe("修复/限制");
-});
-
-it("suggests nothing when the branches at the commit have different names", async () => {
-  const commit = "e".repeat(40);
-  useVcs.setState({
-    branches: [
-      local("feature/ui", true),
-      { ...local("origin/other"), remote: true, commit },
-      { ...local("fix"), commit },
-    ],
-  });
-  await newBranch(commit);
-  expect(mocks.prompt.mock.calls[0]?.[0].initial).toBe("");
-});
-
-it("strips configured remote names when only remote branches point at the commit", async () => {
-  const commit = "b".repeat(40);
-  useVcs.setState({
-    branches: ["team/ops", "origin"].map((remote) => ({
-      ...local(`${remote}/feature/ui`),
-      remote: true,
-      commit,
-    })),
-    branch: branch(null),
-  });
-  mocks.remotes.mockResolvedValue(ok([{ name: "team/ops" }, { name: "origin" }]));
-  await newBranch(commit);
-  expect(mocks.prompt.mock.calls[0]?.[0].initial).toBe("feature/ui");
-});
-
-it("suggests nothing for an older commit without a branch tip", async () => {
-  await newBranch("c".repeat(40));
-  expect(mocks.prompt.mock.calls[0]?.[0].initial).toBe("");
-});
-
-it("does not use the commit id or pick an arbitrary branch when detached", async () => {
-  const commit = "d".repeat(40);
-  useVcs.setState({ branch: branch(null), branches: [local("a"), local("b")].map((b) => ({ ...b, commit })) });
-  await newBranch(commit);
-  expect(mocks.prompt.mock.calls[0]?.[0].initial).toBe("");
-});
-
-it("keeps an explicit suggestion when creating from a local branch", async () => {
-  await newBranch(local("main"), "/p/front", { suggestedName: "issue-42" });
-  expect(mocks.prompt.mock.calls[0]?.[0].initial).toBe("issue-42");
 });
 
 it("still suggests a remote branch's name without the prefix", async () => {
@@ -717,40 +656,12 @@ it("refreshes tracking branches in the deletion repository without replacing the
   await vi.waitFor(() => expect(mocks.restoreBranch).toHaveBeenCalledWith("/p/back", expect.anything()));
 });
 
-afterEach(() => useRemote.setState({ session: null }));
-
-it.each(["focused", "failed"])("opens a checked-out SSH branch without retrying checkout: %s", async (outcome) => {
-  const target = { kind: "ssh", config: "connected-host" } as const;
-  const path = "/p/front feature";
-  useRemote.setState({ session: { target, root: "/p/front", host: "demo-linux", os: "linux", commands: [] } });
-  mocks.checkout.mockReset().mockResolvedValue(ok({ kind: "checkedOutInWorktree", branch: "feature/wt", path }));
-  mocks.ask.mockReset().mockResolvedValue({ button: "open" });
-  mocks.windowOpenRemote
-    .mockReset()
-    .mockResolvedValue(
-      outcome === "focused"
-        ? ok({ kind: "focused", label: "existing-window" })
-        : { status: "error", error: { kind: "unavailable", message: "SSH unavailable", detail: null } },
-    );
-  mocks.executeAction.mockClear();
-  mocks.notify.mockClear();
-  await checkoutBranch(local("feature/wt"));
-  expect(mocks.windowOpenRemote).toHaveBeenCalledExactlyOnceWith(target, path, true, false);
-  expect(mocks.checkout).toHaveBeenCalledTimes(1);
-  expect(mocks.executeAction).not.toHaveBeenCalledWith("file.openProjectPath", expect.anything());
-  if (outcome === "failed") {
-    expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({ level: "error", body: "SSH unavailable" }));
-  }
-});
-
 it("keeps the local open action when another worktree holds the branch", async () => {
   const path = "C:/src/project-worktree";
-  useRemote.setState({ session: null });
   mocks.checkout.mockResolvedValue(ok({ kind: "checkedOutInWorktree", branch: "feature/wt", path }));
   mocks.ask.mockResolvedValue({ button: "open" });
   await checkoutBranch(local("feature/wt"));
   expect(mocks.executeAction).toHaveBeenCalledExactlyOnceWith("file.openProjectPath", path);
-  expect(mocks.windowOpenRemote).not.toHaveBeenCalled();
   expect(mocks.checkout).toHaveBeenCalledTimes(1);
 });
 

@@ -16,12 +16,11 @@ const notify = vi.fn();
 const disposers: Array<() => void> = [];
 
 type Item = Extract<MenuItem, { kind?: "item" }>;
-type CopyPathCtx = { paths: string[]; dirs?: boolean[]; line?: number; endLine?: number; editorSelection?: boolean };
-const items = (ctx: CopyPathCtx) =>
+const items = (ctx: { paths: string[]; dirs?: boolean[]; line?: number; endLine?: number }) =>
   contributions
     .menuGroupItems("copyPath", ctx)
     .filter((i): i is Item => i.kind !== "separator" && "run" in i && i.id === "agents.copyAgentReference");
-const preview = (ctx: CopyPathCtx) => items(ctx)[0]?.preview;
+const preview = (ctx: { paths: string[]; dirs?: boolean[]; line?: number; endLine?: number }) => items(ctx)[0]?.preview;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -63,12 +62,9 @@ describe("Copy Path/Reference… › Agent Reference", () => {
   });
 
   it("follows an editor selection with its 1-based line range", async () => {
-    expect(preview({ paths: ["/w/api/internal/server.go"], line: 11, endLine: 17, editorSelection: true })).toBe(
-      "@internal/server.go:12-18",
-    );
-    expect(preview({ paths: ["/w/api/a.go"], line: 4, editorSelection: true })).toBe("@a.go:5");
-    expect(preview({ paths: ["/w/api/a.go"], line: 4, editorSelection: false })).toBe("@a.go");
-    const ctx = { paths: ["/w/api/a.go"], line: 1, endLine: 3, editorSelection: true };
+    expect(preview({ paths: ["/w/api/internal/server.go"], line: 11, endLine: 17 })).toBe("@internal/server.go:12-18");
+    expect(preview({ paths: ["/w/api/a.go"], line: 4 })).toBe("@a.go:5");
+    const ctx = { paths: ["/w/api/a.go"], line: 1, endLine: 3 };
     items(ctx)[0]!.run!();
     await vi.waitFor(() => expect(writeText).toHaveBeenCalledExactlyOnceWith("@a.go:2-4"));
   });
@@ -128,16 +124,6 @@ describe("Copy Agent Reference without targets (shortcut, Find Action)", () => {
     } as never);
     await executeAction("agents.copyAgentReference");
     await vi.waitFor(() => expect(writeText).toHaveBeenCalledExactlyOnceWith("@a.go:2-3"));
-  });
-
-  it("copies the active editor's file without a line for a caret only (#11195)", async () => {
-    const state = EditorState.create({ doc: "a\nb\nc\nd\n", selection: EditorSelection.cursor(4) });
-    vi.spyOn(editorApi, "activeEditor").mockReturnValue({
-      view: { state },
-      ctx: { path: "/w/api/a.go" },
-    } as never);
-    await executeAction("agents.copyAgentReference");
-    await vi.waitFor(() => expect(writeText).toHaveBeenCalledExactlyOnceWith("@a.go"));
   });
 
   it("copies the focused Project view's selection, folders with a slash", async () => {

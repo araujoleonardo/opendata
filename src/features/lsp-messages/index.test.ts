@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useProject } from "@/platform/project";
-import { useRemote } from "@/platform/remote";
 
 type Question = { id: number; server: string; message: string; actions: readonly string[] };
 type Handler = (event: Question) => unknown;
@@ -46,7 +45,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.handlers = {};
   useProject.setState({ project: null });
-  useRemote.setState({ session: null, lost: null });
   dispose = activate();
 });
 
@@ -54,7 +52,6 @@ afterEach(() => {
   dispose?.();
   dispose = null;
   useProject.setState({ project: null });
-  useRemote.setState({ session: null, lost: null });
 });
 
 describe("language server message requests", () => {
@@ -82,7 +79,7 @@ describe("language server message requests", () => {
     expect(mocks.answer).toHaveBeenCalledWith(7, null);
   });
 
-  it("aborts pending dialogs on project switch and remote disconnect without answering", async () => {
+  it("aborts pending dialogs on project switch without answering", async () => {
     const proj = (root: string) => ({ name: root, root, trusted: true, isGit: false, settings: {} }) as never;
     const signals: AbortSignal[] = [];
     const resolvers: Array<() => void> = [];
@@ -98,22 +95,6 @@ describe("language server message requests", () => {
     expect(signals[0]?.aborted).toBe(true);
     resolvers[0]!();
     await first;
-    expect(mocks.answer).not.toHaveBeenCalled();
-
-    const session = {
-      host: "Ubuntu",
-      root: "/b",
-      os: "linux",
-      target: { kind: "ssh" as const, config: "s1" },
-      commands: [],
-    };
-    useRemote.setState({ session, lost: null });
-    const second = mocks.handlers.lspMessageRequest!({ ...question, id: 8 });
-    expect(signals[1]?.aborted).toBe(false);
-    useRemote.setState({ lost: session.host });
-    expect(signals[1]?.aborted).toBe(true);
-    resolvers[1]!();
-    await second;
     expect(mocks.answer).not.toHaveBeenCalled();
   });
 });

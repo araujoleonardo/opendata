@@ -41,6 +41,7 @@ import {
   interruptionBannerText,
   isInterrupted,
   isWaitingForNetwork,
+  providerIcon,
   sessionKey,
   taskDisplayTitle,
   taskAttentionTone,
@@ -83,8 +84,6 @@ import { notifyTaskListSelectionChanged, setFocusedTaskList } from "./taskListFo
 import { useTaskList } from "./useTaskList";
 import { SessionEditor } from "./SessionEditor";
 import { HomeEditor } from "./HomeEditor";
-import { AgentsPhone } from "./AgentsPhone";
-import { useFormFactor } from "@/platform/formFactor";
 import { formatShortTimestamp, openAutomations, useAutomations, useAutomationsSync } from "./automationsModel";
 import styles from "./Agents.module.css";
 import { basename, useProject } from "@/platform/project";
@@ -276,13 +275,7 @@ function TaskStatusIcon({ task }: { task: AgentTask }) {
   }
 }
 
-/** The tool window's content: on a phone a page layout of its own (`AgentsPhone`). */
 export function AgentsView() {
-  const phone = useFormFactor((s) => s.formFactor === "phone");
-  return phone ? <AgentsPhone /> : <AgentsDesktopView />;
-}
-
-function AgentsDesktopView() {
   useAutomationsSync();
   const project = useProject((s) => s.project);
   const tx = useTx();
@@ -320,10 +313,9 @@ function AgentsDesktopView() {
     const target = row?.querySelector<HTMLButtonElement>("button:not(:disabled)") ?? row;
     target?.focus();
   }, [externalShown]);
-  // Sessions started elsewhere (a terminal, another editor) list on demand (#312), always of this
-  // project: the popup has no scope switch, unlike Import Sessions.
+  // Sessions started elsewhere (a terminal, another editor) list on demand (#312).
   useEffect(() => {
-    if (historyOpen) void refreshExternalSessions("project");
+    if (historyOpen) void refreshExternalSessions();
   }, [historyOpen]);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set(["g:archived"]));
   const [selected, setSelected] = useState<Set<string>>(() => {
@@ -695,18 +687,6 @@ function AgentsDesktopView() {
       }}
       onMouseDown={resetMouseSelecting}
       onKeyDownCapture={resetMouseSelecting}
-      // The context-menu key / Shift+F10 opens the menu of the row the tree is on.
-      onKeyDown={(e) => {
-        if (e.key !== "ContextMenu" && !(e.shiftKey && e.key === "F10")) return;
-        // The search field and the row buttons keep their own menu.
-        if ((e.target as Element).closest("button, input, textarea")) return;
-        const lead = treeRef.current?.leadKey();
-        const row = lead && e.currentTarget.querySelector(`[data-tree-key="${CSS.escape(lead)}"]`);
-        if (!row) return;
-        e.preventDefault();
-        const r = row.getBoundingClientRect();
-        row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: r.left + 24, clientY: r.bottom }));
-      }}
       onClick={(e) => {
         if (suppressClickRef.current) {
           suppressClickRef.current = false;
@@ -820,13 +800,7 @@ function AgentsDesktopView() {
         onContextMenu={(n, sel, e) => {
           if (!n) return;
           if (n.kind === "custom") {
-            const key = nodeKey(n);
-            showContextMenu(
-              e,
-              groupMenu(n.group, n.tasks, () =>
-                setCollapsed((c) => (c.has(key) ? new Set([...c].filter((k) => k !== key)) : c)),
-              ),
-            );
+            showContextMenu(e, groupMenu(n.group));
             return;
           }
           if (n.kind === "group" && n.group.status === "automated") {
@@ -1122,7 +1096,7 @@ function AgentsDesktopView() {
                           className={styles.row}
                           {...tooltipAttrs(sessionTooltip(s, tx), undefined, true)}
                         >
-                          <Icon name={agentIcon(s.provider, providers)} size={16} label={providerName(s.provider)} />
+                          <Icon name={providerIcon(s.provider)} size={16} label={providerName(s.provider)} />
                           <span className={styles.title}>{s.title}</span>
                           {s.inUse && (
                             <span className={styles.inUse} title={tx("Open in another app")}>

@@ -2,7 +2,6 @@
 import { activeEditor, onEditorEvent, openEditorPaths, useEditorRegistry } from "@/editor/api";
 import { commands, call, onIdeEvent, ideEventsReady } from "@/platform/ipc";
 import { useProject } from "@/platform/project";
-import { useRemote } from "@/platform/remote";
 
 import { editorService, registerOverlay, registerStatusItem } from "@/workbench/contributions";
 import { BackgroundStatus } from "./BackgroundStatus";
@@ -107,16 +106,6 @@ export function activate(): () => void {
       schedule();
     }
   });
-  const offRemote = useRemote.subscribe((s, prev) => {
-    if (s.lost && !prev.lost) denyAll();
-    if (s.session !== prev.session) {
-      denyAll();
-      ready();
-      lastPaths = undefined;
-      lastEditor = undefined;
-      schedule();
-    }
-  });
   window.addEventListener("focus", report);
   window.addEventListener("blur", report);
   return () => {
@@ -130,7 +119,6 @@ export function activate(): () => void {
     offTabs?.();
     offRegistry();
     offEvents();
-    offRemote();
     offProject();
     window.removeEventListener("focus", report);
     window.removeEventListener("blur", report);

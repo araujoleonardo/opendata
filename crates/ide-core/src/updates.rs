@@ -152,11 +152,6 @@ impl UpdatePolicy {
     pub fn announce(&mut self, version: &str) -> bool {
         self.announced.insert(version.to_owned())
     }
-
-    /// Releases a version's announcement so another window can show it after the owner closes.
-    pub fn unannounce(&mut self, version: &str) -> bool {
-        self.announced.remove(version)
-    }
 }
 
 #[cfg(test)]
@@ -249,9 +244,6 @@ mod tests {
         assert!(!policy.announce("0.1.40"));
         assert!(policy.announce("0.1.41"));
         assert!(!policy.announce("0.1.40"));
-        assert!(policy.unannounce("0.1.40"));
-        assert!(!policy.unannounce("0.1.40"));
-        assert!(policy.announce("0.1.40"));
         assert!(UpdatePolicy::default().announce("0.1.40"));
     }
 }

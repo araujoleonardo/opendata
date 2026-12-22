@@ -8,18 +8,16 @@
 import { FontPicker } from "../components/FontPicker";
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import clsx from "clsx";
-import { useFormFactor } from "@/platform/formFactor";
 import { shortcutLabel } from "@/platform/keymap";
 import { usePlatform, webkitGtkAtLeast } from "@/platform/platformInfo";
 import { call, commands, isTauri } from "@/platform/ipc";
-import { useProject } from "@/platform/project";
 import type { LocalDataInfo } from "@/bindings";
 import { notifications } from "@/workbench/contributions";
 import { ZOOM_LIMITS } from "@/platform/zoom";
 import { customSchemes } from "@/platform/colorScheme";
 import { formatTimestamp } from "@/platform/dateFormat";
 import { Button, Checkbox, IconButton, Input, List, Popup, type SelectOption, T } from "@/ui";
-import { NOTIFICATION_GROUPS, projectMutedNotifications, restoreInProject } from "@/workbench/notificationStore";
+import { NOTIFICATION_GROUPS } from "@/workbench/notificationStore";
 import {
   ColorSwatches,
   FormGroup,
@@ -30,12 +28,10 @@ import {
   SettingToggle,
   Toggle,
 } from "../components/Form";
-import { useLabelMatch, usePageContext, useSearchQuery, useSetting, useSettingsFormFor } from "../components/context";
+import { useLabelMatch, useSearchQuery, useSetting } from "../components/context";
 import {
-  HIBERNATE_TAB_MINUTES_LIMITS,
   IDLE_LIMITS,
   PROJECT_COLOR_STRENGTH,
-  RECENT_PROJECTS_LIMIT,
   TREE_STICKY_MAX_ROWS,
   type Antialiasing,
   type BackgroundImageAnchor,
@@ -52,8 +48,6 @@ import {
   type PresentationAssistantPosition,
   type PresentationAssistantSize,
 } from "../model/behaviorSchema";
-import { readAppIcon } from "../appIcon";
-import { appIconChanged, bundledLogo, useCustomAppIcon } from "@/platform/appIcon";
 import { labelMatches } from "../model/pages";
 import { ACCENT_PRESETS, LIMITS, type ThemeId } from "../model/schema";
 import type { PageSpec } from "./spec";
@@ -79,12 +73,7 @@ import {
 } from "@/workbench/theme";
 import { themePreview } from "@/workbench/quickSwitch";
 import { selectPage } from "../model/staging";
-import {
-  effectiveBackgroundImage,
-  effectiveGlass,
-  type GlassSettingsValid,
-  type MutedNotificationValid,
-} from "../model/behaviorSchema";
+import { effectiveBackgroundImage, effectiveGlass, type GlassSettingsValid } from "../model/behaviorSchema";
 
 const BUILTIN_THEME_LABELS = BUILTIN_THEMES.map((t) => t.label);
 
@@ -107,7 +96,6 @@ function Indented({ children }: { children: ReactNode }) {
 const showPicked = (id: ConcreteTheme) => previewTheme(id !== currentThemeChoice() ? id : null);
 
 function ThemeRow() {
-  const phone = useFormFactor((s) => s.formFactor === "phone");
   const [theme, setTheme] = useSetting<ThemeId>("appearance.theme");
   const [sync, setSync] = useSetting<boolean>("appearance.syncWithOs");
   const [light, setLight] = useSetting<ConcreteTheme>("appearance.preferredLightTheme");
@@ -150,7 +138,7 @@ function ThemeRow() {
         value={shown}
         options={themeSelectOptions(choices, shown)}
         onChange={setTheme}
-        onPreview={phone ? undefined : preview}
+        onPreview={preview}
         aria-label="Theme"
         className={styles.themeSelect}
         disabled={sync}
@@ -413,7 +401,6 @@ function ProjectColorsOption() {
             onChange={setStrength}
           />
         </Row>
-        <BoundToggle k="appearance.projectColorFullWidth" label="Use full-width project color" disabled={!on} />
       </Indented>
     </>
   );
@@ -712,64 +699,6 @@ function BackgroundImageRows() {
   );
 }
 
-/** Appearance › App icon: the user's own SVG instead of the installed icon. Applies at once. */
-function AppIconRow() {
-  const wayland = usePlatform((s) => s.wayland);
-  const input = useRef<HTMLInputElement>(null);
-  const choose = useRef<HTMLButtonElement>(null);
-  const custom = useCustomAppIcon();
-  const [error, setError] = useState<string>();
-  const tr = useTx();
-  const change = async (file: File | null) => {
-    try {
-      const icon = file && (await readAppIcon(file));
-      if (isTauri()) await call(commands.appIconSet(icon && icon.images));
-      appIconChanged(icon && icon.preview);
-      setError(undefined);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
-  };
-  const hint =
-    error ??
-    (wayland
-      ? "Also changes the launcher's icon, which Wayland desktops show for the window. AppImage and Flatpak installs keep the installed icon"
-      : "Shown in the Dock or taskbar instead of the installed icon, also while OpenIDEA is closed");
-  return (
-    <div className={styles.appIconGroup}>
-      <Row label="App icon" hint={hint}>
-        <img className={styles.appIconPreview} src={custom ?? bundledLogo} alt="" draggable={false} />
-        <Button ref={choose} size="small" onClick={() => input.current?.click()}>
-          Choose SVG…
-        </Button>
-        {custom && (
-          <Button
-            size="small"
-            onClick={() => {
-              choose.current?.focus();
-              void change(null);
-            }}
-          >
-            Reset
-          </Button>
-        )}
-        <input
-          ref={input}
-          type="file"
-          accept=".svg,image/svg+xml"
-          aria-label={tr("App icon")}
-          hidden
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            e.target.value = "";
-            if (file) void change(file);
-          }}
-        />
-      </Row>
-    </div>
-  );
-}
-
 /** The theme the staged settings select, as `currentThemeChoice` resolves the applied ones. */
 function useStagedThemeChoice() {
   const [theme] = useSetting<string>("appearance.theme");
@@ -918,19 +847,6 @@ function OpenProjectInRow() {
         ))}
       </div>
     </Row>
-  );
-}
-
-/** Desktops (Spaces) are a macOS feature; the backend ignores the setting elsewhere. */
-function CycleWindowsOption() {
-  const mac = usePlatform((s) => s.os === "macos");
-  if (!mac) return null;
-  return (
-    <SettingToggle
-      k="general.cycleWindowsOnCurrentDesktop"
-      label="Switch only between windows on the current desktop"
-      hint="Next Project Window and Previous Project Window skip minimized windows and windows on other desktops. A full-screen window is a desktop of its own."
-    />
   );
 }
 
@@ -1110,28 +1026,6 @@ function IdleSaveRow() {
   );
 }
 
-function RecentProjectsLimitRow() {
-  const [limit, setLimit] = useSetting<number>("general.recentProjectsLimit");
-  const matched = useLabelMatch("Keep recent projects");
-  return (
-    <div className={clsx(styles.fontRow, matched && styles.matched)} data-search-match={matched || undefined}>
-      <SearchLabel text="Keep recent projects" />
-      <span className={styles.idleDuration}>
-        <NumberInput
-          value={limit}
-          onChange={setLimit}
-          {...RECENT_PROJECTS_LIMIT}
-          integer
-          aria-label="Recent projects limit"
-        />
-        <span className={clsx(limit !== 0 && styles.disabled)}>
-          <T>0 = the default of 30</T>
-        </span>
-      </span>
-    </div>
-  );
-}
-
 function FileSynchronizationRow() {
   const labelId = useId();
   return (
@@ -1207,34 +1101,8 @@ const DISPLAY_OPTIONS: SelectOption<NotificationDisplay>[] = [
   { value: "none", label: "No popup" },
 ];
 
-/** Notifications muted in the open project: kept outside the settings files, restored on Apply like the rest. */
-function useProjectMuted() {
-  const { pageId, scope } = usePageContext();
-  const root = useProject((s) => s.project?.root);
-  const saved = projectMutedNotifications(root);
-  return useSettingsFormFor(pageId, scope).useExternal("mutedInProject", saved, async (kept) => {
-    if (!root) return kept;
-    const ids = new Set(kept.map((m) => m.id));
-    return restoreInProject(root, new Set(saved.filter((m) => !ids.has(m.id)).map((m) => m.id)));
-  });
-}
-
 function NotificationGroups() {
   const [groups, setGroups] = useSetting<Record<string, NotificationGroupValid>>("notifications.groups");
-  const [muted, setMuted] = useSetting<MutedNotificationValid[]>("notifications.muted");
-  const projectMuted = useProjectMuted();
-  const mutedRows = [
-    ...muted.map((entry) => ({
-      entry,
-      scope: "Global",
-      restore: () => setMuted(muted.filter((x) => x.id !== entry.id)),
-    })),
-    ...projectMuted.value.map((entry) => ({
-      entry,
-      scope: "This project",
-      restore: () => projectMuted.set(projectMuted.value.filter((x) => x.id !== entry.id)),
-    })),
-  ];
   const query = useSearchQuery();
   const [selection, setSelection] = useState({ query: "", index: 0 });
   const matched = NOTIFICATION_GROUPS.findIndex((group) => labelMatches(group.title, query));
@@ -1250,62 +1118,40 @@ function NotificationGroups() {
   };
 
   return (
-    <>
-      <div className={styles.notificationGroups}>
-        <List
-          className={styles.notificationList}
-          aria-label={tx("Notification groups")}
-          items={NOTIFICATION_GROUPS}
-          getKey={(group) => group.id}
-          activeIndex={index}
-          onActiveChange={(index) => setSelection({ query, index })}
-          renderItem={(group) => (
-            <span title={tx(group.title)} className={styles.notificationGroupLabel}>
-              <SearchLabel text={group.title} />
-            </span>
-          )}
-        />
-        <section className={styles.notificationDetails} aria-label={tx(title)}>
-          <h3 className={styles.notificationTitle}>
-            <SearchLabel text={title} />
-          </h3>
-          <Row label="Popup type" className={styles.notificationPopupRow}>
-            <Select<NotificationDisplay>
-              value={value.display}
-              options={DISPLAY_OPTIONS}
-              onChange={(display) => update({ display })}
-              aria-label={tx`${txPart(title)} popup type`}
-            />
-          </Row>
-          <Checkbox
-            checked={value.log}
-            onChange={(log) => update({ log })}
-            label={<SearchLabel text="Show in tool window" />}
-            aria-label={tx`Show ${txPart(title)} in tool window`}
+    <div className={styles.notificationGroups}>
+      <List
+        className={styles.notificationList}
+        aria-label={tx("Notification groups")}
+        items={NOTIFICATION_GROUPS}
+        getKey={(group) => group.id}
+        activeIndex={index}
+        onActiveChange={(index) => setSelection({ query, index })}
+        renderItem={(group) => (
+          <span title={tx(group.title)} className={styles.notificationGroupLabel}>
+            <SearchLabel text={group.title} />
+          </span>
+        )}
+      />
+      <section className={styles.notificationDetails} aria-label={tx(title)}>
+        <h3 className={styles.notificationTitle}>
+          <SearchLabel text={title} />
+        </h3>
+        <Row label="Popup type" className={styles.notificationPopupRow}>
+          <Select<NotificationDisplay>
+            value={value.display}
+            options={DISPLAY_OPTIONS}
+            onChange={(display) => update({ display })}
+            aria-label={tx`${txPart(title)} popup type`}
           />
-        </section>
-      </div>
-      {mutedRows.length > 0 && (
-        <section className={styles.mutedNotifications} aria-label={tx("Muted notifications")}>
-          <h4 className={styles.notificationTitle}>
-            <T>Muted notifications</T>
-          </h4>
-          <ul className={styles.mutedNotificationList}>
-            {mutedRows.map(({ entry, scope, restore }) => (
-              <li key={`${scope}:${entry.id}`} className={styles.mutedNotificationRow}>
-                <span className={styles.mutedNotificationId} title={entry.id}>
-                  {entry.verbatim ? entry.title : tx(entry.title)}
-                </span>
-                <span className={styles.mutedNotificationScope}>{tx(scope)}</span>
-                <Button size="small" onClick={restore}>
-                  <T>Restore</T>
-                </Button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-    </>
+        </Row>
+        <Checkbox
+          checked={value.log}
+          onChange={(log) => update({ log })}
+          label={<SearchLabel text="Show in tool window" />}
+          aria-label={tx`Show ${txPart(title)} in tool window`}
+        />
+      </section>
+    </div>
   );
 }
 
@@ -1353,12 +1199,6 @@ export const BEHAVIOR_PAGES: PageSpec[] = [
             label: "Use custom font",
             keywords: ["UI font size", "Size", "font family", "fallback font"],
             component: CustomFontRow,
-          },
-          {
-            kind: "custom",
-            label: "App icon",
-            keywords: ["logo", "Dock icon", "taskbar icon", "custom icon", "SVG"],
-            component: AppIconRow,
           },
         ],
       },
@@ -1429,7 +1269,6 @@ export const BEHAVIOR_PAGES: PageSpec[] = [
               "Always show full path in window header",
               "Use project colors in main toolbar",
               "Project color strength",
-              "Use full-width project color",
               "Drag-and-drop with Alt pressed only",
               "Display icons in menu items",
               "Enable mnemonics in menu",
@@ -1530,18 +1369,7 @@ export const BEHAVIOR_PAGES: PageSpec[] = [
     title: "System Settings",
     group: APPEARANCE_GROUP,
     order: 1,
-    keywords: [
-      "general",
-      "startup",
-      "exit",
-      "quit",
-      "save",
-      "local history",
-      "welcome",
-      "editor tabs",
-      "hibernate",
-      "memory",
-    ],
+    keywords: ["general", "startup", "exit", "quit", "save", "local history", "welcome", "editor tabs"],
     sections: [
       {
         options: [{ kind: "toggle", key: "general.confirmExit", label: "Confirm before exiting the IDE" }],
@@ -1552,20 +1380,9 @@ export const BEHAVIOR_PAGES: PageSpec[] = [
           { kind: "toggle", key: "general.reopenLastProject", label: "Reopen projects on startup" },
           {
             kind: "custom",
-            label: "Keep recent projects",
-            keywords: ["recent projects", "limit", "welcome"],
-            component: RecentProjectsLimitRow,
-          },
-          {
-            kind: "custom",
             label: "Open project in",
             keywords: ["New window", "Current window", "Ask"],
             component: OpenProjectInRow,
-          },
-          {
-            kind: "custom",
-            label: "Switch only between windows on the current desktop",
-            component: CycleWindowsOption,
           },
           { kind: "custom", label: "Default directory", component: DefaultDirectoryRow },
         ],
@@ -1642,27 +1459,6 @@ export const BEHAVIOR_PAGES: PageSpec[] = [
           },
         ],
       },
-      {
-        title: "Memory",
-        options: [
-          {
-            kind: "toggle",
-            key: "general.hibernateInactiveTabs",
-            label: "Hibernate inactive project tabs",
-            hint: "Closes idle background project tabs and their backend services to free memory. Waking a sleeping tab reopens the project and reloads language servers (such as Java LSP), which can take a moment. Tabs with unsaved changes, open dialogs, database sessions, open terminals, or running tasks stay awake.",
-            children: [
-              {
-                kind: "number",
-                key: "general.hibernateInactiveTabsMinutes",
-                label: "After not being focused for",
-                ...HIBERNATE_TAB_MINUTES_LIMITS,
-                integer: true,
-                unit: "minutes",
-              },
-            ],
-          },
-        ],
-      },
     ],
   },
   {
@@ -1718,11 +1514,6 @@ export const BEHAVIOR_PAGES: PageSpec[] = [
             kind: "toggle",
             key: "notifications.systemNotifications",
             label: "Enable system notifications",
-          },
-          {
-            kind: "toggle",
-            key: "notifications.flashTaskbarOnAgentRequest",
-            label: "Flash the taskbar or Dock icon when an agent waits for an answer",
           },
         ],
       },

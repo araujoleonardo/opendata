@@ -453,7 +453,7 @@ export function WorkspaceObservabilityEditor({
                   <T>Plugin usage</T>
                 </span>
                 <span className={styles.panelSub}>
-                  <T>OpenIDEA Core MCP, IDE WASM Plugins &amp; Agent Bundles</T>
+                  <T>OpenData Core MCP, IDE WASM Plugins &amp; Agent Bundles</T>
                 </span>
               </div>
               <div className={styles.tableScroll} tabIndex={0} role="region" aria-label={tx("Plugin usage")}>

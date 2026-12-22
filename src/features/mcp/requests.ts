@@ -76,33 +76,6 @@ export async function handleMcpRequest(
     }
     return;
   }
-  if (request.type === "setBreakpoint") {
-    try {
-      await executeActionOrThrow("debug.mcpSetBreakpoint", request);
-      await send(id, true);
-    } catch (error) {
-      await send(id, false, error instanceof Error ? error.message : String(error)).catch(() => {});
-    }
-    return;
-  }
-  if (request.type === "removeBreakpoints") {
-    try {
-      await executeActionOrThrow("debug.mcpRemoveBreakpoints", request);
-      await send(id, true);
-    } catch (error) {
-      await send(id, false, error instanceof Error ? error.message : String(error)).catch(() => {});
-    }
-    return;
-  }
-  if (request.type === "flushBreakpoints") {
-    try {
-      await executeActionOrThrow("debug.mcpFlushBreakpoints", undefined);
-      await send(id, true);
-    } catch (error) {
-      await send(id, false, error instanceof Error ? error.message : String(error)).catch(() => {});
-    }
-    return;
-  }
   if (request.type === "agentRun") {
     // The Run tool window starts it in the agent tab; the answer says whether it started.
     try {

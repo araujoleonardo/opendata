@@ -14,24 +14,7 @@ export interface CMakeValid {
 
 export type ToolchainValid = Required<Toolchain>;
 
-export const DEFAULT_TOOLCHAIN: ToolchainValid = {
-  name: "Default",
-  kind: "system",
-  path: "",
-  arch: "",
-  cmake: "",
-  buildTool: "",
-  cCompiler: "",
-  cxxCompiler: "",
-  debugger: "",
-  environmentFile: "",
-  image: "",
-  dockerConnection: "",
-  runOptions: "",
-  imageUser: false,
-};
-
-const TOOLCHAIN_KINDS: ToolchainKind[] = ["system", "mingw", "visualStudio", "docker"];
+const TOOLCHAIN_KINDS: ToolchainKind[] = ["system", "mingw", "visualStudio"];
 
 export function validateToolchains(raw: unknown): ToolchainValid[] {
   if (!Array.isArray(raw)) return [];
@@ -49,10 +32,6 @@ export function validateToolchains(raw: unknown): ToolchainValid[] {
       cxxCompiler: string(t.cxxCompiler),
       debugger: string(t.debugger),
       environmentFile: string(t.environmentFile),
-      image: string(t.image),
-      dockerConnection: string(t.dockerConnection),
-      runOptions: string(t.runOptions),
-      imageUser: t.imageUser === true,
     }));
 }
 

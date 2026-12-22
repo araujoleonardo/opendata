@@ -194,8 +194,8 @@ describe("routine grouping", () => {
 });
 
 describe("localized folders", () => {
-  it("shows schema and table folder labels in Simplified Chinese", async () => {
-    await setLocale("zh");
+  it("shows schema and table folder labels in Portuguese", async () => {
+    await setLocale("pt");
     useDatabase.setState({
       tables: {
         [tablesKey("pg", "public")]: {
@@ -218,7 +218,7 @@ describe("localized folders", () => {
     });
     render(<DatabaseView />);
     const tree = within(screen.getByRole("tree"));
-    for (const label of ["表", "视图", "物化视图", "例程", "序列"]) {
+    for (const label of ["tabelas", "views", "views materializadas", "rotinas", "sequências"]) {
       expect(tree.getByText(label)).toBeInTheDocument();
     }
   });
@@ -251,8 +251,8 @@ describe("table comments", () => {
   });
 });
 
-describe("column details", () => {
-  it("keeps defaults inline and shows column tooltips only when comments are enabled", async () => {
+describe("column defaults", () => {
+  it("shows a column's default after its type and omits it when the column has none", () => {
     useDatabase.setState({
       tables: {
         [tablesKey("pg", "public")]: { status: "ok", value: [{ name: "orders", kind: "table" }] },
@@ -262,15 +262,8 @@ describe("column details", () => {
           status: "ok",
           value: {
             columns: [
-              {
-                name: "status",
-                dataType: "varchar(16)",
-                nullable: false,
-                default: "'new'",
-                comment: "  Status code  ",
-                primaryKey: false,
-              },
-              { name: "note", dataType: "text", nullable: true, default: null, comment: "   ", primaryKey: false },
+              { name: "status", dataType: "varchar(16)", nullable: false, default: "'new'", primaryKey: false },
+              { name: "note", dataType: "text", nullable: true, default: null, primaryKey: false },
             ],
             indexes: [],
             foreignKeys: [],
@@ -289,17 +282,9 @@ describe("column details", () => {
     render(<DatabaseView />);
     const status = screen.getByText("status").closest('[role="treeitem"]')!;
     expect(status).toHaveTextContent("varchar(16) = 'new'");
-    expect(status).toHaveAttribute("title", "Status code");
-    expect(status).not.toHaveTextContent("Status code");
     const note = screen.getByText("note").closest('[role="treeitem"]')!;
     expect(note).toHaveTextContent("text");
     expect(note).not.toHaveTextContent("=");
-    expect(note).not.toHaveAttribute("title");
-
-    await act(() => executeAction("db.showTableComments"));
-    const updated = screen.getByText("status").closest('[role="treeitem"]')!;
-    expect(updated).not.toHaveAttribute("title");
-    expect(updated).toHaveTextContent("varchar(16) = 'new'");
   });
 });
 

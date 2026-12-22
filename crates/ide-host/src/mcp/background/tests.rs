@@ -35,7 +35,7 @@ const A_MOMENT: Duration = Duration::from_millis(300);
 impl Fixture {
     fn new() -> Self {
         let tmp = tempfile::tempdir().unwrap();
-        let base = ide_core::canonicalize(tmp.path()).unwrap();
+        let base = dunce::canonicalize(tmp.path()).unwrap();
         for name in ["inventory", "billing", "orders"] {
             std::fs::create_dir_all(base.join(name).join("parts")).unwrap();
             std::fs::write(base.join(name).join("notes.txt"), "stock\n").unwrap();
@@ -263,51 +263,6 @@ async fn a_call_that_arrives_between_the_sweep_and_the_unload_keeps_the_project(
     drop(call);
     assert!(!f.background().detach(&f.host, &root, Some(now)), "used since the sweep looked");
     assert_eq!(f.loaded(), ["inventory"]);
-}
-
-#[cfg(unix)]
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_live_run_holds_the_project_and_an_unload_by_hand_stops_it() {
-    let f = Fixture::new();
-    f.open("inventory");
-    let root = f.root("inventory");
-    let (exits, exited) = std::sync::mpsc::channel();
-    let exits = Mutex::new(exits);
-    let sink: ide_core::SharedSink = Arc::new(move |event: ide_core::IdeEvent| {
-        if let ide_core::IdeEvent::RunExited { run, .. } = event {
-            // The receiver is gone once the test has seen the exit.
-            let _ = exits.lock().send(run);
-        }
-    });
-    let config = ide_run::RunConfig {
-        id: "serve".into(),
-        name: "serve stock".into(),
-        kind: "shell".into(),
-        command: "sleep 30".into(),
-        args: Vec::new(),
-        cwd: None,
-        env: Default::default(),
-        detected: false,
-        is_test: false,
-        debug_adapter: None,
-        allow_parallel: false,
-        extras: Default::default(),
-    };
-    let run = f.host.processes.start(&root, &config, &Default::default(), sink, Box::new(|_| {})).unwrap();
-    assert_eq!(f.held_by("inventory"), Some(McpBackgroundHold::Run { name: "serve stock".into() }));
-    assert_eq!(f.snapshot()[0].unloads_in_seconds, None);
-    let days_later = f.used("inventory") + 2 * 24 * 60 * MINUTE;
-    assert!(f.background().sweep_candidates(&f.host, days_later).is_empty());
-    assert!(!f.background().detach(&f.host, &root, Some(days_later)));
-    // The limit does not unload it either.
-    f.set("backgroundProjectLimit", json!(1));
-    assert_eq!(f.refused("billing"), "the limit of 1 background projects is reached and all are busy");
-
-    assert!(f.background().detach(&f.host, &root, None));
-    assert_eq!(exited.recv_timeout(Duration::from_secs(30)).unwrap(), run.id);
-    assert!(f.host.processes.running_in(&root).is_empty());
-    assert!(!f.background().detach(&f.host, &root, None), "already unloaded");
-    assert!(!f.background().detach(&f.host, &f.root("billing"), None), "never loaded");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -542,15 +497,11 @@ async fn the_observer_hears_of_every_open_unload_and_eviction_outside_the_locks(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_background_project_is_not_a_window_of_its_root() {
-    use crate::plugins::{HostWorkspace, PluginWorkspace};
     let f = Fixture::new();
     f.open("inventory");
     f.host.open_project("main", &f.root("billing")).unwrap();
-    let workspace = HostWorkspace(Arc::downgrade(&f.host));
     assert!(f.host.windows_for_root(&f.root("inventory")).is_empty());
-    assert!(workspace.project_windows(&f.root("inventory")).is_empty(), "a plugin's notification finds no window");
     assert_eq!(f.host.windows_for_root(&f.root("billing")), ["main"]);
-    assert_eq!(workspace.project_windows(&f.root("billing")), ["main"]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

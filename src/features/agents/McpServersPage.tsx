@@ -1,7 +1,7 @@
 /**
  * Settings › Agents › MCP:
  *  - `McpServersPage` (`External Servers`): Installed | Registry tabs matching Agent Plugins
- *  - `IdeMcpServerPage` (`IDE Server`): OpenIDEA's built-in MCP server settings + live tool inspection
+ *  - `IdeMcpServerPage` (`IDE Server`): OpenData's built-in MCP server settings + live tool inspection
  */
 import clsx from "clsx";
 import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from "react";
@@ -53,7 +53,7 @@ import {
 import { defaultMcpBackend, useMcpCatalog, type McpBackend } from "./mcpModel";
 import { McpRegistryBrowse } from "./McpRegistryBrowse";
 import { AGENT_PLUGINS_PAGE, providerIcon } from "./model";
-import { agentIcon, useAgents } from "./store";
+import { useAgents } from "./store";
 import page from "./SettingsPage.module.css";
 import styles from "./McpServers.module.css";
 
@@ -304,7 +304,7 @@ function IdeToolsList({ tools }: { tools: readonly McpToolSummary[] }) {
   );
 }
 
-/** Settings › Agents › MCP › IDE Server: OpenIDEA's built-in MCP server configuration and tool inspector. */
+/** Settings › Agents › MCP › IDE Server: OpenData's built-in MCP server configuration and tool inspector. */
 export function IdeMcpServerPage({ backend = defaultMcpBackend }: { backend?: McpBackend }) {
   const [probe, setProbe] = useState<McpProbeResult | undefined>(undefined);
   // The tools are the IDE's own: they are listed as soon as the page opens.
@@ -1257,7 +1257,7 @@ function DetectedServerDetail({
         <span>
           <T>
             Detected in an external agent configuration file. Import it to manage and share it across all agents in
-            OpenIDEA.
+            OpenData.
           </T>
         </span>
       </div>
@@ -1574,7 +1574,7 @@ function McpServerModal({
                   className={clsx(styles.agentChip, active && styles.agentChipSelected)}
                   onClick={() => toggleAgentChip(agent.id)}
                 >
-                  <Icon name={agentIcon(agent.id)} size={12} />
+                  <Icon name={providerIcon(agent.id)} size={12} />
                   <span>{agent.name}</span>
                 </button>
               );

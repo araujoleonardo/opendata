@@ -5,15 +5,12 @@ import type * as Ipc from "@/platform/ipc";
 import { act, render, waitFor } from "@testing-library/react";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import type { NotebookSnapshot } from "@/bindings";
 import type { Settings } from "@/platform/ipc";
 import { useProject } from "@/platform/project";
 import { trackRuntimeSettings } from "@/features/settings/runtime";
 import { PreviewEditor } from "@/features/todo/PreviewEditor";
 import { CodePreview } from "@/features/search/find/parts";
 import { viewerBase } from "@/features/vcs/cm";
-import { CellEditor } from "@/features/notebook/CellEditor";
-import { NotebookSession, notebookBackend } from "@/features/notebook/session";
 import { activateEmbeddedDocuments } from "./embeddedDocuments";
 
 // Previews and diff panes of a real document model (attachDocument, codePreviewExtensions) over an
@@ -49,7 +46,6 @@ vi.mock("./backend", async (original) => {
   };
   return { ...module, ipcBackend: backend };
 });
-// The notebook session listens for kernel events (as in CellEditor.test.tsx).
 vi.mock("@/platform/ipc", async (original) => ({ ...(await original<typeof Ipc>()), onIdeEvent: () => () => {} }));
 vi.mock("@tauri-apps/api/core", async (original) => ({
   ...(await original<typeof TauriCore>()),
@@ -125,40 +121,6 @@ const viewIn = (container: HTMLElement) =>
     return EditorView.findFromDOM(content)!;
   });
 
-function notebookSession(): NotebookSession {
-  const notebook: NotebookSnapshot = {
-    id: "document-a",
-    path: "/p/a.ipynb",
-    version: 1,
-    dirty: false,
-    nbformat: 4,
-    nbformatMinor: 5,
-    metadata: {},
-    canUndo: false,
-    canRedo: false,
-    cells: [
-      {
-        id: "cell-a",
-        cellType: "code",
-        source: "x = 1",
-        metadata: {},
-        attachments: {},
-        executionCount: null,
-        outputs: [],
-      },
-    ],
-  };
-  const backend: typeof notebookBackend = {
-    ...notebookBackend,
-    open: async () => structuredClone(notebook),
-    get: async () => structuredClone(notebook),
-    environments: async () => [[], null],
-    cellDocs: async () => [],
-    close: async () => null,
-  };
-  return new NotebookSession("/p/a.ipynb", backend, true);
-}
-
 describe("views of a file outside its editor tab (#8168)", () => {
   it("draw its text with Settings › Editor › Font, and follow changes", async () => {
     setEditor({
@@ -172,16 +134,12 @@ describe("views of a file outside its editor tab (#8168)", () => {
       render(<PreviewEditor path="/p/a.ts" line={0} col={3} fallbackLoad={async () => ""} />).container,
     );
     const find = await viewIn(render(<CodePreview path="/p/b.ts" line={0} highlights={[]} />).container);
-    const session = notebookSession();
-    const cell = await viewIn(
-      render(<CellEditor session={session} id="cell-a" source="x = 1" type="code" frozen={false} />).container,
-    );
     const diff = new EditorView({
       state: EditorState.create({ doc: "x", extensions: viewerBase({ readOnly: true }) }),
       parent: document.body.appendChild(document.createElement("div")),
     });
     views.push(diff);
-    const shown = { "TODO preview": todo, "Find in Files preview": find, "notebook cell": cell, "diff pane": diff };
+    const shown = { "TODO preview": todo, "Find in Files preview": find, "diff pane": diff };
     const looks = () => Object.fromEntries(Object.entries(shown).map(([name, view]) => [name, look(view.scrollDOM)]));
     const every = (font: ReturnType<typeof look>) => Object.fromEntries(Object.keys(shown).map((name) => [name, font]));
 
@@ -201,7 +159,6 @@ describe("views of a file outside its editor tab (#8168)", () => {
         ligatures: "none",
       }),
     });
-    await session.close();
   });
 
   it("draw its tabs as wide as its editor does", async () => {
@@ -268,9 +225,6 @@ describe("plain-text views of file contents", () => {
   it.each([
     ["src/ui/SourcePreview.module.css", ".preview"],
     ["src/features/search/find/parts.module.css", ".preview"],
-    ["src/features/http-client/HttpClient.module.css", ".pre"],
-    ["src/features/notebook/Notebook.module.css", ".collapsedCell"],
-    ["src/features/notebook/Notebook.module.css", ".textOutput,\n.errorOutput,\n.rawCell pre"],
   ])("%s %s draws with the editor's font", (file, selector) => {
     const css = rule(file, selector);
     expect(css).toMatch(/font-family: var\(--openidea-editor-font, var\(--font-mono\)\);/);

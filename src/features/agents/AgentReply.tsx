@@ -1,7 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { RowTask } from "./session/shared";
-import { useFormFactor } from "@/platform/formFactor";
-import { IconButton, Menu, type MenuItem } from "@/ui";
+import { IconButton } from "@/ui";
 import { Markdown } from "./Markdown";
 import { useReadAloud } from "./readAloud";
 import { copyReplyAction, readReplyAloudAction, type CopyReply } from "./replyActions";
@@ -53,66 +52,10 @@ export function AgentReply({
   );
 }
 
-type MessageAction = {
-  icon: string;
-  title: string;
-  iconSize?: number;
-  disabled?: boolean;
-  pressed?: boolean;
-} & ({ action: string; actionArg: unknown } | { onClick: () => void });
-
-function actionItem(item: MessageAction): MenuItem {
-  const row = { label: item.title, icon: item.icon, disabled: item.disabled };
-  return "action" in item
-    ? { ...row, kind: "action", action: item.action, arg: item.actionArg }
-    : { ...row, run: item.onClick };
-}
-
-export function MessageActions({
-  items: candidates,
-  copied = false,
-  reply = false,
-}: {
-  items: (MessageAction | false)[];
-  copied?: boolean;
-  reply?: boolean;
-}) {
-  const phone = useFormFactor((s) => s.formFactor === "phone");
-  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
-  const items = candidates.filter((item) => item !== false);
-  // Keep Copy Markdown and the active speech control within one tap.
-  const inline = (item: MessageAction) =>
-    !phone || items.length === 1 || item.pressed || ("action" in item && item.action === copyReplyAction.id);
-  const overflow = phone ? items.filter((item) => !inline(item)) : [];
-  const label = reply ? "Reply Actions" : "Message Actions";
+export function MessageActions({ children, copied = false }: { children: ReactNode; copied?: boolean }) {
   return (
     <span className={styles.messageActions} data-copied={copied || undefined}>
-      {items.map(
-        (item) =>
-          inline(item) && <IconButton key={"action" in item ? item.action : item.icon} size="small" {...item} />,
-      )}
-      {overflow.length > 0 && (
-        <>
-          <IconButton
-            icon="more-horizontal"
-            size="small"
-            title={label}
-            aria-haspopup="menu"
-            aria-expanded={!!anchor}
-            onClick={(event) => setAnchor(anchor ? null : event.currentTarget)}
-          />
-          {anchor && (
-            <Menu
-              open
-              anchor={anchor}
-              aria-label={label}
-              placement={reply ? "bottom-start" : "bottom-end"}
-              items={overflow.map(actionItem)}
-              onClose={() => setAnchor(null)}
-            />
-          )}
-        </>
-      )}
+      {children}
     </span>
   );
 }
@@ -138,40 +81,61 @@ export function ReplyActions({
     const timer = setTimeout(() => setCopied(null), 2000);
     return () => clearTimeout(timer);
   }, [copied]);
-  const items: MessageAction[] = [
-    {
-      icon: copied === text ? "check" : "copy",
-      title: copied === text ? "Copied" : "Copy Markdown",
-      action: copyReplyAction.id,
-      actionArg: { text, onCopied: () => setCopied(text) } satisfies CopyReply,
-    },
-  ];
-  if (canRead)
-    items.push({
-      icon: "speaker",
-      title: reading ? "Stop Reading" : "Read Aloud",
-      pressed: reading,
-      action: readReplyAloudAction.id,
-      actionArg: { text },
-    });
-  if (task && task.status !== "archived")
-    items.push({
-      icon: "quote",
-      title: "Quote Reply",
-      action: "agents.quoteReply",
-      actionArg: { task: task.id, text },
-    });
-  if (task && reply) {
-    const actionArg = { task: task.id, turn: reply.turn };
-    if (operations.regenerate)
-      items.push({ icon: "refresh", title: "Regenerate Response", action: "agents.regenerateReply", actionArg });
-    if (operations.fork) items.push({ icon: "branch", title: "Fork", action: "agents.forkReply", actionArg });
-    items.push({
-      icon: "toolwindow-profiler",
-      title: "View Trace",
-      action: "agents.showUsage",
-      actionArg: { task: task.id, turn: reply.turn + 1, facet: "trace" },
-    });
-  }
-  return <MessageActions reply items={items} copied={copied === text} />;
+  return (
+    <MessageActions copied={copied === text}>
+      <IconButton
+        icon={copied === text ? "check" : "copy"}
+        title={copied === text ? "Copied" : "Copy Markdown"}
+        size="small"
+        action={copyReplyAction.id}
+        actionArg={{ text, onCopied: () => setCopied(text) } satisfies CopyReply}
+      />
+      {canRead && (
+        <IconButton
+          icon="speaker"
+          title={reading ? "Stop Reading" : "Read Aloud"}
+          size="small"
+          pressed={reading}
+          action={readReplyAloudAction.id}
+          actionArg={{ text }}
+        />
+      )}
+      {task && task.status !== "archived" && (
+        <IconButton
+          icon="quote"
+          title="Quote Reply"
+          size="small"
+          action="agents.quoteReply"
+          actionArg={{ task: task.id, text }}
+        />
+      )}
+      {task && reply && operations.regenerate && (
+        <IconButton
+          icon="refresh"
+          title="Regenerate Response"
+          size="small"
+          action="agents.regenerateReply"
+          actionArg={{ task: task.id, turn: reply.turn }}
+        />
+      )}
+      {task && reply && operations.fork && (
+        <IconButton
+          icon="branch"
+          title="Fork"
+          size="small"
+          action="agents.forkReply"
+          actionArg={{ task: task.id, turn: reply.turn }}
+        />
+      )}
+      {task && reply && (
+        <IconButton
+          icon="toolwindow-profiler"
+          title="View Trace"
+          size="small"
+          action="agents.showUsage"
+          actionArg={{ task: task.id, turn: reply.turn + 1, facet: "trace" }}
+        />
+      )}
+    </MessageActions>
+  );
 }

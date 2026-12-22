@@ -20,7 +20,7 @@ import {
   type Text,
 } from "@codemirror/state";
 import { findChangedRanges } from "@/editor/core/cm/find";
-import { foldedRanges, foldState, syntaxTree } from "@codemirror/language";
+import { foldedRanges, foldState } from "@codemirror/language";
 import { LINE_INSET } from "@/editor/core/cm/lineInset";
 import {
   closeHoverTooltips,
@@ -78,15 +78,13 @@ import {
   workingCopyTarget,
 } from "./lsp";
 import { offsetToPos, offsetsToRange, rangeContains, rangeToOffsets } from "./positions";
-import { componentRegistration, globalComponentRegistration, tagNameAt } from "./vueComponentRegistration";
-import { cancelRequest, streamSearch } from "@/platform/textSearch";
-import { javaPackageAt, javaPackageDir } from "./javaPackageNavigation";
+import { componentRegistration, tagNameAt } from "./vueComponentRegistration";
+import { revealJavaPackage } from "./javaPackageNavigation";
 import { propertyKeyAt, propertyKeyTargets } from "./propertyKeyNavigation";
 import {
   SYNTAX_NOTE,
   declarationFallback,
   identifierText,
-  importedClassDefinitions,
   indexDefinitions,
   isDeclarationName,
   isSelfTarget,
@@ -119,7 +117,6 @@ import { editorPrefs } from "@/platform/editorSettings";
 import { isVirtualUri, virtualContainer } from "@/platform/virtualDocs";
 import { isAddCaretGesture, isRectangularSelectionGesture } from "@/editor/core/cm/multiCaret";
 import { dispatchMouseShortcut, shortcutLabel } from "@/platform/keymap";
-import { usePlatform } from "@/platform/platformInfo";
 import {
   isNavigationGesture,
   isNavigationHoverGesture,
@@ -713,37 +710,11 @@ async function withImportedDeclaration(
   return resolved.length ? resolved : locs;
 }
 
-/** What follows a type in a declaration (`Svc svc`, `List<Svc> all`, `Svc[] all`): the declared name. */
-const DECLARED_AFTER_TYPE = /^(?:\s*[<,][^()=;]*>)?[>[\]\s]*\s(?!(?:as|extends|implements|in|instanceof)\b)[A-Za-z_$]/;
-
-/**
- * groovy-language-server doesn't read Java sources, so a class declared in one has no answer; and
- * the type in `Svc svc` is answered with the field itself. Both mean the class.
- */
-async function withGroovyClass(
-  view: EditorView,
-  doc: EditorDocContext,
-  offset: number,
-  locs: DeclarationTarget[],
-): Promise<DeclarationTarget[]> {
-  const pos = offsetToPos(view.state.doc, offset);
-  const word = navigationWord(view, offset);
-  if (!word || !locs.every((l) => isSelfTarget([l], doc.path, pos))) return locs;
-  const line = view.state.doc.lineAt(word.to);
-  if (locs.length && !DECLARED_AFTER_TYPE.test(line.text.slice(word.to - line.from))) return locs;
-  const name = view.state.sliceDoc(word.from, word.to);
-  const classes = await importedClassDefinitions(doc.path, view.state.doc, name).catch(() => []);
-  if (classes.length || !locs.length) return classes;
-  const types = await requestNavigation(view, offset, "typeDefinition").catch(() => []);
-  return types.length ? types : locs;
-}
-
 /**
  * Vue's server answers a component tag with the file's `components: { X }` entry, that entry with
  * the import binding, and only the binding with the component's file. ⌘-click on the tag opens the
  * component, so same-file answers are followed (a few hops) to the first targets in another file;
- * without any, an explicit local `.vue` import at the caret or a visited target opens its file,
- * otherwise the server's answer stays.
+ * without any, the server's answer stays.
  */
 async function throughLocalAliases(
   view: EditorView,
@@ -751,7 +722,7 @@ async function throughLocalAliases(
   offset: number,
   locs: DeclarationTarget[],
 ): Promise<DeclarationTarget[]> {
-  if (locs.some((l) => l.path !== doc.path)) return locs;
+  if (!locs.length || locs.some((l) => l.path !== doc.path)) return locs;
   const text = view.state.doc;
   const seen = new Set<number>([offset]);
   let current: readonly DeclarationTarget[] = locs;
@@ -769,9 +740,7 @@ async function throughLocalAliases(
     if (elsewhere.length) return dedupeLocations(elsewhere);
     current = next;
   }
-  // Without a paths mapping the server can point back to the import binding itself.
-  const target = await localVueImport(view, doc.path, seen);
-  return target && view.state.doc === text ? [target] : locs;
+  return locs;
 }
 
 /**
@@ -783,141 +752,6 @@ function componentRegistrationTarget(view: EditorView, doc: EditorDocContext, of
   const tag = tagNameAt(text, offset);
   const at = tag && componentRegistration(text, tag.name);
   return at ? [{ path: doc.path, range: offsetsToRange(view.state.doc, at.from, at.to) }] : [];
-}
-
-/**
- * Vue 2 global registration: `Vue.component(tag, Component)` — in this file or any project
- * script (`main.js`, a Vue plugin's `install()`) — answers a tag the local
- * `components: { … }` and the server both miss. The registration's second argument is the
- * binding the component is imported as.
- */
-async function globalComponentTargets(
-  view: EditorView,
-  doc: EditorDocContext,
-  offset: number,
-): Promise<DeclarationTarget[]> {
-  const text = view.state.doc.toString();
-  const tag = tagNameAt(text, offset);
-  if (!tag) return [];
-  // Registered in this file (`main.js` itself): its own import names the component.
-  const own = globalComponentRegistration(text, tag.name);
-  const ownTarget = own && (await importedComponentTarget(doc.path, text, own.binding));
-  if (ownTarget) return [ownTarget];
-  for (const found of await projectGlobalRegistrations(doc.path, tag.name)) {
-    // oxlint-disable-next-line no-await-in-loop -- in order: the first registration that resolves wins
-    const target = await importedComponentTarget(found.path, found.text, found.binding);
-    if (target) return [target];
-  }
-  return [];
-}
-
-/** Files where a global `Vue.component(…)` appears, with the tag's registration binding. */
-async function projectGlobalRegistrations(
-  path: string,
-  tag: string,
-): Promise<Array<{ path: string; text: string; binding: string }>> {
-  const request = nextRequestId();
-  const files = new Set<string>();
-  try {
-    await streamSearch(
-      request,
-      {
-        pattern: "Vue.component",
-        isRegex: false,
-        caseSensitive: true,
-        wholeWord: false,
-        include: ["*.js", "*.mjs", "*.cjs", "*.ts", "*.mts", "*.cts", "*.jsx", "*.tsx", "*.vue"],
-        exclude: [],
-        scope: { kind: "project" },
-        maxMatches: 100,
-        skipLargeFiles: true,
-      },
-      (f) => files.add(f.path),
-    );
-  } catch {
-    return [];
-  }
-  cancelRequest(request);
-  const candidates = [...files].filter((p) => p !== path).slice(0, 10);
-  const texts = await call(commands.fsReadTexts(candidates)).catch(() => null);
-  const found: Array<{ path: string; text: string; binding: string }> = [];
-  candidates.forEach((p, i) => {
-    const text = texts?.[i];
-    const registration = text ? globalComponentRegistration(text, tag) : null;
-    if (text && registration) found.push({ path: p, text, binding: registration.binding });
-  });
-  return found;
-}
-
-/** The component file the import binding `binding` of `text` (at `path`) names. */
-async function importedComponentTarget(path: string, text: string, binding: string): Promise<DeclarationTarget | null> {
-  const specifier = importSpecifier(text, binding);
-  const file = specifier && (await resolveComponentFile(path, specifier));
-  const start = { line: 0, col: 0 };
-  return file ? { path: file, range: { start, end: start } } : null;
-}
-
-/** The module specifier `binding` is imported from in `text`, if it is. */
-function importSpecifier(text: string, binding: string): string | null {
-  return new RegExp(`\\bimport\\s+${binding}\\s+from\\s*(['"])([^'"]+)\\1`).exec(text)?.[2] ?? null;
-}
-
-/** Only a default binding or its explicit local .vue path can name the component file. */
-function localVueSpecifier(view: EditorView, offsets: Set<number>): string | null {
-  const { state } = view;
-  const tree = syntaxTree(state);
-  for (const at of offsets) {
-    const node = tree.resolveInner(at, 1);
-    const decl = node.parent;
-    if (decl?.name !== "ImportDeclaration" || !decl.getChild("VariableDefinition")) continue;
-    if (node.name !== "VariableDefinition" && node.name !== "String") continue;
-    const source = decl.getChild("String");
-    if (!source) continue;
-    return state.sliceDoc(source.from + 1, source.to - 1);
-  }
-  return null;
-}
-
-async function localVueImport(view: EditorView, path: string, offsets: Set<number>): Promise<DeclarationTarget | null> {
-  const specifier = localVueSpecifier(view, offsets);
-  if (!specifier?.endsWith(".vue")) return null;
-  let file: string | null;
-  if (specifier.startsWith("@/")) {
-    const root = useProject.getState().project?.root;
-    if (!root) return null;
-    file = `${root}/src/${specifier.slice(2)}`;
-  } else if (specifier.startsWith("./") || specifier.startsWith("../")) {
-    file = await call(commands.fsResolveReference(path, specifier)).catch(() => null);
-  } else return null;
-  if (!file || file === path) return null;
-  const probe = await call(commands.fsProbe(file)).catch(() => null);
-  if (!probe || probe.tooLarge || probe.binary) return null;
-  const start = { line: 0, col: 0 };
-  return { path: file, range: { start, end: start } };
-}
-
-/** The project file a component import names relative to the importing `path`; `@/` is its `src`. */
-async function resolveComponentFile(path: string, specifier: string): Promise<string | null> {
-  const dir = path.slice(0, path.lastIndexOf("/"));
-  const root = useProject.getState().project?.root ?? "";
-  const base = specifier.startsWith("@/") && root ? `${root}/src/${specifier.slice(2)}` : `${dir}/${specifier}`;
-  const stem = base.replace(/\.(vue|jsx?|tsx?)$/, "");
-  for (const candidate of [
-    base,
-    `${stem}.vue`,
-    `${stem}.ts`,
-    `${stem}.tsx`,
-    `${stem}.js`,
-    `${stem}.jsx`,
-    `${stem}/index.vue`,
-    `${stem}/index.ts`,
-    `${stem}/index.js`,
-  ]) {
-    // oxlint-disable-next-line no-await-in-loop -- the first candidate that exists wins
-    const probe = await call(commands.fsProbe(candidate)).catch(() => null);
-    if (probe && !probe.tooLarge) return candidate;
-  }
-  return null;
 }
 
 /** `more` after `first`, without a target whose declaration line is already there. */
@@ -943,7 +777,7 @@ async function gotoResolved(
     const own = contributedAtAll<ContributedDefinition>(view.state, CONTRIBUTED_DEFINITION, offset);
     const anyHandled = async (index: number): Promise<boolean> => {
       if (index >= own.length) return false;
-      return (await own[index]!(view, offset, superseded)) || (!superseded() && anyHandled(index + 1));
+      return (await own[index]!(view, offset)) || anyHandled(index + 1);
     };
     if (await anyHandled(0)) return;
     if (showPhpConstructDocumentation(view, offset)) return;
@@ -976,16 +810,6 @@ async function gotoResolved(
   let fromSyntax = false;
   let syntaxNote = SYNTAX_NOTE;
   const declaration = kind === "definition" || kind === "declaration";
-  // A package segment of a Java `package` / `import` line: IDEA selects the package in the Project view.
-  const javaPackage = declaration && doc.language === "java" ? javaPackageAt(view, offset) : null;
-  if (javaPackage) {
-    const dir = await javaPackageDir(view, doc.path, javaPackage);
-    if (superseded()) return;
-    if (dir) {
-      void executeAction("navigate.selectInProjectView", dir);
-      return;
-    }
-  }
   // A segment of an import path names a file — possibly in a dependency project, which
   // neither the single-root server nor the name index resolves.
   const moduleName = declaration ? importModuleName(view, doc, offset) : null;
@@ -1046,7 +870,7 @@ async function gotoResolved(
       serverDown = isUnavailable(e);
       // Dumb mode: the server is not ready / failing — answer from the syntax tree.
       // An import path is not a name to look up: only its file matters.
-      const fb = moduleName || javaPackage ? null : await gotoFallback(view, doc, pos);
+      const fb = moduleName ? null : await gotoFallback(view, doc, pos);
       if (superseded()) return;
       if (!fb) {
         reportLspError(view, e, true);
@@ -1059,10 +883,8 @@ async function gotoResolved(
   // A server that only sees its own root answers the import statement for a name it cannot
   // resolve; the import names the module that declares it, also in an attached project.
   if (declaration && doc.language === "python") locs = await withImportedDeclaration(view, doc, offset, locs);
-  if (declaration && doc.language === "groovy" && !fromSyntax) locs = await withGroovyClass(view, doc, offset, locs);
   if (declaration && doc.language === "vue") {
     if (!locs.length && !fromSyntax) locs = componentRegistrationTarget(view, doc, offset);
-    if (!locs.length) locs = await globalComponentTargets(view, doc, offset);
     locs = await throughLocalAliases(view, doc, offset, locs);
   }
   if (graphTargets) locs = mergeTargets(locs, await graphTargets);
@@ -1116,6 +938,10 @@ async function gotoResolved(
     )
       return;
     if (superseded()) return;
+    // A package segment of a Java `package` / `import` line: IDEA selects the package in the Project view.
+    if (declaration && !fromSyntax && doc.language === "java" && (await revealJavaPackage(view, doc.path, offset)))
+      return;
+    if (superseded()) return;
     // A property key in a string literal (`getProperty("a.b")`, Spring's `${a.b}`): IDEA resolves it
     // to the key in the project's `.properties` (and for a placeholder `application.yml`).
     const propertyKey =
@@ -1149,12 +975,12 @@ async function gotoResolved(
     }
     // The server only resolves what it sees: answer from the project index, which also
     // covers attached dependency projects (an unresolved import into them). Never for a
-    // module path or a Java package: a segment is not a symbol name. A C-family member needs
-    // its receiver's type, so a bare-name dependency lookup would be a guess here too.
+    // module path: a segment is not a symbol name. A C-family member needs its receiver's
+    // type, so a bare-name dependency lookup would be a guess here too.
     const clangMember =
       declaration && !fromSyntax && CLANGD_LANGUAGES.has(doc.language) && (await onMemberName(doc, pos));
     if (superseded()) return;
-    if (declaration && !fromSyntax && !moduleName && !javaPackage && !clangMember) {
+    if (declaration && !fromSyntax && !moduleName && !clangMember) {
       const name = nameAt(view, offset);
       let targets = await unqualifiedCallTargets(view, doc, offset);
       if (superseded()) return;
@@ -1466,15 +1292,9 @@ function linkAt(view: EditorView, x: number, y: number): { from: number; to: num
   const pos = view.posAtCoords({ x, y }, false);
   if (pos == null) return null;
   const links = knownLinks(view);
-  const ref = links && linkReference(view.state.doc, links, pos, docOf(view)?.path ?? "");
+  const ref =
+    (links && linkReference(view.state.doc, links, pos, docOf(view)?.path ?? "")) ?? textReference(view.state.doc, pos);
   if (ref) return { from: ref.from, to: ref.to, link: true };
-  // A reference a contributed definition reads (a class name in Spring XML) is no path to guess at.
-  for (const definition of contributedAtAll<ContributedDefinition>(view.state, CONTRIBUTED_DEFINITION, pos)) {
-    const own = definition.referenceAt?.(view.state, pos);
-    if (own) return { from: own.from, to: own.to, link: false };
-  }
-  const text = textReference(view.state.doc, pos);
-  if (text) return { from: text.from, to: text.to, link: true };
   const word = navigationWord(view, pos);
   return word && word.from < word.to ? { from: word.from, to: word.to, link: false } : null;
 }
@@ -1493,8 +1313,6 @@ async function probeNavigation(
   let navigable = contributedAtAll<ContributedDefinition>(view.state, CONTRIBUTED_DEFINITION, offset).some(
     (definition) => definition.canHandle?.(view.state, offset) ?? true,
   );
-  const javaPackage = doc?.language === "java" ? javaPackageAt(view, offset) : null;
-  if (!navigable && doc && javaPackage) navigable = !!(await javaPackageDir(view, doc.path, javaPackage));
   if (!navigable && doc) {
     const pos = offsetToPos(view.state.doc, offset);
     let fromSyntax = false;
@@ -1502,19 +1320,17 @@ async function probeNavigation(
       navigable = (await requestNavigation(view, offset, "definition")).length > 0;
     } catch (e) {
       if (!isUnavailable(e)) throw e;
-      navigable = !javaPackage && !!(await gotoFallback(view, doc, pos))?.length;
+      navigable = !!(await gotoFallback(view, doc, pos))?.length;
       fromSyntax = true;
     }
     if (!navigable && !fromSyntax && CLANGD_LANGUAGES.has(doc.language))
       navigable = !!(await gotoFallback(view, doc, pos, false))?.length;
-    if (!navigable && !fromSyntax && doc.language === "groovy")
-      navigable = (await withGroovyClass(view, doc, offset, [])).length > 0;
     if (!navigable && WEB_LANGUAGES.has(doc.language) && !doc.virtual)
       navigable = !!(await lspRequest(() => commands.webGoto(doc.doc, pos)).catch(() => null))?.targets.length;
     // The index answers across dependency roots too (unresolved imports), but a module path
     // segment is a file rather than a name. Keep member probing consistent with the click path.
     const clangMember = !fromSyntax && CLANGD_LANGUAGES.has(doc.language) && (await onMemberName(doc, pos));
-    if (!navigable && !fromSyntax && !javaPackage && !clangMember) {
+    if (!navigable && !fromSyntax && !clangMember) {
       const moduleName = importModuleName(view, doc, offset);
       if (moduleName) navigable = !!(await moduleFile(doc, moduleName).catch(() => null));
       else {
@@ -1838,9 +1654,8 @@ const linkPlugin = ViewPlugin.fromClass(
         }
         if (e.button === 1) {
           if (middleDeclaration || (!e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey)) this.startMiddleClick(e);
-          // A rectangle press goes on to CodeMirror, which cancels it once the selection starts. Any other
-          // press is cancelled here: otherwise WebView2 on Windows starts middle-click autoscroll (IDEA has none).
-          return !rectangle && usePlatform.getState().os === "windows";
+          // Do not preventDefault here: CodeMirror still needs the press to start a rectangle.
+          return false;
         }
         if (rectangle || !isNavigationGesture(e)) return false;
         if (!navigateFromPointer(view, e)) return false;

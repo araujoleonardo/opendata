@@ -13,7 +13,9 @@ const TRAY_ID: &str = "openidea";
 fn tray_label(locale: &str, key: &str) -> String {
     let catalogs: &[(&str, &str)] = &[
         ("en", include_str!("../../src/platform/locales/en.json")),
-        ("zh", include_str!("../../src/platform/locales/zh.json")),
+        ("pt", include_str!("../../src/platform/locales/pt.json")),
+        ("es", include_str!("../../src/platform/locales/es.json")),
+        ("fr", include_str!("../../src/platform/locales/fr.json")),
     ];
     for (lang, catalog) in catalogs {
         if !locale.starts_with(lang) {
@@ -60,18 +62,6 @@ pub fn sync(app: &AppHandle) {
     }
 }
 
-/// The icon chosen in Settings, else the app's own.
-fn icon(app: &AppHandle) -> Option<tauri::image::Image<'_>> {
-    crate::app_icon::image(app, 32).or_else(|| app.default_window_icon().cloned())
-}
-
-/// Shows a newly chosen app icon in the tray.
-pub fn refresh_icon(app: &AppHandle) {
-    if let Some(tray) = app.tray_by_id(TRAY_ID) {
-        let _ = tray.set_icon(icon(app));
-    }
-}
-
 fn build(app: &AppHandle) -> tauri::Result<()> {
     let locale = app
         .try_state::<crate::state::AppState>()
@@ -86,8 +76,8 @@ fn build(app: &AppHandle) -> tauri::Result<()> {
             "tray-quit" => crate::windows::start_quit(app),
             _ => {}
         });
-    if let Some(icon) = icon(app) {
-        builder = builder.icon(icon);
+    if let Some(icon) = app.default_window_icon() {
+        builder = builder.icon(icon.clone());
     }
     // Left click opens the app; the menu stays on the right click.
     builder = builder.show_menu_on_left_click(false).on_tray_icon_event(|tray, event| {

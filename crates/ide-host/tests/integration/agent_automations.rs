@@ -105,63 +105,6 @@ function buildConfigOptions() {
   return opts;
 }
 
-function listAndCallBuiltinMcp(server, toolCalls) {
-  return new Promise((resolve, reject) => {
-    const childEnv = { ...process.env };
-    for (const pair of server.env || []) {
-      if (pair?.name) childEnv[pair.name] = pair.value ?? "";
-    }
-    const child = spawn(server.command, server.args || [], {
-      cwd,
-      env: childEnv,
-      stdio: ["pipe", "pipe", "pipe"]
-    });
-    child.stderr.resume();
-    const replies = new Map();
-    const childRl = readline.createInterface({ input: child.stdout, crlfDelay: Infinity });
-    childRl.on("line", (l) => {
-      if (!l.trim()) return;
-      try {
-        const parsed = JSON.parse(l);
-        if (parsed.id !== undefined && (parsed.result !== undefined || parsed.error !== undefined)) {
-          replies.set(parsed.id, parsed);
-          if (parsed.id === 1) {
-            child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }) + "\n");
-            for (let i = 0; i < toolCalls.length; i++) {
-              child.stdin.write(
-                JSON.stringify({
-                  jsonrpc: "2.0",
-                  id: i + 3,
-                  method: "tools/call",
-                  params: toolCalls[i]
-                }) + "\n"
-              );
-            }
-          } else if (replies.size >= toolCalls.length + 2) {
-            child.stdin.end();
-            const listed = (replies.get(2)?.result?.tools || []).map((t) => t.name);
-            const results = toolCalls.map((_, idx) => replies.get(idx + 3));
-            resolve([listed, results]);
-          }
-        }
-      } catch {}
-    });
-    child.on("error", reject);
-    child.stdin.write(
-      JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "initialize",
-        params: {
-          protocolVersion: "2025-06-18",
-          capabilities: {},
-          clientInfo: { name: "mock-acp", version: "1.0.0" }
-        }
-      }) + "\n"
-    );
-  });
-}
-
 function callBuiltinMcp(server, toolCalls) {
   return new Promise((resolve, reject) => {
     const childEnv = { ...process.env };
@@ -370,7 +313,7 @@ rl.on("line", (line) => {
                   prompt: `game-chain-step-${step + 1}`
                 }
               };
-      listAndCallBuiltinMcp(openidea, [nextCall]).then(([listed, results]) => {
+      callBuiltinMcp(openidea, [nextCall]).then((results) => {
         send({
           jsonrpc: "2.0",
           method: "session/update",
@@ -379,10 +322,7 @@ rl.on("line", (line) => {
             update: {
               sessionUpdate: "agent_message_chunk",
               messageId: "m-chain-" + Date.now(),
-              content: {
-                type: "text",
-                text: "CHAIN_TOOLS=" + JSON.stringify(listed) + "\nCHAIN_RESULT=" + JSON.stringify(results[0])
-              }
+              content: { type: "text", text: "CHAIN_RESULT=" + JSON.stringify(results[0]) }
             }
           }
         });
@@ -409,7 +349,7 @@ rl.on("line", (line) => {
         send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
         return;
       }
-      listAndCallBuiltinMcp(openidea, [
+      callBuiltinMcp(openidea, [
         { name: "list_automations", arguments: {} },
         {
           name: "save_automation",
@@ -425,7 +365,7 @@ rl.on("line", (line) => {
           arguments: { delayMinutes: 10, prompt: "unauthorized-self-schedule" }
         }
       ])
-        .then(([listed, results]) => {
+        .then((results) => {
           send({
             jsonrpc: "2.0",
             method: "session/update",
@@ -434,10 +374,7 @@ rl.on("line", (line) => {
               update: {
                 sessionUpdate: "agent_message_chunk",
                 messageId: "m-mcp-" + Date.now(),
-                content: {
-                  type: "text",
-                  text: "MCP_TOOLS=" + JSON.stringify(listed) + "\nMCP_RESULTS=" + JSON.stringify(results)
-                }
+                content: { type: "text", text: "MCP_RESULTS=" + JSON.stringify(results) }
               }
             }
           });
@@ -570,7 +507,7 @@ fn init_git_repo(root: &Path) {
 }
 
 fn setup_host_and_repo(base: &Path) -> (Arc<Host>, PathBuf) {
-    let base = ide_core::canonicalize(base).unwrap_or_else(|_| base.to_path_buf());
+    let base = dunce::canonicalize(base).unwrap_or_else(|_| base.to_path_buf());
     let root = base.join("repo");
     init_git_repo(&root);
 
@@ -593,8 +530,6 @@ fn setup_host_and_repo(base: &Path) -> (Arc<Host>, PathBuf) {
             command: "node".into(),
             args: vec![script_path.to_string_lossy().into_owned()],
             env: Default::default(),
-            icon: None,
-            icon_dark: None,
         })
         .unwrap();
     project.agents.reload_providers();
@@ -1402,7 +1337,7 @@ async fn needs_input_approval_mark_read_and_in_session_send_later_and_loop() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn multi_host_lease_prevents_double_fire_preserves_mutations_and_guards_schema() {
     let tmp = tempfile::tempdir().unwrap();
-    let base = ide_core::canonicalize(tmp.path()).unwrap_or_else(|_| tmp.path().to_path_buf());
+    let base = dunce::canonicalize(tmp.path()).unwrap_or_else(|_| tmp.path().to_path_buf());
     let (desktop_host, root) = setup_host_and_repo(&base);
 
     // Build a second independent Host ("--scheduler" process) sharing the exact same config/data dirs!
@@ -1561,7 +1496,7 @@ async fn safety_ceilings_trust_reload_subproject_worktree_abandoned_claims_last_
     }
 
     let tmp = tempfile::tempdir().unwrap();
-    let base = ide_core::canonicalize(tmp.path()).unwrap_or_else(|_| tmp.path().to_path_buf());
+    let base = dunce::canonicalize(tmp.path()).unwrap_or_else(|_| tmp.path().to_path_buf());
     let (desktop_host, root) = setup_host_and_repo(&base);
     let mut _guard = StopGuard(vec![desktop_host.clone()]);
 
@@ -2016,101 +1951,6 @@ async fn safety_ceilings_trust_reload_subproject_worktree_abandoned_claims_last_
     desktop2.automations.stop();
 }
 
-#[cfg(unix)]
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn remote_daemon_stays_alive_across_disconnect_when_schedule_is_enabled() {
-    use ide_host::rpc::{self, Invoke};
-    use ide_jsonrpc::{Handler, Peer};
-    use serde_json::{Value, json};
-
-    struct NoopClient;
-    impl Handler for NoopClient {
-        fn on_notification(&self, _: &str, _: Value) {}
-        fn on_request(&self, method: &str, _: Value) -> Result<Value, (i64, String)> {
-            Err((ide_jsonrpc::codes::METHOD_NOT_FOUND, method.to_owned()))
-        }
-    }
-
-    let tmp = tempfile::tempdir().unwrap();
-    let home = tmp.path().join("home");
-    let server_home = tmp.path().join("server");
-    let boot_dir = tmp.path().join("boot");
-    let project = tmp.path().join("remote-repo");
-    std::fs::create_dir_all(&home).unwrap();
-    init_git_repo(&project);
-
-    let server_bin = env!("CARGO_BIN_EXE_openidea-server");
-    let env = [
-        ("HOME".to_owned(), home.to_string_lossy().into_owned()),
-        ("OPENIDEA_SERVER_HOME".to_owned(), server_home.to_string_lossy().into_owned()),
-        ("OPENIDEA_BOOT_SERVICE_DIR".to_owned(), boot_dir.to_string_lossy().into_owned()),
-        ("OPENIDEA_SKIP_SHELL_ENV".to_owned(), "1".into()),
-        ("OPENIDEA_SERVER_IDLE_TIMEOUT_SECONDS".to_owned(), "1".into()),
-    ];
-
-    let spawn_attach = || {
-        let args = vec!["--attach".to_owned(), project.to_string_lossy().into_owned()];
-        Peer::spawn(server_bin, &args, &home, &env, Arc::new(NoopClient), Box::new(|_| {})).unwrap()
-    };
-
-    let peer1 = spawn_attach();
-    async fn call(peer: &Peer, cmd: &str, args: Value) -> Result<Value, ide_jsonrpc::RpcError> {
-        let inv = Invoke { window: "main".into(), cmd: cmd.into(), args };
-        peer.request::<_, Value>("invoke", inv, None).await
-    }
-
-    call(&peer1, "project_trust_set", json!({ "path": project, "trusted": true, "folder": false })).await.unwrap();
-    call(&peer1, "open_project", json!({ "path": project })).await.unwrap();
-    let saved_val = call(
-        &peer1,
-        "agent_automation_save",
-        json!({
-            "input": {
-                "name": "Remote Nightly Sync",
-                "enabled": true,
-                "prompt": { "text": "sync", "files": [], "images": [] },
-                "workspace": { "kind": "project", "root": project, "isolation": "local", "autoCleanWorktree": true },
-                "continuity": "newTask",
-                "provider": "codex",
-                "config": [],
-                "permissions": "assisted",
-                "trigger": { "kind": "daily", "hour": 9, "minute": 0, "timeZone": "UTC" }
-            }
-        }),
-    )
-    .await
-    .map_err(rpc::error_from_reply)
-    .unwrap();
-    assert_eq!(saved_val["name"], "Remote Nightly Sync");
-
-    let paths = ide_host::daemon::host_paths(&server_home).unwrap();
-    assert!(paths.socket.exists());
-
-    // Disconnect client relay and wait 2.2s (> 1s idle timeout): daemon MUST stay alive!
-    peer1.kill();
-    tokio::time::sleep(Duration::from_millis(2200)).await;
-    assert!(
-        paths.socket.exists(),
-        "remote daemon socket must remain alive across disconnect while an automation schedule is enabled"
-    );
-
-    // Reattach, pause all schedules, disconnect, and verify daemon now exits after 1s idle timeout!
-    let peer2 = spawn_attach();
-    let snap = call(&peer2, "agent_automation_snapshot", json!({ "remote": true }))
-        .await
-        .map_err(rpc::error_from_reply)
-        .unwrap();
-    assert_eq!(snap["host"]["activeSchedules"], 1);
-
-    call(&peer2, "agent_automation_pause_all", json!({ "allProjects": true }))
-        .await
-        .map_err(rpc::error_from_reply)
-        .unwrap();
-    peer2.kill();
-
-    wait_until("idle daemon exits once schedules are paused", || !paths.socket.exists()).await;
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn ceiling_rejection_persist_rollback_cross_owner_auth_queued_trust_and_worker_disable() {
     struct HostGuard(Vec<Arc<Host>>);
@@ -2125,7 +1965,7 @@ async fn ceiling_rejection_persist_rollback_cross_owner_auth_queued_trust_and_wo
     }
 
     let tmp = tempfile::tempdir().unwrap();
-    let base = ide_core::canonicalize(tmp.path()).unwrap_or_else(|_| tmp.path().to_path_buf());
+    let base = dunce::canonicalize(tmp.path()).unwrap_or_else(|_| tmp.path().to_path_buf());
     let (host, root_a) = setup_host_and_repo(&base);
     let mut _guard = HostGuard(vec![host.clone()]);
 
@@ -2149,8 +1989,6 @@ async fn ceiling_rejection_persist_rollback_cross_owner_auth_queued_trust_and_wo
                 command: "node".into(),
                 args: vec![script_path.to_string_lossy().into_owned()],
                 env: std::collections::BTreeMap::from([("MOCK_REJECT_DOWNGRADE".to_owned(), "1".to_owned())]),
-                icon: None,
-                icon_dark: None,
             })
             .unwrap();
         proj_a
@@ -2162,8 +2000,6 @@ async fn ceiling_rejection_persist_rollback_cross_owner_auth_queued_trust_and_wo
                 command: "node".into(),
                 args: vec![script_path.to_string_lossy().into_owned()],
                 env: std::collections::BTreeMap::from([("MOCK_ERROR_DOWNGRADE".to_owned(), "1".to_owned())]),
-                icon: None,
-                icon_dark: None,
             })
             .unwrap();
         proj_a.agents.reload_providers();
@@ -2647,894 +2483,6 @@ async fn ceiling_rejection_persist_rollback_cross_owner_auth_queued_trust_and_wo
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn scheduled_runs_cannot_recursively_mutate_automations_via_mcp_stdio_while_interactive_turns_can() {
-    let tmp = tempfile::tempdir().unwrap();
-    let base = ide_core::canonicalize(tmp.path()).unwrap_or_else(|_| tmp.path().to_path_buf());
-    let server_bin = PathBuf::from(env!("CARGO_BIN_EXE_openidea-server"));
-
-    // Start Host with built-in MCP server enabled and advertising `openidea-server --mcp-stdio`
-    // pointing at `base`'s discovery file (`OPENIDEA_SERVER_HOME = base`).
-    let events: Arc<std::sync::Mutex<Vec<(String, ide_core::IdeEvent)>>> = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let sink_events = events.clone();
-    let host = Arc::new(Host::new(ide_host::HostConfig {
-        sink_for: Box::new(move |window| {
-            let (window, sink_events) = (window.to_owned(), sink_events.clone());
-            Arc::new(move |e| sink_events.lock().unwrap().push((window.clone(), e)))
-        }),
-        ..common::host_config(&base)
-    }));
-    host.automations.boot.set_override_dir(Some(base.join("boot-services")));
-    host.automations.boot.set_executable_override(Some(base.join("fake-openidea-bin")));
-    host.automations.set_timing_for_test(0, 60_000);
-
-    let root = base.join("repo");
-    init_git_repo(&root);
-    let script_path = base.join("mock-acp.mjs");
-    std::fs::write(&script_path, MOCK_ACP_JS).unwrap();
-
-    host.trust.decide(&root, true, false).unwrap();
-    let project = host.open_project("main", &root).unwrap();
-    host.mcp_requests.set_ready("main", true);
-
-    // Enable the built-in MCP server on a random loopback port and advertise `openidea-server`
-    // (`--mcp-stdio`) to sessions spawned by `project.agents`.
-    host.global_settings.set(SettingsScope::Global, "mcpServer.enabled", serde_json::json!(true)).unwrap();
-    host.global_settings.set(SettingsScope::Global, "mcpServer.fixedPort", serde_json::json!(false)).unwrap();
-    host.global_settings
-        .set(SettingsScope::Global, "mcpServer.runWithoutConfirmation", serde_json::json!(true))
-        .unwrap();
-    host.mcp.apply(&host);
-    host.set_mcp_executable(Some(server_bin.clone()));
-    project.agents.set_mcp_executable_hook(Box::new({
-        let server_bin = server_bin.clone();
-        move || Some(server_bin.clone())
-    }));
-    project
-        .agents
-        .save_custom_agent(CustomAgentInput {
-            id: "mock-acp".into(),
-            name: "Mock ACP".into(),
-            base: None,
-            command: "node".into(),
-            args: vec![script_path.to_string_lossy().into_owned()],
-            env: std::collections::BTreeMap::from([(
-                "OPENIDEA_SERVER_HOME".to_owned(),
-                base.to_string_lossy().into_owned(),
-            )]),
-            icon: None,
-            icon_dark: None,
-        })
-        .unwrap();
-    project.agents.reload_providers();
-
-    // 1. Run an unattended automation that tries to call `list_automations` AND `save_automation`
-    //    over the real `--mcp-stdio` bridge:
-    //    - `list_automations` MUST succeed!
-    //    - `save_automation` MUST be rejected immediately without showing any confirmation dialog!
-    let auto = agent_automation_save(
-        &host,
-        "main",
-        SaveAutomationInput {
-            id: None,
-            name: "Seed Automation".into(),
-            enabled: false,
-            prompt: AgentPrompt { text: "try-mcp-automation".into(), ..Default::default() },
-            workspace: AutomationWorkspace::Project {
-                root: IpcPath(root.clone()),
-                isolation: Isolation::Local,
-                base: None,
-                auto_clean_worktree: true,
-            },
-            continuity: AutomationContinuity::SameTask,
-            provider: "mock-acp".into(),
-            config: vec![],
-            permissions: AutomationPermissionMode::AllowAll,
-            mcp_overrides: Default::default(),
-            skill_overrides: Default::default(),
-            memory_overrides: None,
-            trigger: AutomationTrigger::Manual,
-            allow_agent_schedule: false,
-            clear_override: false,
-            misfire_policy: None,
-            disable_after_ms: None,
-            max_runs: None,
-        },
-    )
-    .await
-    .unwrap();
-
-    events.lock().unwrap().clear();
-    let run = agent_automation_run_now(&host, "main", auto.id.clone()).await.unwrap();
-    wait_until("unattended MCP probe run completed", || {
-        host.automations.get_run(&run.id).is_some_and(|r| r.status == AutomationRunStatus::Completed)
-    })
-    .await;
-    let tid = host.automations.get_run(&run.id).unwrap().task_id.unwrap();
-
-    let entries = agent_entries(&host, "main", tid.clone(), None).await.unwrap();
-    let sched_tools_text = entries
-        .iter()
-        .find_map(|e| match e {
-            ide_agent::AgentEntry::Agent { text, .. } => {
-                text.lines().find_map(|l| l.strip_prefix("MCP_TOOLS=").map(str::to_owned))
-            }
-            _ => None,
-        })
-        .expect("expected MCP_TOOLS in scheduled run entries");
-    let sched_tools: Vec<String> = serde_json::from_str(&sched_tools_text).unwrap();
-    assert!(sched_tools.iter().any(|t| t == "list_automations"));
-    assert!(
-        !sched_tools.iter().any(|t| t == "save_automation" || t == "control_automation" || t == "schedule_next_run"),
-        "scheduled run with allow_agent_schedule=false must hide save/control/schedule_next_run: {sched_tools:?}"
-    );
-    let agent_reply = entries
-        .iter()
-        .find_map(|e| match e {
-            ide_agent::AgentEntry::Agent { text, .. } => {
-                text.lines().find_map(|l| l.strip_prefix("MCP_RESULTS=").map(str::to_owned))
-            }
-            _ => None,
-        })
-        .unwrap_or_else(|| panic!("expected MCP_RESULTS in entries: {entries:?}"));
-    let results: serde_json::Value = serde_json::from_str(&agent_reply).unwrap();
-
-    // `results[0]` is `list_automations` -> succeeded (`isError: false`, lists `Seed Automation`).
-    assert_eq!(results[0]["result"]["isError"], false, "list_automations should succeed: {results}");
-    assert_eq!(results[0]["result"]["structuredContent"]["total"], 1);
-    // `results[1]` is `save_automation` -> refused by recursive-run guard (`isError: true`)!
-    assert_eq!(results[1]["result"]["isError"], true, "save_automation must fail during scheduled run: {results}");
-    let err_text = results[1]["result"]["content"][0]["text"].as_str().unwrap_or_default();
-    assert!(
-        err_text.contains("Unattended scheduled runs cannot create"),
-        "expected recursive schedule refusal, got: {err_text}"
-    );
-    // `results[2]` is `schedule_next_run` while `allow_agent_schedule == false` -> refused!
-    assert_eq!(results[2]["result"]["isError"], true, "schedule_next_run must fail when allow_agent_schedule is false");
-    let self_err = results[2]["result"]["content"][0]["text"].as_str().unwrap_or_default();
-    assert!(self_err.contains("does not allow unattended self-scheduling"), "unexpected error: {self_err}");
-    assert_eq!(host.automations.list(Some(&root)).len(), 1, "no recursive automation may have been created");
-    assert!(
-        !events.lock().unwrap().iter().any(|(_, e)| matches!(e, ide_core::IdeEvent::McpRequest { .. })),
-        "recursive scheduled call must be rejected before opening any McpRequest dialog"
-    );
-
-    // 2. Now send a human INTERACTIVE prompt on the exact same `tid`:
-    //    `save_automation` prompts `McpUiRequest::Confirm` in `"main"` and succeeds once allowed!
-    events.lock().unwrap().clear();
-    ide_host::ops::agent::agent_prompt(
-        &host,
-        "main",
-        tid.clone(),
-        AgentPrompt { text: "try-mcp-automation interactive".into(), ..Default::default() },
-        false,
-    )
-    .await
-    .unwrap();
-
-    // Wait for `McpRequest` confirm dialog to appear in `"main"` and approve it!
-    let mut confirm_id = None;
-    for _ in 0..400 {
-        if let Some(id) = events.lock().unwrap().iter().rev().find_map(|(w, e)| match e {
-            ide_core::IdeEvent::McpRequest { id, .. } if w == "main" => Some(*id),
-            _ => None,
-        }) {
-            confirm_id = Some(id);
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    let confirm_id = confirm_id.expect("interactive turn must trigger McpRequest confirm dialog");
-    tokio::time::sleep(Duration::from_millis(30)).await;
-    host.mcp_requests.answer("main", confirm_id, true, None).unwrap();
-
-    wait_until("interactive turn finishes creating second automation", || {
-        host.automations.list(Some(&root)).len() == 2
-            && host
-                .project("main")
-                .unwrap()
-                .agents
-                .task_snapshot(&tid)
-                .is_some_and(|t| t.status == ide_agent::AgentStatus::Ready)
-    })
-    .await;
-
-    let snap = project.agents.task_observability_snapshot(&tid).unwrap();
-    let save_inv = snap
-        .ide_mcp_invocations
-        .iter()
-        .find(|inv| inv.tool_name == "save_automation" && inv.ok)
-        .expect("server-side ledger must record save_automation invocation");
-    assert!(
-        save_inv.confirm_wait_ms >= 20,
-        "built-in save_automation must record confirm_wait_ms >= 20ms, got {}",
-        save_inv.confirm_wait_ms
-    );
-
-    let interactive_mcp_entries = agent_entries(&host, "main", tid.clone(), None).await.unwrap();
-    let interactive_tools_text = interactive_mcp_entries
-        .iter()
-        .rev()
-        .find_map(|e| match e {
-            ide_agent::AgentEntry::Agent { text, .. } => {
-                text.lines().find_map(|l| l.strip_prefix("MCP_TOOLS=").map(str::to_owned))
-            }
-            _ => None,
-        })
-        .expect("expected MCP_TOOLS in interactive turn");
-    let interactive_tools: Vec<String> = serde_json::from_str(&interactive_tools_text).unwrap();
-    assert!(interactive_tools.iter().any(|t| t == "save_automation"));
-    assert!(interactive_tools.iter().any(|t| t == "control_automation"));
-    assert!(
-        !interactive_tools.iter().any(|t| t == "schedule_next_run"),
-        "interactive turn must hide schedule_next_run"
-    );
-
-    // 3. Recurring `Daily` automation (`allow_agent_schedule: true`):
-    //    - `schedule_next_run` stores a ONE-TIME override (`nextRunOverrideMs` + `nextPromptOverride`)
-    //      WITHOUT mutating `trigger` or `prompt`.
-    //    - Consuming the override -> calling `done: true` clears the override and lets the regular
-    //      `Daily` schedule and original `prompt` continue untouched!
-    //    - Interactive user turns on that exact same automation's `SameTask` thread (`active_automation_id == None`)
-    //      AND spoofed `OPENIDEA_MCP_NONCE` values (such as passing the known `taskId`!) are REJECTED!
-    let t_daily = 1_796_300_000_000u64;
-    host.automations.set_clock_override_ms(t_daily);
-    let daily_auto = agent_automation_save(
-        &host,
-        "main",
-        SaveAutomationInput {
-            id: None,
-            name: "Daily Triage With Follow-up".into(),
-            enabled: true,
-            prompt: AgentPrompt { text: "game-chain-step-98".into(), ..Default::default() },
-            workspace: AutomationWorkspace::Project {
-                root: IpcPath(root.clone()),
-                isolation: Isolation::Local,
-                base: None,
-                auto_clean_worktree: true,
-            },
-            continuity: AutomationContinuity::SameTask,
-            provider: "mock-acp".into(),
-            config: vec![],
-            permissions: AutomationPermissionMode::AllowAll,
-            mcp_overrides: Default::default(),
-            skill_overrides: Default::default(),
-            memory_overrides: None,
-            trigger: AutomationTrigger::Daily { hour: 9, minute: 0, time_zone: "UTC".into() },
-            allow_agent_schedule: true,
-            clear_override: false,
-            misfire_policy: None,
-            disable_after_ms: None,
-            max_runs: None,
-        },
-    )
-    .await
-    .unwrap();
-    let day1_due = daily_auto.next_run_ms.unwrap() as u64;
-
-    // Fire Day 1 `09:00 UTC` -> runs `"game-chain-step-98"` -> calls `schedule_next_run(delayMinutes: 15, prompt: "game-chain-step-99")`.
-    host.automations.set_clock_override_ms(day1_due + 1_000);
-    host.automations.clone().tick_once(&host).await;
-    wait_until("daily_auto Run #1 set one-time override without clobbering trigger/prompt", || {
-        host.automations.get(&daily_auto.id).is_some_and(|a| a.run_count == 1 && a.next_run_override_ms.is_some())
-            && host.automations.in_flight_claim_counts() == (0, 0)
-    })
-    .await;
-
-    let after_daily_r1 = host.automations.get(&daily_auto.id).unwrap();
-    assert_eq!(
-        after_daily_r1.trigger,
-        AutomationTrigger::Daily { hour: 9, minute: 0, time_zone: "UTC".into() },
-        "schedule_next_run must NOT overwrite configured Daily trigger"
-    );
-    assert_eq!(
-        after_daily_r1.prompt.text, "game-chain-step-98",
-        "schedule_next_run must NOT overwrite configured base prompt"
-    );
-    assert_eq!(after_daily_r1.next_prompt_override.as_deref(), Some("game-chain-step-99"));
-    assert_eq!(after_daily_r1.next_run_override_ms, Some((day1_due + 1_000 + 900_000) as f64));
-    let daily_tid = after_daily_r1.last_task_id.clone().unwrap();
-    let daily_r1_entries = agent_entries(&host, "main", daily_tid.clone(), None).await.unwrap();
-    let daily_r1_tools_text = daily_r1_entries
-        .iter()
-        .find_map(|e| match e {
-            ide_agent::AgentEntry::Agent { text, .. } => {
-                text.lines().find_map(|l| l.strip_prefix("CHAIN_TOOLS=").map(str::to_owned))
-            }
-            _ => None,
-        })
-        .expect("expected CHAIN_TOOLS in daily Run #1");
-    let daily_r1_tools: Vec<String> = serde_json::from_str(&daily_r1_tools_text).unwrap();
-    assert!(
-        daily_r1_tools.iter().any(|t| t == "schedule_next_run"),
-        "scheduled run with allow_agent_schedule=true must list schedule_next_run"
-    );
-    assert!(
-        !daily_r1_tools.iter().any(|t| t == "save_automation" || t == "control_automation"),
-        "scheduled run must hide save_automation and control_automation"
-    );
-
-    // (a) Non-scheduled INTERACTIVE turn in `daily_tid` (the automation's own `SameTask`!) MUST be rejected!
-    ide_host::ops::agent::agent_prompt(
-        &host,
-        "main",
-        daily_tid.clone(),
-        AgentPrompt { text: "game-chain-step-1".into(), ..Default::default() },
-        false,
-    )
-    .await
-    .unwrap();
-    wait_until("interactive turn on daily_tid finished", || {
-        host.project("main").unwrap().agents.entries(&daily_tid, None).is_ok_and(|entries| {
-            entries
-                .iter()
-                .filter(|e| {
-                    matches!(e, ide_agent::AgentEntry::Agent { text, .. } if text.lines().any(|l| l.starts_with("CHAIN_RESULT=")))
-                })
-                .count()
-                >= 2
-        }) && host
-            .project("main")
-            .unwrap()
-            .agents
-            .task_snapshot(&daily_tid)
-            .is_some_and(|t| t.status == ide_agent::AgentStatus::Ready)
-    })
-    .await;
-    let interactive_entries = agent_entries(&host, "main", daily_tid.clone(), None).await.unwrap();
-    let last_chain_reply = interactive_entries
-        .iter()
-        .rev()
-        .find_map(|e| match e {
-            ide_agent::AgentEntry::Agent { text, .. } => {
-                text.lines().find_map(|l| l.strip_prefix("CHAIN_RESULT=").map(str::to_owned))
-            }
-            _ => None,
-        })
-        .expect("expected CHAIN_RESULT from interactive turn");
-    let interactive_res: serde_json::Value = serde_json::from_str(&last_chain_reply).unwrap();
-    assert_eq!(
-        interactive_res["result"]["isError"], true,
-        "interactive turn in an automation task must NOT be allowed to call schedule_next_run: {interactive_res}"
-    );
-    assert!(
-        interactive_res["result"]["content"][0]["text"]
-            .as_str()
-            .unwrap_or_default()
-            .contains("interactive turns cannot self-schedule")
-    );
-    // And the pending override from Run #1 is still untouched!
-    assert_eq!(
-        host.automations.get(&daily_auto.id).unwrap().next_prompt_override.as_deref(),
-        Some("game-chain-step-99")
-    );
-
-    // (b) Spoofed `OPENIDEA_MCP_NONCE` set to `daily_tid` (known from `list_automations`) MUST be rejected!
-    ide_host::ops::agent::agent_prompt(
-        &host,
-        "main",
-        daily_tid.clone(),
-        AgentPrompt { text: format!("spoof-nonce:{daily_tid}"), ..Default::default() },
-        false,
-    )
-    .await
-    .unwrap();
-    wait_until("spoofed-nonce turn finished", || {
-        host.project("main").unwrap().agents.entries(&daily_tid, None).is_ok_and(|entries| {
-            entries
-                .iter()
-                .any(|e| matches!(e, ide_agent::AgentEntry::Agent { text, .. } if text.starts_with("SPOOF_RESULT=")))
-        }) && host
-            .project("main")
-            .unwrap()
-            .agents
-            .task_snapshot(&daily_tid)
-            .is_some_and(|t| t.status == ide_agent::AgentStatus::Ready)
-    })
-    .await;
-    let spoof_entries = agent_entries(&host, "main", daily_tid.clone(), None).await.unwrap();
-    let spoof_reply = spoof_entries
-        .iter()
-        .rev()
-        .find_map(|e| match e {
-            ide_agent::AgentEntry::Agent { text, .. } if text.starts_with("SPOOF_RESULT=") => Some(text.clone()),
-            _ => None,
-        })
-        .unwrap();
-    let spoof_json: serde_json::Value = serde_json::from_str(spoof_reply.trim_start_matches("SPOOF_RESULT=")).unwrap();
-    assert_eq!(spoof_json["result"]["isError"], true, "spoofed nonce must fail: {spoof_json}");
-    assert!(
-        spoof_json["result"]["content"][0]["text"]
-            .as_str()
-            .unwrap_or_default()
-            .contains("invalid or expired MCP session nonce")
-    );
-
-    // (c) Advance `+15m` -> Override Run #2 fires with `"game-chain-step-99"`, which calls `schedule_next_run(done: true)`:
-    //     Override is cleared AND the original `Daily 09:00 UTC` schedule + `"game-chain-step-98"` prompt continue!
-    let override_due = day1_due + 1_000 + 901_000;
-    host.automations.set_clock_override_ms(override_due);
-    host.automations.clone().tick_once(&host).await;
-    wait_until("daily_auto Run #2 consumed override and resumed regular Daily schedule", || {
-        host.automations.get(&daily_auto.id).is_some_and(|a| a.run_count == 2)
-            && host.automations.in_flight_claim_counts() == (0, 0)
-    })
-    .await;
-    let after_daily_r2 = host.automations.get(&daily_auto.id).unwrap();
-    assert!(after_daily_r2.enabled, "done: true must keep recurring Daily schedule enabled");
-    assert_eq!(after_daily_r2.next_run_override_ms, None);
-    assert_eq!(after_daily_r2.next_prompt_override, None);
-    assert_eq!(after_daily_r2.trigger, AutomationTrigger::Daily { hour: 9, minute: 0, time_zone: "UTC".into() });
-    assert_eq!(after_daily_r2.prompt.text, "game-chain-step-98");
-    assert!(
-        after_daily_r2.next_run_ms.is_some_and(|ms| ms > override_due as f64),
-        "regular Daily next_run_ms must be scheduled for the next day"
-    );
-    // Pause `daily_auto` so step 4 isolates the pure self-chaining headless `Manual` game bot.
-    agent_automation_set_enabled(&host, "main", daily_auto.id.clone(), false).await.unwrap();
-    let manual_run = agent_automation_run_now(&host, "main", daily_auto.id.clone()).await.unwrap();
-    wait_until("run now on the paused schedule completed", || {
-        host.automations
-            .runs(Some(&root), Some(&daily_auto.id), None, None)
-            .runs
-            .iter()
-            .any(|r| r.id == manual_run.id && r.status == AutomationRunStatus::Completed)
-    })
-    .await;
-    let paused_daily = host.automations.get(&daily_auto.id).unwrap();
-    assert!(!paused_daily.enabled);
-    assert_eq!(paused_daily.next_run_ms, None);
-    assert_eq!(paused_daily.next_run_override_ms, None);
-
-    // 4. Pure self-chaining `ChatOnly` game automation (`trigger: Manual`, `allow_agent_schedule: true`, `max_runs: Some(3)`)
-    //    running COMPLETELY HEADLESSLY (0 open project windows, zero human confirmation):
-    //    Run #1 (manual start) -> schedules Run #2 (+10m, "game-chain-step-2") ->
-    //    Run #2 -> schedules Run #3 (+15m, "game-chain-step-3") ->
-    //    Run #3 -> hits `maxRuns = 3` cap and stops cleanly while keeping `trigger == Manual` and base prompt intact!
-    let t_chain: u64 = override_due + 100_000;
-    host.automations.set_clock_override_ms(t_chain);
-    let game_bot = agent_automation_save(
-        &host,
-        "main",
-        SaveAutomationInput {
-            id: None,
-            name: "Online Farm Game Bot".into(),
-            enabled: true,
-            prompt: AgentPrompt { text: "game-chain-step-1".into(), ..Default::default() },
-            workspace: AutomationWorkspace::ChatOnly,
-            continuity: AutomationContinuity::SameTask,
-            provider: "mock-acp".into(),
-            config: vec![],
-            permissions: AutomationPermissionMode::AllowAll,
-            mcp_overrides: Default::default(),
-            skill_overrides: Default::default(),
-            memory_overrides: None,
-            trigger: AutomationTrigger::Manual,
-            allow_agent_schedule: true,
-            clear_override: false,
-            misfire_policy: None,
-            disable_after_ms: None,
-            max_runs: Some(3),
-        },
-    )
-    .await
-    .unwrap();
-
-    // Close all project windows so runs #1, #2, and #3 execute 100% headlessly!
-    host.mcp_requests.set_ready("main", false);
-    host.close_project("main");
-    assert!(host.projects().is_empty());
-    events.lock().unwrap().clear();
-
-    // --- Run #1 kicked off via headless `run_now` at `t_chain` ---
-    let _ = host.automations.clone().run_now(&host, &game_bot.id).await.unwrap();
-    wait_until("self-chaining Run #1 completed and queued override for Run #2", || {
-        host.automations.get(&game_bot.id).is_some_and(|a| {
-            a.run_count == 1
-                && a.enabled
-                && a.next_prompt_override.as_deref() == Some("game-chain-step-2")
-                && a.next_run_override_ms.is_some()
-        }) && host.automations.in_flight_claim_counts() == (0, 0)
-    })
-    .await;
-    let after_r1 = host.automations.get(&game_bot.id).unwrap();
-    assert_eq!(after_r1.trigger, AutomationTrigger::Manual, "Manual trigger must remain intact");
-    assert_eq!(after_r1.prompt.text, "game-chain-step-1", "base prompt must remain intact");
-    assert_eq!(after_r1.next_run_ms, Some((t_chain + 600_000) as f64));
-    assert!(host.automations.has_enabled_schedules(), "Manual automation with pending override counts as active");
-    assert!(
-        !events.lock().unwrap().iter().any(|(_, e)| matches!(e, ide_core::IdeEvent::McpRequest { .. })),
-        "self-chaining schedule_next_run must NEVER ask for human confirmation"
-    );
-
-    // --- Run #2 at +10m ---
-    let t_r2 = t_chain + 601_000;
-    host.automations.set_clock_override_ms(t_r2);
-    host.automations.clone().tick_once(&host).await;
-    wait_until("self-chaining Run #2 completed and queued override for Run #3", || {
-        host.automations.get(&game_bot.id).is_some_and(|a| {
-            a.run_count == 2
-                && a.enabled
-                && a.next_prompt_override.as_deref() == Some("game-chain-step-3")
-                && a.next_run_override_ms.is_some()
-        }) && host.automations.in_flight_claim_counts() == (0, 0)
-    })
-    .await;
-    let after_r2 = host.automations.get(&game_bot.id).unwrap();
-    assert_eq!(after_r2.next_run_ms, Some((t_r2 + 900_000) as f64));
-
-    // --- Run #3 at +15m (reaches `maxRuns = 3`, so `schedule_next_run` is refused and schedule disables!) ---
-    let t_r3 = t_r2 + 901_000;
-    host.automations.set_clock_override_ms(t_r3);
-    host.automations.clone().tick_once(&host).await;
-    wait_until("self-chaining Run #3 completed and respected maxRuns = 3", || {
-        host.automations.runs(None, Some(&game_bot.id), None, None).runs.len() == 3
-            && host.automations.in_flight_claim_counts() == (0, 0)
-    })
-    .await;
-    let after_r3 = host.automations.get(&game_bot.id).unwrap();
-    assert_eq!(after_r3.run_count, 3);
-    assert!(!after_r3.enabled, "automation must stop once maxRuns = 3 is reached");
-    assert_eq!(after_r3.next_run_ms, None);
-    assert_eq!(after_r3.next_run_override_ms, None);
-    assert_eq!(after_r3.next_prompt_override, None);
-
-    // Also verify `done: true` on a `Manual` self-chaining automation leaves it idle (`next_run_ms == None`,
-    // `has_enabled_schedules() == false`) while keeping `trigger == Manual` and base `prompt` intact:
-    // pause the earlier interactive hourly automation first so `done_bot` is the only candidate.
-    host.automations.pause_all(&host, None).unwrap();
-    let done_bot = host
-        .automations
-        .save(
-            &host,
-            SaveAutomationInput {
-                id: None,
-                name: "Self Stopping Manual Bot".into(),
-                enabled: true,
-                prompt: AgentPrompt { text: "game-chain-step-99".into(), ..Default::default() },
-                workspace: AutomationWorkspace::ChatOnly,
-                continuity: AutomationContinuity::NewTask,
-                provider: "mock-acp".into(),
-                config: vec![],
-                permissions: AutomationPermissionMode::AllowAll,
-                mcp_overrides: Default::default(),
-                skill_overrides: Default::default(),
-                memory_overrides: None,
-                trigger: AutomationTrigger::Manual,
-                allow_agent_schedule: true,
-                clear_override: false,
-                misfire_policy: None,
-                disable_after_ms: None,
-                max_runs: None,
-            },
-        )
-        .unwrap();
-    host.automations.set_clock_override_ms(t_r3 + 6_000);
-    let _ = host.automations.clone().run_now(&host, &done_bot.id).await.unwrap();
-    wait_until("done_bot finished and left Manual automation idle", || {
-        host.automations.get(&done_bot.id).is_some_and(|a| {
-            a.run_count == 1
-                && a.next_run_ms.is_none()
-                && a.next_run_override_ms.is_none()
-                && a.prompt.text == "game-chain-step-99"
-        }) && host.automations.in_flight_claim_counts() == (0, 0)
-    })
-    .await;
-    assert!(!host.automations.has_enabled_schedules(), "Manual automation after done: true must be idle");
-
-    host.mcp.stop(&host);
-    host.automations.stop();
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn oneshot_self_chaining_and_override_preservation_on_edit() {
-    let tmp = tempfile::tempdir().unwrap();
-    let base = ide_core::canonicalize(tmp.path()).unwrap_or_else(|_| tmp.path().to_path_buf());
-    let server_bin = PathBuf::from(env!("CARGO_BIN_EXE_openidea-server"));
-    let (host, root) = setup_host_and_repo(&base);
-
-    host.global_settings.set(SettingsScope::Global, "agents.newTaskApprovals", serde_json::json!("bypass")).unwrap();
-    host.global_settings.set(SettingsScope::Global, "mcpServer.enabled", serde_json::json!(true)).unwrap();
-    host.global_settings.set(SettingsScope::Global, "mcpServer.fixedPort", serde_json::json!(false)).unwrap();
-    host.mcp.apply(&host);
-    host.set_mcp_executable(Some(server_bin.clone()));
-    let project = host.project("main").unwrap();
-    project.agents.set_mcp_executable_hook(Box::new({
-        let server_bin = server_bin.clone();
-        move || Some(server_bin.clone())
-    }));
-    let script_path = base.join("mock-acp.mjs");
-    project
-        .agents
-        .save_custom_agent(CustomAgentInput {
-            id: "mock-acp-mcp".into(),
-            name: "Mock ACP MCP".into(),
-            base: None,
-            command: "node".into(),
-            args: vec![script_path.to_string_lossy().into_owned()],
-            env: std::collections::BTreeMap::from([(
-                "OPENIDEA_SERVER_HOME".to_owned(),
-                base.to_string_lossy().into_owned(),
-            )]),
-            icon: None,
-            icon_dark: None,
-        })
-        .unwrap();
-    project.agents.reload_providers();
-
-    let t0: u64 = 1_796_300_000_000;
-    host.automations.set_clock_override_ms(t0);
-
-    // 1. OneShot + allow_agent_schedule: true seed chains Run #1 -> Run #2, survives non-schedule edit
-    //    even after the seed timestamp is in the past, then auto-disables once Run #2 finishes without rescheduling!
-    let seed_ms = (t0 + 300_000) as f64;
-    let oneshot_chain = agent_automation_save(
-        &host,
-        "main",
-        SaveAutomationInput {
-            id: None,
-            name: "Canary Seed".into(),
-            enabled: true,
-            prompt: AgentPrompt { text: "game-chain-step-50".into(), ..Default::default() },
-            workspace: AutomationWorkspace::Project {
-                root: IpcPath(root.clone()),
-                isolation: Isolation::Local,
-                base: None,
-                auto_clean_worktree: false,
-            },
-            continuity: AutomationContinuity::SameTask,
-            provider: "mock-acp-mcp".into(),
-            config: vec![],
-            permissions: AutomationPermissionMode::AllowAll,
-            mcp_overrides: Default::default(),
-            skill_overrides: Default::default(),
-            memory_overrides: None,
-            trigger: AutomationTrigger::OneShot { run_at_ms: seed_ms },
-            allow_agent_schedule: true,
-            clear_override: false,
-            misfire_policy: None,
-            disable_after_ms: None,
-            max_runs: None,
-        },
-    )
-    .await
-    .unwrap();
-
-    // Advance past seed timestamp -> Run #1 fires and schedules Run #2 (+10m, "finish-without-reschedule")
-    let t1 = t0 + 301_000;
-    host.automations.set_clock_override_ms(t1);
-    host.automations.clone().tick_once(&host).await;
-    wait_until("OneShot Run #1 scheduled follow-up override without disabling", || {
-        host.automations.get(&oneshot_chain.id).is_some_and(|a| {
-            a.run_count == 1
-                && a.enabled
-                && a.next_run_override_ms.is_some()
-                && a.next_prompt_override.as_deref() == Some("finish-without-reschedule")
-        }) && host.automations.in_flight_claim_counts() == (0, 0)
-    })
-    .await;
-    let after_r1 = host.automations.get(&oneshot_chain.id).unwrap();
-    let expected_override_ms = after_r1.next_run_override_ms.unwrap();
-    assert_eq!(after_r1.next_run_ms, Some(expected_override_ms));
-    assert!(host.automations.has_enabled_schedules());
-    // SameTask rolling sessions use the clean automation name (no baked "(#1)" suffix).
-    let rolling_tid = after_r1.last_task_id.as_deref().expect("SameTask should record last_task_id");
-    assert_eq!(host.project("main").unwrap().agents.task_snapshot(rolling_tid).unwrap().title, "Canary Seed");
-
-    // Edit non-schedule fields (name + model config) while seed_ms is now in the past -> MUST succeed AND preserve override!
-    let edited_oneshot = agent_automation_save(
-        &host,
-        "main",
-        SaveAutomationInput {
-            id: Some(oneshot_chain.id.clone()),
-            name: "Canary Seed (Updated)".into(),
-            enabled: true,
-            prompt: after_r1.prompt.clone(),
-            workspace: after_r1.workspace.clone(),
-            continuity: after_r1.continuity,
-            provider: after_r1.provider.clone(),
-            config: vec![ide_agent::AgentConfigChoice { id: "model".into(), value: "mock-fast".into() }],
-            permissions: after_r1.permissions,
-            mcp_overrides: after_r1.mcp_overrides.clone(),
-            skill_overrides: after_r1.skill_overrides.clone(),
-            memory_overrides: after_r1.memory_overrides.clone(),
-            trigger: after_r1.trigger.clone(),
-            allow_agent_schedule: true,
-            clear_override: false,
-            misfire_policy: None,
-            disable_after_ms: None,
-            max_runs: None,
-        },
-    )
-    .await
-    .unwrap();
-    assert_eq!(edited_oneshot.name, "Canary Seed (Updated)");
-    assert_eq!(edited_oneshot.next_run_override_ms, Some(expected_override_ms));
-    assert_eq!(edited_oneshot.next_prompt_override.as_deref(), Some("finish-without-reschedule"));
-    assert_eq!(edited_oneshot.next_run_ms, Some(expected_override_ms));
-
-    // Advance past override -> Run #2 executes "finish-without-reschedule" (no schedule_next_run call) -> auto-disables!
-    let t2 = expected_override_ms as u64 + 1_000;
-    host.automations.set_clock_override_ms(t2);
-    host.automations.clone().tick_once(&host).await;
-    wait_until("OneShot Run #2 completed without rescheduling and auto-disabled", || {
-        host.automations.get(&oneshot_chain.id).is_some_and(|a| {
-            a.run_count == 2 && !a.enabled && a.next_run_ms.is_none() && a.next_run_override_ms.is_none()
-        }) && host.automations.in_flight_claim_counts() == (0, 0)
-    })
-    .await;
-    assert!(!host.automations.has_enabled_schedules());
-
-    // 2. OneShot + allow_agent_schedule calling `done: true` disables immediately, and regular OneShot
-    //    (`allow_agent_schedule: false`) still disables immediately on fire.
-    let done_seed_ms = (t2 + 120_000) as f64;
-    let oneshot_done = agent_automation_save(
-        &host,
-        "main",
-        SaveAutomationInput {
-            id: None,
-            name: "OneShot Explicit Done".into(),
-            enabled: true,
-            prompt: AgentPrompt { text: "game-chain-step-99".into(), ..Default::default() },
-            workspace: AutomationWorkspace::ChatOnly,
-            continuity: AutomationContinuity::SameTask,
-            provider: "mock-acp-mcp".into(),
-            config: vec![],
-            permissions: AutomationPermissionMode::AllowAll,
-            mcp_overrides: Default::default(),
-            skill_overrides: Default::default(),
-            memory_overrides: None,
-            trigger: AutomationTrigger::OneShot { run_at_ms: done_seed_ms },
-            allow_agent_schedule: true,
-            clear_override: false,
-            misfire_policy: None,
-            disable_after_ms: None,
-            max_runs: None,
-        },
-    )
-    .await
-    .unwrap();
-    let regular_oneshot = agent_automation_save(
-        &host,
-        "main",
-        SaveAutomationInput {
-            id: None,
-            name: "Regular OneShot".into(),
-            enabled: true,
-            prompt: AgentPrompt { text: "plain-run".into(), ..Default::default() },
-            workspace: AutomationWorkspace::ChatOnly,
-            continuity: AutomationContinuity::NewTask,
-            provider: "mock-acp".into(),
-            config: vec![],
-            permissions: AutomationPermissionMode::AllowAll,
-            mcp_overrides: Default::default(),
-            skill_overrides: Default::default(),
-            memory_overrides: None,
-            trigger: AutomationTrigger::OneShot { run_at_ms: done_seed_ms },
-            allow_agent_schedule: false,
-            clear_override: false,
-            misfire_policy: None,
-            disable_after_ms: None,
-            max_runs: None,
-        },
-    )
-    .await
-    .unwrap();
-    let t3 = t2 + 121_000;
-    host.automations.set_clock_override_ms(t3);
-    host.automations.clone().tick_once(&host).await;
-    wait_until("both OneShot automations finished and disabled", || {
-        host.automations.get(&oneshot_done.id).is_some_and(|a| a.run_count == 1 && !a.enabled)
-            && host.automations.get(&regular_oneshot.id).is_some_and(|a| a.run_count == 1 && !a.enabled)
-            && host.automations.in_flight_claim_counts() == (0, 0)
-    })
-    .await;
-
-    // 3. Recurring Daily automation: non-schedule edit preserves override; clearOverride / trigger change /
-    //    disabling allowAgentSchedule each clear the override and fall back to the base trigger.
-    let daily = agent_automation_save(
-        &host,
-        "main",
-        SaveAutomationInput {
-            id: None,
-            name: "Daily Fallback".into(),
-            enabled: true,
-            prompt: AgentPrompt { text: "game-chain-step-98".into(), ..Default::default() },
-            workspace: AutomationWorkspace::ChatOnly,
-            continuity: AutomationContinuity::SameTask,
-            provider: "mock-acp-mcp".into(),
-            config: vec![],
-            permissions: AutomationPermissionMode::AllowAll,
-            mcp_overrides: Default::default(),
-            skill_overrides: Default::default(),
-            memory_overrides: None,
-            trigger: AutomationTrigger::Daily { hour: 8, minute: 30, time_zone: "UTC".into() },
-            allow_agent_schedule: true,
-            clear_override: false,
-            misfire_policy: None,
-            disable_after_ms: None,
-            max_runs: None,
-        },
-    )
-    .await
-    .unwrap();
-    let daily_due = daily.next_run_ms.unwrap() as u64 + 1_000;
-    host.automations.set_clock_override_ms(daily_due);
-    host.automations.clone().tick_once(&host).await;
-    wait_until("Daily Run #1 created agent override", || {
-        host.automations.get(&daily.id).is_some_and(|a| a.run_count == 1 && a.next_run_override_ms.is_some())
-            && host.automations.in_flight_claim_counts() == (0, 0)
-    })
-    .await;
-    let with_ov = host.automations.get(&daily.id).unwrap();
-    let ov_ms = with_ov.next_run_override_ms.unwrap();
-
-    // (a) Non-schedule edit preserves override
-    let kept = agent_automation_save(
-        &host,
-        "main",
-        SaveAutomationInput {
-            id: Some(daily.id.clone()),
-            name: "Daily Fallback (Renamed)".into(),
-            enabled: true,
-            prompt: with_ov.prompt.clone(),
-            workspace: with_ov.workspace.clone(),
-            continuity: with_ov.continuity,
-            provider: with_ov.provider.clone(),
-            config: vec![ide_agent::AgentConfigChoice { id: "model".into(), value: "mock-fast".into() }],
-            permissions: with_ov.permissions,
-            mcp_overrides: with_ov.mcp_overrides.clone(),
-            skill_overrides: with_ov.skill_overrides.clone(),
-            memory_overrides: with_ov.memory_overrides.clone(),
-            trigger: with_ov.trigger.clone(),
-            allow_agent_schedule: true,
-            clear_override: false,
-            misfire_policy: None,
-            disable_after_ms: None,
-            max_runs: None,
-        },
-    )
-    .await
-    .unwrap();
-    assert_eq!(kept.next_run_override_ms, Some(ov_ms), "non-schedule edit must preserve override");
-    assert_eq!(kept.next_prompt_override.as_deref(), Some("game-chain-step-99"));
-    assert_eq!(kept.next_run_ms, Some(ov_ms));
-
-    // (b) Explicit `clear_override: true` drops override and restores base Daily schedule
-    let cleared = agent_automation_save(
-        &host,
-        "main",
-        SaveAutomationInput {
-            id: Some(daily.id.clone()),
-            name: kept.name.clone(),
-            enabled: true,
-            prompt: kept.prompt.clone(),
-            workspace: kept.workspace.clone(),
-            continuity: kept.continuity,
-            provider: kept.provider.clone(),
-            config: kept.config.clone(),
-            permissions: kept.permissions,
-            mcp_overrides: kept.mcp_overrides.clone(),
-            skill_overrides: kept.skill_overrides.clone(),
-            memory_overrides: kept.memory_overrides.clone(),
-            trigger: kept.trigger.clone(),
-            allow_agent_schedule: true,
-            clear_override: true,
-            misfire_policy: None,
-            disable_after_ms: None,
-            max_runs: None,
-        },
-    )
-    .await
-    .unwrap();
-    assert_eq!(cleared.next_run_override_ms, None);
-    assert_eq!(cleared.next_prompt_override, None);
-    assert!(cleared.next_run_ms.is_some_and(|ms| ms > ov_ms), "next_run_ms must fall back to Daily 08:30");
-
-    host.mcp.stop(&host);
-    host.automations.stop();
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn local_host_keep_alive_respects_keep_alive_setting_without_auto_start_service() {
     struct HostGuard(Arc<Host>);
     impl Drop for HostGuard {
@@ -3545,7 +2493,7 @@ async fn local_host_keep_alive_respects_keep_alive_setting_without_auto_start_se
     }
 
     let tmp = tempfile::tempdir().unwrap();
-    let base = ide_core::canonicalize(tmp.path()).unwrap_or_else(|_| tmp.path().to_path_buf());
+    let base = dunce::canonicalize(tmp.path()).unwrap_or_else(|_| tmp.path().to_path_buf());
     let (host, root) = setup_host_and_repo(&base);
     let _guard = HostGuard(host.clone());
 

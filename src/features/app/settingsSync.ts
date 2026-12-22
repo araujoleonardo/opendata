@@ -9,7 +9,6 @@ import { useProject } from "@/platform/project";
 import { tx } from "@/platform/i18n";
 import { notifications } from "@/workbench/contributions";
 import { ask } from "@/workbench/messages";
-import { pickItems } from "@/workbench/inputDialogs";
 import { exportedStorage, isExported } from "./projectActions";
 
 /** localStorage keys by sync category; everything else exported with the settings is `ui`. */
@@ -67,91 +66,8 @@ async function chooseMode(): Promise<SettingsSyncMode | null> {
   return button === "merge" || button === "replaceLocal" || button === "replaceRemote" ? button : null;
 }
 
-/** The plugins installed here (`id → name`), not development or linked ones. */
-async function installedPlugins(): Promise<Record<string, string>> {
-  const { plugins } = await call(commands.pluginList());
-  return Object.fromEntries(plugins.filter((p) => p.source === "installed").map((p) => [p.id, p.name]));
-}
-
 async function syncRequest() {
-  const plugins = await installedPlugins();
-  markPluginsHandled(Object.keys(plugins));
-  return { ...syncedStorage(), plugins };
-}
-
-/** Plugins the user answered an offer for, or had installed here: never offered again. */
-const HANDLED_PLUGINS = "openidea.settingsSync.handledPlugins";
-
-function handledPlugins(storage: Storage): string[] {
-  try {
-    const saved: unknown = JSON.parse(storage.getItem(HANDLED_PLUGINS) ?? "[]");
-    return Array.isArray(saved) ? saved.filter((id): id is string => typeof id === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-export function pendingPlugins(ids: string[], storage: Storage = localStorage): string[] {
-  const handled = handledPlugins(storage);
-  return ids.filter((id) => !handled.includes(id));
-}
-
-export function markPluginsHandled(ids: string[], storage: Storage = localStorage) {
-  const fresh = pendingPlugins(ids, storage);
-  if (fresh.length) storage.setItem(HANDLED_PLUGINS, JSON.stringify([...handledPlugins(storage), ...fresh]));
-}
-
-/** What the last offer of this run listed, so automatic syncs don't repeat it. */
-let lastOffer = "";
-
-/**
- * Offers every pending plugin of `elsewhere` that the marketplace can install here, named as
- * the marketplace names it (the repository's names are not trusted). One stays pending until
- * the user answers: closing the notification, or losing it, does not count.
- */
-export async function offerPlugins(elsewhere: string[], auto: boolean) {
-  const pending = pendingPlugins(elsewhere);
-  if (!pending.length) return;
-  let listing;
-  try {
-    listing = await call(commands.pluginMarket(true)).catch(() => call(commands.pluginMarket(false)));
-  } catch {
-    return;
-  }
-  const available = listing.filter((p) => pending.includes(p.id) && p.compatible && !p.installed);
-  // What can't be installed now (a stale or empty listing, another version) stays pending.
-  const ids = available.map((p) => p.id).sort();
-  if (!ids.length || (auto && ids.join() === lastOffer)) return;
-  lastOffer = ids.join();
-  const install = async () => {
-    const picked = await pickItems({
-      title: tx("Install Plugins from Other Computers"),
-      items: available.map((p) => ({ key: p.id, label: `${p.name} (${p.id})` })),
-      multiple: true,
-    });
-    if (!picked) return;
-    // The unpicked are declined; a picked one stays pending until it is installed.
-    markPluginsHandled(ids.filter((id) => !picked.includes(id)));
-    if (picked.length) void executeAction("plugins.installFromMarket", picked);
-  };
-  const pluginNames = available.map((p) => p.name).join(", ");
-  notifications().notify({
-    level: "info",
-    title: "Plugins from your other computers",
-    body: tx`Not installed here: ${pluginNames}`,
-    key: "app.settingsSyncPlugins",
-    sticky: true,
-    actions: [
-      { label: tx("Install…"), run: () => void install() },
-      {
-        label: tx("Ignore These Plugins"),
-        run: () => {
-          markPluginsHandled(ids);
-          notifications().expire?.("app.settingsSyncPlugins");
-        },
-      },
-    ],
-  });
+  return { ...syncedStorage(), plugins: {} };
 }
 
 let running = false;
@@ -165,9 +81,10 @@ async function syncSettings({ auto }: { auto: boolean }) {
   if (running) return;
   running = true;
   try {
+    let mode: SettingsSyncMode | null = null;
     let sent = await syncRequest();
     // Only Sync Now may ask for credentials; automatic syncs use saved ones.
-    let outcome = await call(commands.settingsSyncNow(sent, null, !auto));
+    let outcome = await call(commands.settingsSyncNow(sent, mode, !auto));
     if (outcome.result.needsChoice) {
       if (auto) {
         notifications().notify({
@@ -180,17 +97,15 @@ async function syncSettings({ auto }: { auto: boolean }) {
         });
         return;
       }
-      const mode = await chooseMode();
+      mode = await chooseMode();
       if (!mode) return;
       sent = await syncRequest();
-      const answer = { mode, target: outcome.result.target ?? "" };
-      outcome = await call(commands.settingsSyncNow(sent, answer, true));
+      outcome = await call(commands.settingsSyncNow(sent, mode, true));
     }
     const { result, settings } = outcome;
     if (settings) useProject.setState({ settings });
     const storageChanged = Object.keys(result.storage).length > 0;
     if (storageChanged) writeSyncedStorage(result.storage, sent, localStorage);
-    void offerPlugins(Object.keys(result.pluginsElsewhere), auto);
     if (auto && !settings && !storageChanged && !result.overwritten.length) return;
     const settingsList = result.overwritten.join(", ");
     const notes = [

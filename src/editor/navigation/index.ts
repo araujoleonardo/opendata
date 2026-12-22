@@ -24,7 +24,6 @@ import { createTestFor, gotoTestOrSubject, type TestNavDeps } from "./gotoTest";
 import { componentFileItems } from "./componentFiles";
 import { createPythonTest } from "./pythonCreateTest";
 import { headerSourceItems, switchHeaderSource } from "./headerSource";
-import { stubRelatedItems } from "./pythonStubs";
 import { projectPythonHierarchy, pythonSuperDeps } from "./pythonHierarchy";
 import {
   baseName,
@@ -284,19 +283,6 @@ const listFiles = async (dir: string) => {
   }
 };
 
-/** Navigate › Stub / Implementation: the `.pyi` declaration of a Python one, or the reverse. */
-async function gotoStub(view: EditorView) {
-  const ctx = docOf(view);
-  if (!ctx || isVirtualUri(ctx.path)) return;
-  const line = view.state.doc.lineAt(view.state.selection.main.head).number - 1;
-  const [item] = await stubRelatedItems(ctx.doc, ctx.path, line).catch(() => []);
-  if (!item) {
-    showHint(view, tx("No stub or implementation found"), { tone: "error" });
-    return;
-  }
-  await openCodeLocation(item.path, item.line === undefined ? undefined : { line: item.line, col: item.col ?? 0 });
-}
-
 const C_FAMILY = ["c", "cpp", "objective-c", "objective-cpp"].map((id) => `editorLangId == ${id}`).join(" || ");
 
 /** Navigate › Header/Source: clangd's counterpart, else a file of the same name. */
@@ -315,11 +301,6 @@ async function gotoHeaderSource(view: EditorView) {
 export function registerNavigationActions(): () => void {
   const unregisterHeaders = registerRelatedProvider((ctx) => headerSourceItems(ctx.path, findFilesNamed));
   const unregisterComponents = registerRelatedProvider((ctx) => componentFileItems(ctx.path, ctx.text, listFiles));
-  const unregisterStubs = registerRelatedProvider(async (ctx) => {
-    const ed = editorsFor(ctx.path)[0];
-    if (!ed || ctx.language !== "python") return [];
-    return stubRelatedItems(ed.ctx.doc, ctx.path, ed.view.state.doc.lineAt(ctx.offset).number - 1);
-  });
   const unregister = registerActions([
     editorAction("navigate.gotoTest", "Test", gotoTest, { keywords: ["go to test", "test subject", "create test"] }),
     editorAction("navigate.createTest", "Create Test…", createTest, {
@@ -351,23 +332,12 @@ export function registerNavigationActions(): () => void {
       keyWhen: C_FAMILY,
       keywords: ["header", "source", "counterpart", "clangd"],
     }),
-    editorAction("navigate.pythonStub", "Stub / Implementation", gotoStub, {
-      when: `${EDITOR_WHEN} && editorLangId == python`,
-      keywords: ["go to stub", "go to implementation", "pyi", "type stub"],
-    }),
   ]);
   return () => {
     unregister();
     unregisterHeaders();
     unregisterComponents();
-    unregisterStubs();
   };
 }
 
 export { implementationGutter } from "./implementationGutter";
-export { springAopGutter } from "./springAopGutter";
-export { springEventGutter } from "./springEventGutter";
-export { recursionGutter } from "./recursionGutter";
-export { lambdaGutter } from "./lambdaGutter";
-export { springBeanGutter } from "./springBeanGutter";
-export { pythonStubGutter } from "./pythonStubs";

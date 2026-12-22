@@ -54,27 +54,13 @@ export function toolbarMenuWidth(toolbar: HTMLElement) {
   return available - preferredWidths.reduce((sum, width) => sum + Math.min(width, 8 * fontSize), 0);
 }
 
-/** Per toolbar: the cap it had before the current one, at the toolbar width it was set at. */
-const previousCaps = new WeakMap<HTMLElement, { width: number; value: string }>();
-
-export function measureLabelWidth(toolbar: HTMLElement) {
-  const width = toolbar.clientWidth;
-  if (!width) return;
+function measureLabelWidth(toolbar: HTMLElement) {
+  if (!toolbar.clientWidth) return;
   const { available, menuWidth, preferredWidths, fontSize } = toolbarSpace(toolbar);
   const limit = labelLimit(preferredWidths, available - menuWidth);
   // Below one em, the icon and tooltip identify the control more clearly than clipped text.
-  let value = limit === undefined ? "" : `${limit < fontSize ? 0 : limit}px`;
-  const current = toolbar.style.getPropertyValue(widthProperty);
-  if (current === value) return;
-  // Capping a label can move the measured widths by a pixel or two (fractional text widths), which
-  // asks for the previous cap back: settle on the narrower of the two instead of flipping every frame.
-  const previous = previousCaps.get(toolbar);
-  if (value && current && previous?.width === width && previous.value === value) {
-    value = `${Math.min(pixels(value), pixels(current))}px`;
-    if (current === value) return;
-  }
-  previousCaps.set(toolbar, { width, value: current });
-  toolbar.style.setProperty(widthProperty, value);
+  const value = limit === undefined ? "" : `${limit < fontSize ? 0 : limit}px`;
+  if (toolbar.style.getPropertyValue(widthProperty) !== value) toolbar.style.setProperty(widthProperty, value);
 }
 
 export function useToolbarLabelWidth(toolbar: HTMLElement | null) {

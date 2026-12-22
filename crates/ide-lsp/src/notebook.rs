@@ -260,11 +260,8 @@ impl LspManager {
                     compose_detected: false,
                     notebook: Some(path.to_owned()),
                     changed: std::time::Instant::now(),
-                    flutter_outline: None,
                     symbols: None,
                     closing_labels: None,
-                    semantic_tokens: None,
-                    semantic_by_range: None,
                 },
             );
             state.cells.push((cell.id.clone(), doc));

@@ -18,8 +18,6 @@ import {
 import {
   applyLspCompletion,
   callParens,
-  changesSince,
-  recentChanges,
   offersPaths,
   commitsLookup,
   completionExtension,
@@ -73,27 +71,6 @@ function item(over: Partial<CompletionItem> = {}): CompletionItem {
     ...over,
   };
 }
-
-describe("PHP construct completion documentation", () => {
-  const req = { doc: 1, path: "/p/a.php", language: "PHP", pos: 3, text: EditorState.create({ doc: "emp" }).doc };
-
-  it("documents a keyword without changing its insertion", () => {
-    const c = makeCompletion(item({ label: "empty", kind: "keyword", insertText: "empty" }), req);
-    expect(c.lsp.documentation?.value).toContain("empty(mixed $var): bool");
-    expect(c.lsp.insertText).toBe("empty");
-  });
-
-  it("preserves server documentation and leaves methods and other languages alone", () => {
-    const documentation = { kind: "markdown" as const, value: "Server documentation" };
-    expect(makeCompletion(item({ label: "empty", kind: "keyword", documentation }), req).lsp.documentation).toEqual(
-      documentation,
-    );
-    expect(makeCompletion(item({ label: "empty", kind: "method" }), req).lsp.documentation).toBeNull();
-    expect(
-      makeCompletion(item({ label: "empty", kind: "keyword" }), { ...req, language: "JavaScript" }).lsp.documentation,
-    ).toBeNull();
-  });
-});
 
 describe("toCmCompletion", () => {
   it("maps label, detail, kind and sort text", () => {
@@ -442,30 +419,6 @@ describe("applying completions", () => {
     expect(runScopeHandlers(view, new KeyboardEvent("keydown", { key: "Tab" }), "editor")).toBe(true);
     const { from, to } = view.state.selection.main;
     expect(view.state.sliceDoc(from, to)).toBe("label");
-  });
-
-  it.each([true, false])("keeps the file's keywords out of an embedded fragment (in it: %s)", async (inside) => {
-    setInvokeRoute((cmd) => Promise.resolve(cmd === "lsp_completion" ? { items: [], isIncomplete: false } : null));
-    try {
-      const { view } = setup('q = "SELECT * FROM u|";', "", [completionExtension()]);
-      const sql: CompletionSource = () => ({ from: 19, options: [{ label: "users" }] });
-      view.dispatch({
-        effects: StateEffect.appendConfig.of([
-          lspDoc.of({ doc: 1 } as EditorDocContext),
-          EditorState.languageData.of(() => [
-            { autocomplete: ["uint", "ulong"], openideaCompletion: sql },
-            ...(inside ? [{ openideaEmbeddedAt: (_: EditorState, pos: number) => pos >= 5 && pos <= 20 }] : []),
-          ]),
-        ]),
-      });
-      startCompletion(view);
-      await vi.waitFor(() => expect(currentCompletions(view.state).map((c) => c.label)).toContain("users"));
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      const labels = currentCompletions(view.state).map((c) => c.label);
-      expect(labels).toEqual(inside ? ["users"] : ["uint", "ulong", "users"]);
-    } finally {
-      setInvokeRoute(null);
-    }
   });
 
   it("leaves an item its server inserts to the server, and puts the caret after what it inserted", async () => {
@@ -877,46 +830,6 @@ describe("applying completions", () => {
     expect(view.state.doc.toString()).toBe("x.create()");
   });
 
-  // An auto-import from the previous item lands above while this item's list is open.
-  it.each([false, true])(
-    "keeps the typed text when an import was added above since the request (snippet: %s)",
-    (isSnippet) => {
-      const { view, req } = setup("let a: MyAlias;\nlet b: Rec|", "", [recentChanges]);
-      const header = 'import { MyAlias } from "./a";\n\n';
-      view.dispatch({ changes: { from: 0, insert: header } });
-      view.dispatch({
-        changes: { from: view.state.doc.length, insert: "o" },
-        selection: { anchor: view.state.doc.length + 1 },
-      });
-      const start = "let b: ".length;
-      const c = makeCompletion(
-        item({
-          label: "Record",
-          kind: "interface",
-          insertText: "Record",
-          isSnippet,
-          replaceRange: { start: { line: 1, col: start }, end: { line: 1, col: start + 3 } },
-        }),
-        req,
-      );
-      const head = view.state.selection.main.head;
-      applyLspCompletion(view, c, head - 4, head, "insert");
-      expect(view.state.doc.toString()).toBe(`${header}let a: MyAlias;\nlet b: Record`);
-      expect(view.state.selection.main.head).toBe(view.state.doc.length);
-    },
-  );
-
-  it("maps an item through edits made since its request", () => {
-    const state = EditorState.create({ doc: "ab", extensions: [recentChanges] });
-    const start = state.doc;
-    const next = state
-      .update({ changes: { from: 0, insert: "x" } })
-      .state.update({ changes: { from: 3, insert: "y" } }).state;
-    expect(changesSince(next, start)?.mapPos(2, 1)).toBe(4);
-    expect(changesSince(next, next.doc)?.empty).toBe(true);
-    expect(changesSince(next, EditorState.create({ doc: "ab" }).doc)).toBeNull();
-  });
-
   for (const mode of ["insert", "replace"] as const) {
     for (const prefix of ["", "v"]) {
       it(`${mode} leaves the caret after a field snippet accepted at root.${prefix}`, () => {
@@ -1198,42 +1111,6 @@ describe("insert parentheses", () => {
     expect(callParens(item(), line('cr"'), 0, 2)).toBeNull();
     expect(callParens(item(), line("import { cr"), 9, 11)).toBeNull();
     expect(callParens(item(), line("use crate::cr"), 11, 13)).toBeNull();
-  });
-
-  // TypeScript lists an imported function as a variable; its resolved detail shows the signature.
-  it.each([
-    ["variable", "(alias) function getFolderIdFromPath(path: string, options?: {\n}): string | null", "inside"],
-    ["variable", "(alias) function now(): Date", "after"],
-    // vtsls appends the import line.
-    ["variable", "(alias) function nowStamp(): number\nimport nowStamp", "after"],
-    ["variable", "(alias) const arrowHelper: (x: number) => number\nimport arrowHelper", "inside"],
-    ["variable", "(alias) function f<T>(x: T): T", "inside"],
-    ["constant", "const arrow: (x: number) => number", "inside"],
-    ["constant", "(alias) const log: (...args: any[]) => void", "inside"],
-    ["variable", "let run: <T extends () => void>(f: T) => void", "inside"],
-    ["property", "(property) onDone?: () => void", "after"],
-    ["field", "(property) K.handler: (e: Event) => void", "inside"],
-  ] as const)("adds them to a %s whose detail is a function: %s", (kind, detail, expected) => {
-    expect(callParens(item({ kind, detail }), line("cr"), 0, 2)).toBe(expected);
-  });
-
-  it.each([
-    ["variable", null],
-    ["variable", "(alias) class Order"],
-    ["constant", "const limit: number"],
-    ["variable", "let done: (() => void) | undefined"],
-    ["variable", "(alias) namespace Utils"],
-    ["variable", 'Add import from "@scope/lib"'],
-    ["class", "(alias) function create(): Order"],
-  ] as const)("leaves a %s with detail %s alone", (kind, detail) => {
-    expect(callParens(item({ kind, detail }), line("cr"), 0, 2)).toBeNull();
-  });
-
-  it("puts the caret after the parentheses of a TypeScript function that takes no arguments", () => {
-    expect(callParens(item({ kind: "function", detail: "function noArgs(): number" }), line("cr"), 0, 2)).toBe("after");
-    expect(callParens(item({ detail: "(method) K.stop(): void" }), line("cr"), 0, 2)).toBe("after");
-    expect(callParens(item({ detail: "(method) K.run(a: number): void" }), line("cr"), 0, 2)).toBe("inside");
-    expect(callParens(item({ detail: "(method) K.f(): void (+1 overload)" }), line("cr"), 0, 2)).toBe("inside");
   });
 });
 
@@ -1789,60 +1666,6 @@ describe("completionBackoff", () => {
     await vi.waitFor(() => expect(completionCalls).toBeGreaterThanOrEqual(3), { timeout: 2000 });
 
     view.destroy();
-  });
-});
-
-describe("incomplete completion lists", () => {
-  afterEach(() => {
-    setInvokeRoute(null);
-    clearBackoffs();
-  });
-
-  it("keeps filtering a list the server marked incomplete while typing on, then swaps in the server's newer answer", async () => {
-    const answers: { col: number; resolve: (list: unknown) => void }[] = [];
-    setInvokeRoute((cmd, args) => {
-      if (cmd === "cancel_request") return Promise.resolve(null);
-      if (cmd === "lsp_completion") {
-        const { col } = (args as { pos: { col: number } }).pos;
-        return new Promise((resolve) => answers.push({ col, resolve }));
-      }
-      return Promise.resolve(null);
-    });
-    const list = (...labels: string[]) => ({
-      isIncomplete: true,
-      items: labels.map((label) => item({ label, insertText: label, kind: "function" })),
-    });
-    const view = new EditorView({
-      state: EditorState.create({
-        doc: "",
-        extensions: [
-          lspDoc.of({ doc: 902, path: "/p/App.kt", language: "kotlin", uiMode: "Kotlin", readOnly: false }),
-          completionExtension(),
-        ],
-      }),
-      parent: document.body,
-    });
-    const type = (text: string) => {
-      const at = view.state.selection.main.head;
-      view.dispatch({ changes: { from: at, insert: text }, selection: { anchor: at + 1 }, userEvent: "input.type" });
-    };
-    const labels = () => currentCompletions(view.state).map((c) => c.label);
-    try {
-      type("m");
-      await vi.waitFor(() => expect(answers).toHaveLength(1));
-      // The server is slower than the typist: its answer for `m` arrives after `mut`.
-      type("u");
-      type("t");
-      answers[0]!.resolve(list("mutableListOf", "mutableMapOf", "maxOf"));
-      await vi.waitFor(() => expect(labels()).toEqual(["mutableListOf", "mutableMapOf"]));
-      // Meanwhile the server is asked again for `mut`; its answer replaces the list on screen.
-      await vi.waitFor(() => expect(answers.at(-1)?.col).toBe(3));
-      answers.at(-1)!.resolve(list("mutableListOf", "mutableSetOf"));
-      await vi.waitFor(() => expect(labels()).toEqual(["mutableListOf", "mutableSetOf"]));
-      expect(view.state.doc.toString()).toBe("mut");
-    } finally {
-      view.destroy();
-    }
   });
 });
 

@@ -45,9 +45,10 @@ describe("code vision author", () => {
     useProject.setState({
       settings: { general: { dateFormat: { overrideSystem: true, pattern: "yyyy/MM/dd" } } } as never,
     });
+    const middayUtc = [line("Ann", Date.UTC(2024, 5, 15, 12, 0, 0))];
     try {
-      expect(authorLabel(authorSummary(blame, 3, 3)!)).toBe("Ann 1970/01/01");
-      expect(authorTooltip(authorSummary(blame, 3, 3)!)).toBe("Last changed by Ann on 1970/01/01");
+      expect(authorLabel(authorSummary(middayUtc, 0, 0)!)).toBe("Ann 2024/06/15");
+      expect(authorTooltip(authorSummary(middayUtc, 0, 0)!)).toBe("Last changed by Ann on 2024/06/15");
     } finally {
       useProject.setState({ settings: null });
     }

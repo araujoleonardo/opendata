@@ -5,7 +5,7 @@
  */
 import { EditorView } from "@codemirror/view";
 import { lazyComponent, lazyWhen } from "@/ui";
-import { activeEditor, focusedCellEditor, openEditorPaths, registerEditorContribution } from "@/editor/api";
+import { activeEditor, focusedCellEditor, registerEditorContribution } from "@/editor/api";
 import { executeAction, registerActions } from "@/platform/actions";
 import { onFilesMoved, pendingFileMoves } from "@/platform/fileOps";
 import { call, commands, IpcError, isTauri, onIdeEvent } from "@/platform/ipc";
@@ -26,7 +26,6 @@ import {
 import { BookmarkPopupsOverlay } from "./bookmarks/BookmarkPopups";
 import { bookmarkGutter } from "./bookmarks/gutter";
 import {
-  fileBookmarksInList,
   bookmarkByMnemonic,
   hasBookmark,
   loadBookmarks,
@@ -40,7 +39,6 @@ import {
   updateBookmarks,
   useBookmarkPopups,
   useBookmarks,
-  useBookmarksHeaderMenu,
 } from "./bookmarks/store";
 import { openLocation } from "./common/open";
 import { maybeToolWindowService } from "./common/services";
@@ -161,11 +159,6 @@ function activeFileBookmarkTargets(): { path: string; dir: boolean }[] {
   return path && !isVirtualUri(path) ? [{ path, dir: false }] : [];
 }
 
-/** Files open in editor tabs that a file bookmark can point to. */
-function openTabFiles(): string[] {
-  return openEditorPaths().filter((path) => !isVirtualUri(path));
-}
-
 function jumpBookmark(dir: 1 | -1) {
   const handle = activeEditor();
   const items = useBookmarks.getState().items;
@@ -275,7 +268,6 @@ export function activate(): void | (() => void) {
       stripe: "onUse",
       component: lazyComponent(() => import("./bookmarks/BookmarksView").then((m) => m.BookmarksView)),
       headerActions: lazyComponent(() => import("./bookmarks/BookmarksView").then((m) => m.BookmarksActions)),
-      headerMenu: useBookmarksHeaderMenu,
       useBadge: () => null,
     }),
     registerToolWindow({
@@ -428,6 +420,18 @@ export function activate(): void | (() => void) {
         run: () => {
           closeAllPopups("recent");
           showRecentPopup("files");
+        },
+      },
+      {
+        id: "navigate.recentSqlFiles",
+        title: "Recent SQL Files",
+        category: "Navigate",
+        icon: "history",
+        keywords: ["database", "query console"],
+        when: "projectOpen",
+        run: () => {
+          closeAllPopups("recent");
+          showRecentPopup("sql");
         },
       },
       {
@@ -598,20 +602,6 @@ export function activate(): void | (() => void) {
         when: "projectOpen",
         run: () => {
           useBookmarkPopups.setState({ naming: {} });
-        },
-      },
-      {
-        // IDEA's BookmarkOpenTabs: the files of every open tab into a new list.
-        id: "bookmarks.bookmarkOpenTabs",
-        title: "Bookmark Open Tabs…",
-        category: "Bookmarks",
-        when: "projectOpen",
-        enabled: () => openTabFiles().length > 0,
-        run: () => {
-          const files = openTabFiles();
-          useBookmarkPopups.setState({
-            naming: { then: (id) => updateBookmarkData((d) => fileBookmarksInList(d, files, id)) },
-          });
         },
       },
       {

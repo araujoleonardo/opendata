@@ -5,7 +5,6 @@ import { EditorView } from "@codemirror/view";
 import { commands } from "@/platform/ipc";
 import { usePlatform } from "@/platform/platformInfo";
 import { EDITOR_EXTRA_DEFAULTS, type LineClipboardOptions } from "@/platform/editorSettings";
-import { isRemoteWindow } from "@/platform/remote";
 import { useWebConnection } from "@/platform/webBridge";
 import {
   clearClipboardHistory,
@@ -22,8 +21,6 @@ import {
 } from "./clipboard";
 import { markdownImages } from "./markdownImages";
 import { pasteReindentFilter } from "./prefs";
-
-vi.mock("@/platform/remote", () => ({ isRemoteWindow: vi.fn(() => false) }));
 
 const views: EditorView[] = [];
 beforeEach(() => {
@@ -65,21 +62,6 @@ for (const route of ["event", "menu", "menu unsupported", "menu rejected"]) {
       paths: ["/p/a.txt", "C:\\p\\folder", "C:\\p\\中文 文件.txt"],
       expected: "a.txt\nfolder\n中文 文件.txt",
     },
-    {
-      name: "remote window with client file paths",
-      remote: true,
-      path: "/home/dev/a.md",
-      paths: ["/Users/me/file.txt", "/Users/me/中文 文件夹"],
-      expected: "/Users/me/file.txt\n/Users/me/中文 文件夹",
-    },
-    {
-      name: "remote window with matching text flavor",
-      remote: true,
-      path: "/home/dev/a.md",
-      text: "C:\\Users\\me\\file.txt",
-      paths: ["C:/Users/me/file.txt"],
-      expected: "C:\\Users\\me\\file.txt",
-    },
     { name: "alternate extension", path: "/p/docs/a.MDX", paths: ["/p/docs/file"], expected: "[](file)" },
     { name: "empty list", paths: [], expected: "" },
     { name: "text path", text: "/p/file.txt", paths: ["/stale"], expected: "/p/file.txt" },
@@ -91,8 +73,7 @@ for (const route of ["event", "menu", "menu unsupported", "menu rejected"]) {
       paths: ["C:/p/a.txt", "C:/p/folder"],
       expected: "[](../a.txt)\n[](../folder)",
     },
-  ])(`${route}: Markdown $name`, async ({ path = "/p/docs/a.md", paths, text = "", expected, remote = false }) => {
-    vi.mocked(isRemoteWindow).mockReturnValue(remote);
+  ])(`${route}: Markdown $name`, async ({ path = "/p/docs/a.md", paths, text = "", expected }) => {
     const list = vi.spyOn(commands, "clipboardFileList").mockResolvedValue({ status: "ok", data: paths });
     const view = new EditorView({
       extensions: [clipboardDocumentPath.of(path), clipboardFilesExtension],
@@ -118,7 +99,7 @@ for (const route of ["event", "menu", "menu unsupported", "menu rejected"]) {
       await pasteEditorClipboard(view);
     }
     await vi.waitFor(() => expect(view.state.doc.toString()).toBe(expected));
-    expect(list).toHaveBeenCalledTimes(remote && text ? 0 : 1);
+    expect(list).toHaveBeenCalledTimes(1);
     if (route === "menu rejected" && /\.(md|mdx)$/i.test(path)) {
       expect(document.execCommand).toHaveBeenCalledExactlyOnceWith("paste");
     }
@@ -292,18 +273,10 @@ describe("macOS menu paste into Markdown reads the clipboard natively", () => {
     expect(document.execCommand).not.toHaveBeenCalled();
   });
 
-  it("keeps the clipboard text in a remote window, for images among other files, or when the list is unreadable", async () => {
+  it("keeps the clipboard text for images among other files, or when the list is unreadable", async () => {
     vi.spyOn(commands, "clipboardText").mockResolvedValue({ status: "ok", data: "one.txt" });
     vi.spyOn(commands, "clipboardImage").mockResolvedValue({ status: "ok", data: null });
-    const list = vi.spyOn(commands, "clipboardFileList").mockResolvedValue({ status: "ok", data: ["/p/one.txt"] });
-    vi.mocked(isRemoteWindow).mockReturnValue(true);
-    try {
-      const view = markdownView();
-      await pasteEditorClipboard(view);
-      expect(view.state.doc.toString()).toBe("one.txt");
-    } finally {
-      vi.mocked(isRemoteWindow).mockReturnValue(false);
-    }
+    const list = vi.spyOn(commands, "clipboardFileList");
     list.mockResolvedValue({ status: "ok", data: ["/p/pic.png", "/p/one.txt"] });
     const mixed = markdownView();
     await pasteEditorClipboard(mixed);
@@ -475,31 +448,6 @@ describe("line-wise paste", () => {
     expect(copy(view, "cut")).toBe("one");
     expect(view.state.doc.toString()).toBe("one\ntwo");
     expect(view.state.selection.main.head).toBe(1);
-  });
-
-  it.each([
-    { name: "one line", doc: "one\ntwo\nthree", carets: [1], heads: [4], twice: "one\none\ntwo\nthree" },
-    { name: "two lines", doc: "one\ntwo\nthree", carets: [1, 5], heads: [4, 8], twice: null },
-  ])("keeps the line breaks when $name is pasted over the lines Copy selected", ({ doc, carets, heads, twice }) => {
-    for (const run of [paste, (view: EditorView, text: string) => dispatchPaste(view, text)]) {
-      const view = make(doc, carets, [EditorState.allowMultipleSelections.of(true)]);
-      const text = copy(view);
-      expect(view.state.selection.main.empty).toBe(false);
-      run(view, text);
-      expect(view.state.doc.toString()).toBe(doc);
-      expect(view.state.selection.ranges.map((range) => range.head)).toEqual(heads);
-      if (twice === null) continue;
-      run(view, text);
-      expect(view.state.doc.toString()).toBe(twice);
-    }
-  });
-
-  it("adds no line break when a copied line replaces part of a line", () => {
-    const view = make("one\ntwo", [1]);
-    const text = copy(view);
-    view.dispatch({ selection: { anchor: 5, head: 7 } });
-    dispatchPaste(view, text);
-    expect(view.state.doc.toString()).toBe("one\ntone");
   });
 
   it("pastes a linewise copy at the caret with its line break", () => {

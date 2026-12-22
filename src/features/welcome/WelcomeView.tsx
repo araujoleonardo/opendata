@@ -1,16 +1,13 @@
 /** IntelliJ-style welcome window: brand + navigation on the left, the selected page on the right. */
 import { useEffect, useRef, useState } from "react";
-import clsx from "clsx";
 import { executeAction } from "@/platform/actions";
 import { useT, useTx } from "@/platform/i18n";
 import { isTauri } from "@/platform/ipc";
 import { useProject } from "@/platform/project";
-import { useRemoteProgress } from "@/platform/remote";
-import { stageLabel, useConnectDialog } from "@/features/remote-dev/model";
-import { Icon, IconButton, Menu, ProgressBar, Spinner, type MenuItem, Button, T } from "@/ui";
-import { useSettingsPages } from "@/workbench/contributions";
-import { ErrorBoundary, Slot } from "@/workbench/ErrorBoundary";
-import { useAppIcon } from "@/platform/appIcon";
+import { Icon, IconButton, Menu, Spinner, type MenuItem, Button, T } from "@/ui";
+import wordmark from "@/assets/opendata-wordmark.svg";
+import darkWordmark from "@/assets/opendata-wordmark-dark.svg";
+import { ConnectionsPage } from "./ConnectionsPage";
 import { CustomizePage } from "./CustomizePage";
 import { ProjectsPage } from "./ProjectsPage";
 import { loadRecent, useRecent } from "./recent";
@@ -18,17 +15,17 @@ import { cancelReopen, useSession } from "./session";
 import styles from "./Welcome.module.css";
 import { ipcPath } from "@/platform/paths";
 
-export type WelcomePage = "projects" | "customize" | "plugins";
+export type WelcomePage = "connections" | "projects" | "customize";
 
-/** Settings page id contributed by the plugins feature (embedded as Welcome › Plugins). */
-const PLUGINS_PAGE = "plugins";
-
-const PAGE_LABELS = { projects: "Projects", customize: "Customize", plugins: "Plugins" } as const;
+const PAGE_LABELS = {
+  connections: "Connections",
+  projects: "Projects",
+  customize: "Customize",
+} as const;
 
 export const GEAR_MENU: MenuItem[] = [
   { kind: "action", action: "file.settings" },
   { kind: "action", action: "settings.keymap" },
-  { kind: "action", action: "plugins.installFromDisk" },
   { kind: "separator" },
   { kind: "action", action: "help.keymapReference" },
   { kind: "action", action: "help.showLog" },
@@ -111,24 +108,16 @@ function useFolderDrop(): boolean {
   return over;
 }
 
-/** A project opening at startup or in a new window; a remote one shows how far connecting is. */
+/** A project opening at startup or in a new window. */
 function Reopening({ location }: { location: string }) {
   const tx = useTx();
-  const progress = useRemoteProgress((s) => s.progress);
   const name = location.slice(location.lastIndexOf("/") + 1);
-  const percent = progress?.fraction == null ? "" : ` ${Math.round(progress.fraction * 100)}%`;
   return (
     <div className={styles.reopening} role="status">
       <div className={styles.reopeningTitle}>
         <Spinner size={16} />
         <span>{tx`Opening ${name}…`}</span>
       </div>
-      {progress && (
-        <div className={styles.reopeningStage}>
-          <span>{tx(stageLabel(progress.stage)) + percent}</span>
-          <ProgressBar value={progress.fraction} aria-label={tx(stageLabel(progress.stage))} />
-        </div>
-      )}
       <Button size="small" onClick={cancelReopen}>
         <T>Cancel</T>
       </Button>
@@ -136,64 +125,46 @@ function Reopening({ location }: { location: string }) {
   );
 }
 
-export function WelcomeView() {
-  const logo = useAppIcon();
+export function WelcomeView({ initialPage = "connections" }: { initialPage?: WelcomePage } = {}) {
   const t = useT();
   const tx = useTx();
   const version = useRecent((s) => s.version);
   const reopening = useSession((s) => s.reopening);
-  // A remote project connecting with no dialog or list row to show it (a new window's).
-  const connecting = useRemoteProgress((s) => s.location);
-  const connectDialog = useConnectDialog((s) => s.open || s.inWindow);
-  const listOpening = useRecent((s) => s.opening);
   const opening = useProject((s) => s.opening);
-  const Plugins = useSettingsPages((s) => s.pages.get(PLUGINS_PAGE)?.component);
-  const [page, setPage] = useState<WelcomePage>("projects");
+  const [page, setPage] = useState<WelcomePage>(initialPage);
   const dropping = useFolderDrop();
-  const shown = page === "plugins" && !Plugins ? "projects" : page;
 
   useEffect(() => {
     void loadRecent();
   }, []);
 
   if (reopening) return <Reopening location={reopening} />;
-  if (connecting && !connectDialog && !listOpening) return <Reopening location={connecting} />;
 
   return (
     <div className={styles.welcome}>
       <aside className={styles.sidebar}>
         <div className={styles.brand}>
-          <img className={styles.logo} src={logo} alt="" draggable={false} />
-          <span className={styles.brandText}>
-            <span className={styles.appName}>
-              <T>OpenIDEA</T>
-            </span>
-            {version && <span className={styles.version}>{version}</span>}
+          <span className={styles.brandLogo} role="img" aria-label="OpenData">
+            <img className={styles.logo} src={wordmark} alt="" draggable={false} />
+            <img className={styles.darkLogo} src={darkWordmark} alt="" draggable={false} />
           </span>
+          {version && <span className={styles.version}>{version}</span>}
         </div>
         <p className={styles.tagline}>{t("app.about.tagline")}</p>
         <nav className={styles.nav} aria-label={tx("Welcome")}>
-          <NavItem id="projects" page={shown} onSelect={setPage} />
-          <NavItem id="customize" page={shown} onSelect={setPage} />
-          {Plugins && <NavItem id="plugins" page={shown} onSelect={setPage} />}
+          <NavItem id="connections" page={page} onSelect={setPage} />
+          <NavItem id="projects" page={page} onSelect={setPage} />
+          <NavItem id="customize" page={page} onSelect={setPage} />
         </nav>
         <div className={styles.sidebarSpacer} />
         <div className={styles.sidebarFooter}>
           <GearButton />
         </div>
       </aside>
-      <section
-        className={clsx(styles.content, shown === "plugins" && styles.contentPlugins)}
-        aria-label={tx(PAGE_LABELS[shown])}
-        aria-busy={opening || undefined}
-      >
-        {shown === "projects" && <ProjectsPage />}
-        {shown === "customize" && <CustomizePage />}
-        {shown === "plugins" && Plugins && (
-          <ErrorBoundary name="welcome plugins page">
-            <Slot component={Plugins} />
-          </ErrorBoundary>
-        )}
+      <section className={styles.content} aria-label={tx(PAGE_LABELS[page])} aria-busy={opening || undefined}>
+        {page === "connections" && <ConnectionsPage />}
+        {page === "projects" && <ProjectsPage />}
+        {page === "customize" && <CustomizePage />}
         {dropping && (
           <div className={styles.dropOverlay} aria-hidden>
             <Icon name="folder-open" size={20} />

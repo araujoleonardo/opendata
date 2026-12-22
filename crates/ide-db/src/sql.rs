@@ -361,9 +361,7 @@ pub fn completion_columns(driver: DbDriver, scope: CompletionScope) -> String {
              c.name, c.type, CASE WHEN startsWith(c.type, 'Nullable(') \
              OR startsWith(c.type, 'LowCardinality(Nullable(') THEN 'YES' ELSE 'NO' END, c.is_in_primary_key, 1, c.comment \
              FROM system.columns c JOIN system.tables t ON t.database = c.database AND t.name = c.table \
-             WHERE c.database NOT IN ('system', 'information_schema', 'INFORMATION_SCHEMA') \
-             AND t.database NOT IN ('system', 'information_schema', 'INFORMATION_SCHEMA') \
-             AND t.is_temporary = 0",
+             WHERE lower(c.database) NOT IN ('system', 'information_schema') AND t.is_temporary = 0",
             "c.database",
             "c.database, c.table, c.position",
         ),
@@ -529,41 +527,24 @@ pub(crate) fn mysql_completion_foreign_keys(names: &[&str]) -> String {
     )
 }
 
-/// [`foreign_keys`] rows of one table, each followed by the key's `on delete` and `on update`
-/// actions (`NULL` where the catalog has none: ClickHouse, Snowflake, Oracle's `on update`).
+/// [`foreign_keys`] rows of one table.
 pub fn table_foreign_keys(driver: DbDriver, schema: &str, table: &str) -> String {
     let (s, t) = (quote_literal(driver, schema), quote_literal(driver, table));
     match driver {
         DbDriver::Jdbc => unreachable!("JDBC introspection uses DatabaseMetaData"),
         DbDriver::Clickhouse | DbDriver::Snowflake => foreign_keys(driver).to_owned(),
         DbDriver::Sqlite => format!(
-            "SELECT {s}, {t}, f.id, f.\"from\", {s}, f.\"table\", f.\"to\", f.on_delete, f.on_update \
-             FROM pragma_foreign_key_list({t}, {s}) f ORDER BY f.id, f.seq"
+            "SELECT {s}, {t}, f.id, f.\"from\", {s}, f.\"table\", f.\"to\"              FROM pragma_foreign_key_list({t}, {s}) f ORDER BY f.id, f.seq"
         ),
         DbDriver::Postgres => format!(
-            "SELECT sn.nspname, sc.relname, con.conname, sa.attname, tn.nspname, tc.relname, ta.attname, \
-             con.confdeltype, con.confupdtype \
-             FROM pg_constraint con \
-             JOIN pg_class sc ON sc.oid = con.conrelid JOIN pg_namespace sn ON sn.oid = sc.relnamespace \
-             JOIN pg_class tc ON tc.oid = con.confrelid JOIN pg_namespace tn ON tn.oid = tc.relnamespace \
-             JOIN generate_series(1, current_setting('max_index_keys')::int) AS k(ord) ON k.ord <= array_upper(con.conkey, 1) \
-             JOIN pg_attribute sa ON sa.attrelid = sc.oid AND sa.attnum = con.conkey[k.ord] \
-             JOIN pg_attribute ta ON ta.attrelid = tc.oid AND ta.attnum = con.confkey[k.ord] \
-             WHERE con.contype = 'f' AND sn.nspname = {s} AND sc.relname = {t} ORDER BY 3, k.ord"
+            "SELECT sn.nspname, sc.relname, con.conname, sa.attname, tn.nspname, tc.relname, ta.attname              FROM pg_constraint con              JOIN pg_class sc ON sc.oid = con.conrelid JOIN pg_namespace sn ON sn.oid = sc.relnamespace              JOIN pg_class tc ON tc.oid = con.confrelid JOIN pg_namespace tn ON tn.oid = tc.relnamespace              JOIN generate_series(1, current_setting('max_index_keys')::int) AS k(ord) ON k.ord <= array_upper(con.conkey, 1)              JOIN pg_attribute sa ON sa.attrelid = sc.oid AND sa.attnum = con.conkey[k.ord]              JOIN pg_attribute ta ON ta.attrelid = tc.oid AND ta.attnum = con.confkey[k.ord]              WHERE con.contype = 'f' AND sn.nspname = {s} AND sc.relname = {t} ORDER BY 3, k.ord"
         ),
         DbDriver::Mysql => format!(
-            "SELECT k.table_schema, k.table_name, k.constraint_name, k.column_name, \
-             k.referenced_table_schema, k.referenced_table_name, k.referenced_column_name, r.delete_rule, r.update_rule \
-             FROM information_schema.key_column_usage k \
-             JOIN information_schema.referential_constraints r ON r.constraint_schema = k.constraint_schema \
-             AND r.table_name = k.table_name AND r.constraint_name = k.constraint_name \
-             WHERE k.referenced_table_name IS NOT NULL AND k.table_schema = {s} AND k.table_name = {t} \
-             ORDER BY k.constraint_name, k.ordinal_position"
+            "SELECT table_schema, table_name, constraint_name, column_name,              referenced_table_schema, referenced_table_name, referenced_column_name              FROM information_schema.key_column_usage WHERE referenced_table_name IS NOT NULL              AND table_schema = {s} AND table_name = {t} ORDER BY constraint_name, ordinal_position"
         ),
         DbDriver::SqlServer => format!(
             "SELECT OBJECT_SCHEMA_NAME(fk.parent_object_id), OBJECT_NAME(fk.parent_object_id), fk.name, pc.name, \
-             OBJECT_SCHEMA_NAME(fk.referenced_object_id), OBJECT_NAME(fk.referenced_object_id), rc.name, \
-             fk.delete_referential_action_desc, fk.update_referential_action_desc \
+             OBJECT_SCHEMA_NAME(fk.referenced_object_id), OBJECT_NAME(fk.referenced_object_id), rc.name \
              FROM sys.foreign_keys fk JOIN sys.foreign_key_columns fkc ON fkc.constraint_object_id = fk.object_id \
              JOIN sys.columns pc ON pc.object_id = fkc.parent_object_id AND pc.column_id = fkc.parent_column_id \
              JOIN sys.columns rc ON rc.object_id = fkc.referenced_object_id AND rc.column_id = fkc.referenced_column_id \
@@ -571,16 +552,7 @@ pub fn table_foreign_keys(driver: DbDriver, schema: &str, table: &str) -> String
             quote_literal(driver, &qualified(driver, schema, table))
         ),
         DbDriver::Oracle => format!(
-            "SELECT con.owner, con.table_name, con.constraint_name, col.column_name, \
-             rcon.owner, rcon.table_name, rcol.column_name, con.delete_rule, NULL \
-             FROM all_constraints con \
-             JOIN all_cons_columns col ON col.owner = con.owner AND col.table_name = con.table_name \
-             AND col.constraint_name = con.constraint_name \
-             JOIN all_constraints rcon ON rcon.owner = con.r_owner AND rcon.constraint_name = con.r_constraint_name \
-             JOIN all_cons_columns rcol ON rcol.owner = rcon.owner AND rcol.table_name = rcon.table_name \
-             AND rcol.constraint_name = rcon.constraint_name AND rcol.position = col.position \
-             WHERE con.constraint_type = 'R' AND con.owner = {s} AND con.table_name = {t} \
-             ORDER BY con.constraint_name, col.position"
+            "SELECT con.owner, con.table_name, con.constraint_name, col.column_name,              rcon.owner, rcon.table_name, rcol.column_name              FROM all_constraints con              JOIN all_cons_columns col ON col.owner = con.owner AND col.table_name = con.table_name              AND col.constraint_name = con.constraint_name              JOIN all_constraints rcon ON rcon.owner = con.r_owner AND rcon.constraint_name = con.r_constraint_name              JOIN all_cons_columns rcol ON rcol.owner = rcon.owner AND rcol.table_name = rcon.table_name              AND rcol.constraint_name = rcon.constraint_name              WHERE con.constraint_type = 'R' AND con.owner = {s} AND con.table_name = {t}              ORDER BY con.constraint_name, col.position"
         ),
     }
 }
@@ -1374,9 +1346,6 @@ mod tests {
         assert!(keys.contains("SELECT name, 0, expr FROM system.data_skipping_indices"));
         let completion = completion_columns(driver, CompletionScope::All);
         assert!(completion.contains("c.is_in_primary_key, 1"));
-        assert!(completion.contains("c.database NOT IN ('system', 'information_schema', 'INFORMATION_SCHEMA')"));
-        assert!(completion.contains("t.database NOT IN ('system', 'information_schema', 'INFORMATION_SCHEMA')"));
-        assert!(!completion.contains("lower(c.database)"));
         assert!(completion.contains("ORDER BY c.database, c.table, c.position LIMIT 50000"));
     }
 

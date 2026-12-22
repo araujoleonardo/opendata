@@ -43,7 +43,7 @@ struct Flow {
 impl Flow {
     async fn new(fixture: &str) -> Self {
         let tmp = tempfile::tempdir().unwrap();
-        let base = ide_core::canonicalize(tmp.path()).unwrap();
+        let base = dunce::canonicalize(tmp.path()).unwrap();
         let root = base.join(fixture);
         copy_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures").join(fixture), &root);
         git(&root, &["init", "-q", "-b", "main"]);
@@ -97,9 +97,7 @@ impl Flow {
         let paths = files.iter().map(|f| self.root.join(f)).collect();
         ops::vcs::vcs_stage(&self.host, WINDOW, paths).await.unwrap();
         let options = CommitOptions { run_hooks: true, ..Default::default() };
-        ops::vcs::vcs_commit(&self.host, WINDOW, None, message.into(), options, ide_core::RequestId::next())
-            .await
-            .unwrap()
+        ops::vcs::vcs_commit(&self.host, WINDOW, None, message.into(), options).await.unwrap()
     }
 
     async fn head(&self) -> ide_vcs::Commit {
@@ -218,7 +216,7 @@ async fn checkout_reports_a_branch_held_by_another_worktree() {
         outcome,
         ide_vcs::CheckoutOutcome::CheckedOutInWorktree {
             branch: "topic".into(),
-            path: ide_core::canonicalize(&linked).unwrap()
+            path: dunce::canonicalize(&linked).unwrap()
         }
     );
     // Nothing changed: the project is still on main.

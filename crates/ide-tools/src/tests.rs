@@ -68,65 +68,6 @@ fn unity_adapter_download_is_pinned_and_checksum_verified() {
 }
 
 #[test]
-fn bundled_lombok_replaces_legacy_installs_on_every_platform_without_downloads() {
-    for os in [Os::Mac, Os::Linux, Os::Windows] {
-        for arch in [platform::Arch::Arm64, platform::Arch::X64] {
-            let env = Env::new();
-            let legacy = env.root.join("lombok/bin/lombok.jar");
-            fs::create_dir_all(legacy.parent().unwrap()).unwrap();
-            fs::write(&legacy, b"old official agent").unwrap();
-            fs::write(env.root.join("lombok").join(MANIFEST), r#"{"version":"1.18.48"}"#).unwrap();
-            let previous = env.root.join("lombok/bin/lombok-1.18.48-openidea.3.jar");
-            fs::write(&previous, b"previous bundled agent").unwrap();
-            let tools = Tools::with_paths(env.root.clone(), OsString::new(), Platform { os, arch });
-            let info = tools.info("lombok", &[]).unwrap();
-            let path = managed_bundle(env.root.parent().unwrap(), "lombok").unwrap();
-            assert_eq!(info.status, ToolStatus::Installed);
-            assert_eq!(info.version.as_deref(), Some("1.18.48-openidea.4"));
-            assert_eq!(info.path, Some(path.clone().into()));
-            assert_eq!(path.file_name().unwrap(), "lombok-1.18.48-openidea.4.jar");
-            assert!(!info.can_install && !info.can_uninstall);
-            assert_eq!(tools.unavailable_reason(registry::find("lombok").unwrap()), None);
-            assert_eq!(fs::read(&legacy).unwrap(), b"old official agent", "other windows may still use it");
-            assert_ne!(path, previous, "new agent path must invalidate the JDT LS workspace");
-            assert_eq!(fs::read(&previous).unwrap(), b"previous bundled agent", "other windows may still use it");
-        }
-    }
-}
-
-#[test]
-fn bundled_lombok_is_available_offline_and_repairs_missing_or_corrupt_files() {
-    let env = Env::new();
-    let data = env.root.parent().unwrap();
-    let agent = managed_bundle(data, "lombok").unwrap();
-    let checksum = include_str!("../../../java/lombok/SHA256SUMS").split_whitespace().next().unwrap();
-    assert_eq!(sources::sha256_file(&agent).unwrap(), checksum);
-    for contents in [None, Some(b"incomplete jar".as_slice())] {
-        if let Some(contents) = contents {
-            fs::write(&agent, contents).unwrap();
-        } else {
-            fs::remove_file(&agent).unwrap();
-        }
-        assert_eq!(managed_bundle(data, "lombok"), Some(agent.clone()));
-        assert_eq!(sources::sha256_file(&agent).unwrap(), checksum);
-    }
-    assert_eq!(fs::read_dir(agent.parent().unwrap()).unwrap().count(), 1, "no temporary jars left behind");
-}
-
-#[test]
-fn concurrent_windows_get_the_same_complete_bundled_lombok() {
-    let env = Env::new();
-    let data = env.root.parent().unwrap();
-    std::thread::scope(|scope| {
-        let windows: Vec<_> = (0..8).map(|_| scope.spawn(|| managed_bundle(data, "lombok").unwrap())).collect();
-        let paths: Vec<_> = windows.into_iter().map(|window| window.join().unwrap()).collect();
-        assert!(paths.iter().all(|path| path == &paths[0]));
-        let checksum = include_str!("../../../java/lombok/SHA256SUMS").split_whitespace().next().unwrap();
-        assert_eq!(sources::sha256_file(&paths[0]).unwrap(), checksum);
-    });
-}
-
-#[test]
 fn version_parsing() {
     assert_eq!(parse_version("rust-analyzer 1.85.0 (4d91de4e 2025-02-17)").as_deref(), Some("1.85.0"));
     assert_eq!(
@@ -416,127 +357,6 @@ fn install_joined_after_it_finished_returns_the_result() {
     assert_eq!(info.version.as_deref(), Some("1.0"));
 }
 
-/// A slow joiner emit must not be dropped when its 256-slot queue fills; it still needs the result.
-#[test]
-fn joined_install_survives_a_full_event_queue() {
-    let slot = match install_slot("full-queue-join-slot", &CancellationToken::new()) {
-        Ok(slot) => slot,
-        Err(_) => panic!("no install is running"),
-    };
-    let ok = ToolInfo {
-        name: "test-tool".into(),
-        display_name: "Test Tool".into(),
-        kind: ToolKind::LanguageServer,
-        command: "test-tool".into(),
-        languages: vec![],
-        status: ToolStatus::Installed,
-        path: None,
-        version: Some("2.0".into()),
-        install_method: None,
-        can_install: true,
-        unavailable_reason: None,
-        can_uninstall: true,
-        install_hint: None,
-        homepage: None,
-        custom_error: None,
-        default_args: vec![],
-        default_initialization_options: None,
-        alternatives: vec![],
-        companion: false,
-    };
-    // Subscribe before the flood: broadcasting first can finish 1_000 sends before the joiner
-    // is on `listeners`, and the old drop-on-full bug never runs.
-    let joiner = {
-        let slot = slot.clone();
-        std::thread::spawn(move || {
-            join_install(&slot, &CancellationToken::new(), &|e| {
-                if matches!(e, InstallEvent::Line { .. }) {
-                    std::thread::sleep(Duration::from_millis(1));
-                }
-            })
-        })
-    };
-    let deadline = std::time::Instant::now() + Duration::from_secs(2);
-    while slot.listeners.lock().is_empty() {
-        if std::time::Instant::now() > deadline {
-            panic!("joiner did not subscribe");
-        }
-        std::thread::yield_now();
-    }
-    for i in 0..1000 {
-        slot.broadcast(InstallEvent::Line { text: format!("line {i}") });
-    }
-    // Stay "installing" long enough for a slow joiner to drain a dropped listener and
-    // mistake Disconnected for finish while `result` is still empty.
-    std::thread::sleep(Duration::from_millis(500));
-    release_install_slot("full-queue-join-slot", &slot);
-    slot.finish(Ok(ok));
-    let info = joiner.join().unwrap().unwrap();
-    assert_eq!(info.version.as_deref(), Some("2.0"));
-    match install_slot("full-queue-join-slot", &CancellationToken::new()) {
-        Ok(fresh) => release_install_slot("full-queue-join-slot", &fresh),
-        Err(_) => panic!("the finished install still holds its slot"),
-    }
-}
-
-/// Finish must still deliver the result when it lands while the joiner queue is full.
-#[test]
-fn joined_install_gets_the_result_when_finish_races_a_full_queue() {
-    let slot = match install_slot("full-queue-finish-slot", &CancellationToken::new()) {
-        Ok(slot) => slot,
-        Err(_) => panic!("no install is running"),
-    };
-    let ok = ToolInfo {
-        name: "test-tool".into(),
-        display_name: "Test Tool".into(),
-        kind: ToolKind::LanguageServer,
-        command: "test-tool".into(),
-        languages: vec![],
-        status: ToolStatus::Installed,
-        path: None,
-        version: Some("3.0".into()),
-        install_method: None,
-        can_install: true,
-        unavailable_reason: None,
-        can_uninstall: true,
-        install_hint: None,
-        homepage: None,
-        custom_error: None,
-        default_args: vec![],
-        default_initialization_options: None,
-        alternatives: vec![],
-        companion: false,
-    };
-    let joiner = {
-        let slot = slot.clone();
-        std::thread::spawn(move || {
-            join_install(&slot, &CancellationToken::new(), &|e| {
-                if matches!(e, InstallEvent::Line { .. }) {
-                    std::thread::sleep(Duration::from_millis(1));
-                }
-            })
-        })
-    };
-    let deadline = std::time::Instant::now() + Duration::from_secs(2);
-    while slot.listeners.lock().is_empty() {
-        if std::time::Instant::now() > deadline {
-            panic!("joiner did not subscribe");
-        }
-        std::thread::yield_now();
-    }
-    for i in 0..1000 {
-        slot.broadcast(InstallEvent::Line { text: format!("line {i}") });
-    }
-    release_install_slot("full-queue-finish-slot", &slot);
-    slot.finish(Ok(ok));
-    let info = joiner.join().unwrap().expect("joiner hung or lost the finish result");
-    assert_eq!(info.version.as_deref(), Some("3.0"));
-    match install_slot("full-queue-finish-slot", &CancellationToken::new()) {
-        Ok(fresh) => release_install_slot("full-queue-finish-slot", &fresh),
-        Err(_) => panic!("the finished install still holds its slot"),
-    }
-}
-
 /// Full release install through a fake `curl` that serves a local release JSON and archive.
 #[cfg(unix)]
 #[test]
@@ -813,13 +633,6 @@ printf '#!/bin/sh\necho %s\n' "$version" > "$prefix/node_modules/.bin/vue-langua
         .with_downloads(ToolDownloadSettings { vue_language_server_version: "3.1.2".into(), ..Default::default() });
     let install = |tools: &Tools| tools.install(vue::SERVER, &langs(), &CancellationToken::new(), &|_| {}).unwrap();
     let stable_info = install(&tools);
-    // The default server is installed, but neither isolated release is available yet.
-    for (selected, release) in [(&legacy, "3.0.x"), (&manual, "3.1.2")] {
-        let info = selected.info(vue::SERVER, &langs()).unwrap();
-        assert_eq!(info.status, ToolStatus::Missing);
-        let hint = info.install_hint.unwrap();
-        assert!(hint.contains(release) && !hint.contains("npm i -g"), "{hint}");
-    }
     let legacy_info = install(&legacy);
     let manual_info = install(&manual);
     assert_eq!(stable_info.version.as_deref(), Some("3.2.0"));
@@ -1144,7 +957,6 @@ fn dotnet_tool_falls_back_to_the_newest_version_the_sdk_runs() {
     assert_eq!(info.status, ToolStatus::Installed);
     assert_eq!(info.version.as_deref(), Some("0.28.0"));
     let call = fs::read_to_string(&calls).unwrap();
-    assert!(call.contains("--add-source https://api.nuget.org/v3/index.json --ignore-failed-sources"), "{call}");
     assert!(call.trim_end().ends_with("--verbosity normal --version 0.28.0"), "{call}");
     let said = events.into_inner().into_iter().any(|e| {
         matches!(e, InstallEvent::Line { text } if text == "csharp-ls 0.29.0 needs the .NET 11 SDK, found 10.0.403; installing 0.28.0, the newest version that runs on it")
@@ -1161,18 +973,6 @@ fn dotnet_tool_installs_the_latest_on_a_new_enough_sdk() {
     env.tools().install("csharp-ls", &langs(), &CancellationToken::new(), &|_| {}).unwrap();
     let call = fs::read_to_string(&calls).unwrap();
     assert!(!call.contains("--version"), "{call}");
-}
-
-#[cfg(unix)]
-#[test]
-fn dotnet_tool_install_keeps_to_the_configured_sources_when_asked() {
-    let _serial = CSHARP_LS_INSTALL.lock();
-    let env = Env::new();
-    let calls = dotnet_with_nuget(&env, "11.0.100", FAKE_TOOL_INSTALL);
-    let downloads = ToolDownloadSettings { configured_registries_only: true, ..Default::default() };
-    env.tools().with_downloads(downloads).install("csharp-ls", &langs(), &CancellationToken::new(), &|_| {}).unwrap();
-    let call = fs::read_to_string(&calls).unwrap();
-    assert!(!call.contains("--add-source"), "{call}");
 }
 
 #[cfg(unix)]
@@ -1788,30 +1588,6 @@ fn swiftlint_is_an_installable_tool_of_swift() {
 }
 
 #[test]
-fn an_npm_tsserver_plugin_is_installed_at_its_pinned_version_only() {
-    let env = Env::new();
-    let app_data = env.root.parent().unwrap();
-    let pkg = env.root.join("node_modules/@css-modules-kit/ts-plugin");
-    let status = || env.tools().info("css-modules-kit", &langs()).unwrap();
-    assert_eq!(status().status, ToolStatus::Missing);
-    assert_eq!(managed_npm_plugin(app_data, "css-modules-kit"), None);
-
-    fs::create_dir_all(&pkg).unwrap();
-    let pinned = registry::CSS_MODULES_KIT.rsplit_once('@').unwrap().1;
-    fs::write(pkg.join("package.json"), format!(r#"{{"version":"{pinned}"}}"#)).unwrap();
-    let info = status();
-    assert_eq!((info.status, info.version.as_deref()), (ToolStatus::Installed, Some(pinned)));
-    assert_eq!(info.kind, ToolKind::Plugin);
-    assert!(info.can_uninstall);
-    assert_eq!(managed_npm_plugin(app_data, "css-modules-kit"), Some(env.root.clone()));
-
-    // An older pin's copy is offered again, as the new pin.
-    fs::write(pkg.join("package.json"), r#"{"version":"0.0.1"}"#).unwrap();
-    assert_eq!(status().status, ToolStatus::Missing);
-    assert_eq!(managed_npm_plugin(app_data, "css-modules-kit"), None);
-}
-
-#[test]
 fn netcoredbg_is_installable_only_where_samsung_publishes_a_build() {
     for (os, arch, no_build) in [
         (Os::Mac, platform::Arch::Arm64, None),
@@ -1923,11 +1699,6 @@ fn netcoredbg_on_path_or_in_settings_is_used_without_a_prebuilt_release() {
     assert_eq!(info.path, Some(chosen.into()));
 }
 
-/// Install slots are per tool name and process-wide: tests installing marksman in their own
-/// environments would otherwise join each other's installs.
-#[cfg(unix)]
-static MARKSMAN_INSTALL: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
-
 /// A `marksman` release `version` served by a fake `curl`, which fails offline.
 #[cfg(unix)]
 fn serve_marksman_release(env: &Env, version: &str, online: bool) {
@@ -1969,7 +1740,6 @@ esac"#,
 #[cfg(unix)]
 #[test]
 fn a_downloaded_release_update_is_installed_by_the_next_install() {
-    let _serial = MARKSMAN_INSTALL.lock();
     let env = Env::new();
     let cancel = CancellationToken::new();
     serve_marksman_release(&env, "2024-11-20", true);
@@ -1996,7 +1766,6 @@ fn a_downloaded_release_update_is_installed_by_the_next_install() {
 #[cfg(unix)]
 #[test]
 fn a_stale_downloaded_update_is_dropped() {
-    let _serial = MARKSMAN_INSTALL.lock();
     let env = Env::new();
     let cancel = CancellationToken::new();
     serve_marksman_release(&env, "2024-12-18", true);
@@ -2083,7 +1852,6 @@ fn a_window_cannot_clean_or_write_another_windows_partial_download() {
 #[cfg(unix)]
 #[test]
 fn a_corrupt_download_leaves_the_installed_version_intact() {
-    let _serial = MARKSMAN_INSTALL.lock();
     let env = Env::new();
     let cancel = CancellationToken::new();
     serve_marksman_release(&env, "2024-11-20", true);
@@ -2095,49 +1863,4 @@ fn a_corrupt_download_leaves_the_installed_version_intact() {
     assert!(error.message.contains("checksum mismatch"));
     let out = Command::new(env.root.join("marksman/bin/marksman")).output().unwrap();
     assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "2024-11-20");
-}
-
-#[test]
-fn requires_env_marks_server_missing_until_set() {
-    let env = Env::new();
-    env.script(&env.sys, "pwsh", "echo 7.5.0");
-    let mut ls = langs();
-    let ps_idx = ls.iter().position(|l| l.id.as_str() == "powershell").unwrap();
-    assert_eq!(ls[ps_idx].language_servers[0].name, "powershell-editor-services");
-    ls[ps_idx].language_servers[0].requires_env = vec!["OPENIDEA_TEST_PSES_BUNDLE_PATH_UNSET".into()];
-
-    // Even when `pwsh` is on PATH, missing requires-env makes the server Missing (not OnPath).
-    let list = env.tools().list(&ls);
-    let info = find(&list, "powershell-editor-services");
-    assert_eq!(info.status, ToolStatus::Missing);
-    assert_eq!(info.path, None);
-    assert!(!info.can_install);
-    assert!(info.install_hint.as_deref().is_some_and(|h| h.contains("PSES_BUNDLE_PATH")));
-
-    // A custom executable path alone does not satisfy requires-env.
-    let custom_pwsh = env.sys.join(if cfg!(windows) { "pwsh.cmd" } else { "pwsh" });
-    let with_custom = env.tools().with_custom_paths(BTreeMap::from([("pwsh".into(), custom_pwsh.clone())]));
-    let list = with_custom.list(&ls);
-    let info = find(&list, "powershell-editor-services");
-    assert_eq!(info.status, ToolStatus::Missing);
-    assert_eq!(info.path, None);
-
-    // An empty value in server.env still counts as missing.
-    ls[ps_idx].language_servers[0].env.insert("OPENIDEA_TEST_PSES_BUNDLE_PATH_UNSET".into(), String::new());
-    let list = env.tools().list(&ls);
-    let info = find(&list, "powershell-editor-services");
-    assert_eq!(info.status, ToolStatus::Missing);
-    assert_eq!(info.path, None);
-
-    // Once the required env var is set in server.env, it resolves normally.
-    ls[ps_idx].language_servers[0].env.insert("OPENIDEA_TEST_PSES_BUNDLE_PATH_UNSET".into(), "/opt/pses".into());
-    let list = env.tools().list(&ls);
-    let info = find(&list, "powershell-editor-services");
-    assert_eq!(info.status, ToolStatus::OnPath);
-    assert!(info.path.is_some());
-
-    let list = with_custom.list(&ls);
-    let info = find(&list, "powershell-editor-services");
-    assert_eq!(info.status, ToolStatus::Custom);
-    assert_eq!(info.path, Some(custom_pwsh.into()));
 }

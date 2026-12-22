@@ -285,9 +285,7 @@ class ArgHintWidget extends WidgetType {
 }
 
 const quoteMarker = Decoration.replace({});
-/** A fence line hidden while the caret edits inside its block (the text stays in the draft). */
-const hiddenFenceLine = Decoration.line({ class: chipStyles.hiddenFence });
-const hiddenFence = Decoration.replace({});
+const codeLine = Decoration.line({ class: chipStyles.codeLine });
 
 interface Painted {
   decorations: DecorationSet;
@@ -313,27 +311,8 @@ function paint(state: EditorState): Painted {
     const from = doc.line(fence.open + 1).from;
     const to = doc.line(fence.close + 1).to;
     for (let n = fence.open + 1; n <= fence.close + 1; n++) coded.add(n);
-    const isPlainMarkdown = fence.info.trim() === "";
-    if (isPlainMarkdown || (head > from && head <= to)) {
-      // Hide both fence lines while the caret edits inside the block (and always for plain
-      // markdown blocks, which stay as a shaded rounded zone instead of collapsing to a card).
-      for (let n = fence.open + 1; n <= fence.close + 1; n++) {
-        const line = doc.line(n);
-        const isFence = n === fence.open + 1 || n === fence.close + 1;
-        if (isFence) {
-          decorations.push(hiddenFenceLine.range(line.from));
-          if (line.length > 0) decorations.push(hiddenFence.range(line.from, line.to));
-          continue;
-        }
-        const cls = [
-          chipStyles.codeBlock,
-          n === fence.open + 2 ? chipStyles.codeBlockFirst : "",
-          n === fence.close ? chipStyles.codeBlockLast : "",
-        ]
-          .filter(Boolean)
-          .join(" ");
-        decorations.push(Decoration.line({ class: cls }).range(line.from));
-      }
+    if (head > from && head <= to) {
+      for (let n = fence.open + 1; n <= fence.close + 1; n++) decorations.push(codeLine.range(doc.line(n).from));
       continue;
     }
     const body =
@@ -440,18 +419,4 @@ const unfoldOnBackspace = keymap.of([
 
 export function referenceExtensions(): Extension {
   return [references, commandsField, unfolded, painted, unfoldOnBackspace];
-}
-
-const autoDirectionLine = Decoration.line({ attributes: { dir: "auto" } });
-
-/** Each line takes the direction of its first strong character: Persian, Arabic or Hebrew lines run right to left. */
-export function lineDirectionExtensions(): Extension {
-  return [
-    EditorView.perLineTextDirection.of(true),
-    EditorView.decorations.compute(["doc"], (state) => {
-      const lines: Range<Decoration>[] = [];
-      for (let n = 1; n <= state.doc.lines; n++) lines.push(autoDirectionLine.range(state.doc.line(n).from));
-      return Decoration.set(lines);
-    }),
-  ];
 }

@@ -144,7 +144,7 @@ pub fn client_capabilities() -> Value {
             },
             "semanticTokens": {
                 "dynamicRegistration": false,
-                "requests": { "range": true, "full": { "delta": true } },
+                "requests": { "range": false, "full": true },
                 "tokenTypes": [
                     "namespace", "type", "class", "enum", "interface", "struct", "typeParameter",
                     "parameter", "variable", "property", "enumMember", "event", "function", "method",
@@ -368,11 +368,6 @@ impl Restriction {
         self.keys.as_ref().is_none_or(|k| k.contains(&key))
     }
 
-    /// Whether the server is used for go-to-implementation navigation (Spring bean markers too).
-    pub fn implementation(&self) -> bool {
-        self.allows("implementationProvider")
-    }
-
     /// Whether the server's `publishDiagnostics` are shown.
     pub fn diagnostics(&self) -> bool {
         self.allows("diagnosticProvider")
@@ -493,16 +488,6 @@ impl ServerCaps {
             Some(Value::Object(o)) => truthy(o.get("full")),
             _ => false,
         }
-    }
-
-    /// The server answers `textDocument/semanticTokens/range`.
-    pub fn semantic_tokens_range(&self) -> bool {
-        self.raw.pointer("/semanticTokensProvider/range").is_some_and(|v| truthy(Some(v)))
-    }
-
-    /// The server answers `textDocument/semanticTokens/full/delta`.
-    pub fn semantic_tokens_delta(&self) -> bool {
-        self.raw.pointer("/semanticTokensProvider/full/delta").and_then(Value::as_bool) == Some(true)
     }
 
     pub fn completion_triggers(&self) -> Vec<String> {

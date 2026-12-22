@@ -12,27 +12,21 @@ function Back({ close }: { close: PopupProps["onClose"] }) {
 /** On phones, search on a page and show a row's actions in a bottom sheet. */
 export function PickerPopup({
   phoneView = "page",
-  phoneBack,
-  verbatimTitle,
   ...props
-}: PopupProps & { phoneView?: "page" | "detail" | "actions"; phoneBack?: boolean; verbatimTitle?: boolean }) {
+}: PopupProps & { phoneView?: "page" | "detail" | "actions" }) {
   const phone = useFormFactor((s) => s.formFactor === "phone");
   if (!phone) return <Popup {...props} />;
   const menu = phoneView === "actions";
-  const showBack = phoneBack ?? phoneView !== "page";
-  const label = props["aria-label"];
   return (
     <Dialog
       open={props.open}
-      title={verbatimTitle && typeof label === "string" ? <>{label}</> : label}
-      aria-label={typeof label === "string" ? label : undefined}
-      buttons={menu && !showBack ? [{ label: "Close", role: "cancel" }] : undefined}
+      title={props["aria-label"]}
       onClose={() => props.onClose("escape")}
       className={menu ? undefined : styles.sheet}
       phoneBottomSheet={menu}
       dismissOnBackdrop={menu}
     >
-      {showBack && <Back close={props.onClose} />}
+      {phoneView !== "page" && <Back close={props.onClose} />}
       {props.children}
     </Dialog>
   );

@@ -47,7 +47,7 @@ export type DiffSide =
       gitlinkSource?: GitDiffSide;
     }
   /** The file at the start of an agent task, read when this diff is displayed. */
-  | { type: "agentBase"; task: string; label: string; beforeTask?: boolean }
+  | { type: "agentBase"; task: string; label: string }
   /** A Local History revision. */
   | { type: "history"; id: string; label: string };
 
@@ -127,7 +127,7 @@ export function sideKey(s: DiffSide): string {
     case "text":
       return `text:${s.label}:${textHash(s.text)}`;
     case "agentBase":
-      return s.beforeTask ? `agentBefore:${s.task}` : `agentBase:${s.task}`;
+      return `agentBase:${s.task}`;
     case "history":
       return `hist:${s.id}`;
   }
@@ -200,23 +200,6 @@ export function diffInput(data: DiffData): EditorInput {
     data,
     ...(isReviewDiff(data) && { skipReopen: true }),
   };
-}
-
-const diffWindowListeners = new Set<(input: EditorInput) => void>();
-
-/**
- * Calls `fn` with each diff this project window's diff windows show (on opening, and as F7 moves
- * along the chain), so a changes tree follows a diff there as it follows the active editor tab.
- */
-export function onDiffWindowInput(fn: (input: EditorInput) => void): () => void {
-  diffWindowListeners.add(fn);
-  return () => void diffWindowListeners.delete(fn);
-}
-
-/** A diff window of this project window now shows `data`. */
-export function diffWindowShows(data: DiffData) {
-  const input = diffInput(data);
-  for (const fn of diffWindowListeners) fn(input);
 }
 
 /** `items` as a chain: each entry knows its siblings. */
@@ -472,7 +455,6 @@ const agentBases = new WeakMap<DiffSide, { path: string; text: Promise<string | 
 export async function readDiffSide(path: string, side: DiffSide): Promise<string | null> {
   switch (side.type) {
     case "rev":
-      if (side.svn) return call(commands.svnRepositoryFileAt(side.svn.repo, side.svn.path, side.rev));
       return call(commands.vcsFileAt(side.path ?? path, side.rev));
     case "worktree": {
       const text = await readWorkingText(path);
@@ -490,12 +472,7 @@ export async function readDiffSide(path: string, side: DiffSide): Promise<string
     case "agentBase": {
       const cached = agentBases.get(side);
       if (cached?.path === path) return cached.text;
-      const req = side.beforeTask
-        ? typeof commands.agentBeforeText === "function"
-          ? call(commands.agentBeforeText(side.task, path))
-          : Promise.resolve(null)
-        : call(commands.agentBaseText(side.task, path, null));
-      const text = req.catch(() => {
+      const text = call(commands.agentBaseText(side.task, path, null)).catch(() => {
         agentBases.delete(side);
         return null;
       });

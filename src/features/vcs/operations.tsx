@@ -4,7 +4,7 @@ import { commitKey, commitRepo, type RepoCommit } from "./multiRoot";
  * cherry-pick or revert, and the Git Log commit actions (Cherry-Pick, Revert
  * Commit, Reset Current Branch to Here, New Tag, Compare with Local).
  */
-import { useEffect, useId, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useId, useMemo, useState, type RefObject } from "react";
 import type {
   ApplyCommitOptions,
   ChangedFile,
@@ -27,7 +27,6 @@ import { diffInput, openVcsDiff, vcsDiffInFront, type DiffData, type DiffSide } 
 import { confirmDialog, openDialog, promptText } from "./dialogs";
 import { KIND_COLOR, fileCount } from "./model";
 import {
-  completedText,
   describeOperation,
   emptyCherryPickFeedback,
   errorMessage,
@@ -35,7 +34,6 @@ import {
   runGitOperation,
   runGitOperationWith,
   runOp,
-  stoppedText,
   type GitOperationOptions,
 } from "./ops";
 import { resumeRebaseWithEditor } from "./rebaseEditor";
@@ -596,6 +594,14 @@ async function applyCommitSelection(commits: Commit[], kind: "cherryPick" | "rev
 
   const multiple = groups.size > 1;
   const completed: string[] = [];
+  const completedText = () => {
+    const repositories = completed.join(", ");
+    return completed.length ? tx`Completed in ${repositories}.` : "";
+  };
+  const stoppedText = (repo: string) => {
+    const name = repoName(repo);
+    return [tx`Stopped in ${name}.`, completedText()].filter(Boolean).join("\n");
+  };
   let activeRepo: string | null = null;
   let cancelled = false;
   const empty = { skip: 0, createEmpty: 0 };
@@ -625,7 +631,7 @@ async function applyCommitSelection(commits: Commit[], kind: "cherryPick" | "rev
             level: "warning",
             sticky: true,
             title: pick ? "Cherry-pick has conflicts" : "Revert has conflicts",
-            body: stoppedText(repoName(repo), completed),
+            body: stoppedText(repo),
             actions: [
               { label: "Resolve…", run: () => void conflictsInstead(repo) },
               ...stoppedActions(repo, pick ? "cherry-pick" : "revert", ""),
@@ -666,7 +672,7 @@ async function applyCommitSelection(commits: Commit[], kind: "cherryPick" | "rev
       } catch (error) {
         cancelled = isCancelled(error);
         if (cancelled || !multiple || !activeRepo) throw error;
-        throw new Error([stoppedText(repoName(activeRepo), completed), tx(errorMessage(error))].join("\n\n"), {
+        throw new Error([stoppedText(activeRepo), tx(errorMessage(error))].join("\n\n"), {
           cause: error,
         });
       }
@@ -679,7 +685,7 @@ async function applyCommitSelection(commits: Commit[], kind: "cherryPick" | "rev
       userInitiated: true,
       level: "info",
       title: "Git operation cancelled",
-      body: completedText(completed),
+      body: completedText(),
     });
   }
 }
@@ -1097,7 +1103,7 @@ export interface ComparisonFile extends ChangedFile {
   removed?: number;
 }
 
-export interface ComparisonResults {
+interface ComparisonResults {
   repositories: Array<Omit<CompareResult["repositories"][number], "files" | "revision"> & { files: ComparisonFile[] }>;
   skippedPaths: CompareResult["skippedPaths"];
 }
@@ -1155,16 +1161,6 @@ export function comparisonRevisionFiles(file: ComparisonFile): RevisionFile[] {
   return [{ path }, { path: old, from: { path: old, rev: file.revision } }];
 }
 
-/**
- * Get on the selected files. With several, untracked ones are left out: Get would move them
- * to the Trash, and its confirmation names a file only when there is one.
- */
-export function selectionRevisionFiles(files: readonly ComparisonFile[]): RevisionFile[] {
-  return (files.length > 1 ? files.filter((file) => file.kind !== "untracked") : files).flatMap(
-    comparisonRevisionFiles,
-  );
-}
-
 export function comparisonEmpty(revision: string, repositories: number): string {
   return repositories === 1
     ? tx`No changes against ${revision} in 1 repository`
@@ -1184,16 +1180,10 @@ export function ChangesBetweenDialog({
   onShowDiff,
   swapped = false,
   onSelect,
-  selected,
   onFiles,
   diffRoot,
   listOnly = false,
   fileMenu,
-  selectionMenu,
-  onSelectFiles,
-  cached,
-  onResult,
-  refreshToken,
 }: {
   from: Revision;
   to: Revision | null;
@@ -1210,51 +1200,27 @@ export function ChangesBetweenDialog({
   swapped?: boolean;
   /** Reports the selected file (the Compare tool window's Jump to Source / Swap Sides). */
   onSelect?: (file: ComparisonFile | null) => void;
-  /** The selected file, when the owner drives it (the Compare tool window follows the active diff tab). */
-  selected?: ComparisonFile | null;
   /** Reports the comparison's files in tree order (the Compare tool window's Swap Sides). */
   onFiles?: (files: readonly ComparisonFile[]) => void;
   diffRoot?: RefObject<Element | null>;
   /** Files only, each diff opening in the editor (the Compare tool window's narrow sidebar). */
   listOnly?: boolean;
-  fileMenu?: (file: ComparisonFile, diff: () => DiffData, selection: ComparisonFile[]) => MenuItem[];
-  /** The context menu of a directory or repository row, given the files under the selection. */
-  selectionMenu?: (selection: ComparisonFile[]) => MenuItem[];
-  /** Reports the files of the selected rows, those under selected directories included. */
-  onSelectFiles?: (selection: ComparisonFile[]) => void;
-  /** A last loaded comparison to show at once (the Compare tool window keeps one per tab). */
-  cached?: ComparisonResults | null;
-  /** Receives every loaded comparison so its owner can keep it. */
-  onResult?: (result: ComparisonResults) => void;
-  /** Bumped by the owner's Refresh: reloads while the shown list stays up. */
-  refreshToken?: number;
+  fileMenu?: (file: ComparisonFile, diff: () => DiffData) => MenuItem[];
 }) {
   const [repo] = useState(() => repositories?.[0] ?? (givenRepo === undefined ? currentRepo() : givenRepo));
   const [root] = useState(() => repo ?? currentRepoRoot());
-  const [result, setResultState] = useState<ComparisonResults | null>(() => cached ?? null);
+  const [result, setResult] = useState<ComparisonResults | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [ownCurrent, setOwnCurrent] = useState<ComparisonFile | null>(null);
-  const [chosen, setChosen] = useState<ComparisonFile[]>([]);
-  const [ownerDriven] = useState(() => selected !== undefined);
-  const current = ownerDriven ? (selected ?? null) : ownCurrent;
+  const [current, setCurrentState] = useState<ComparisonFile | null>(null);
   const [loads, setLoads] = useState(0);
-  const onResultRef = useRef(onResult);
-  useEffect(() => {
-    onResultRef.current = onResult;
-  }, [onResult]);
-  const skipFirstLoad = useRef(cached != null);
   const setCurrent = (file: ComparisonFile | null) => {
-    if (!ownerDriven) setOwnCurrent(file);
+    setCurrentState(file);
     onSelect?.(file);
   };
   const fromRev = from.rev;
   const toRev = to?.rev ?? null;
   const grouped = !!scope || (repositories?.length ?? 0) > 1;
   useEffect(() => {
-    if (skipFirstLoad.current) {
-      skipFirstLoad.current = false;
-      return;
-    }
     let alive = true;
     let pending = true;
     const request = nextRequestId();
@@ -1270,19 +1236,16 @@ export function ChangesBetweenDialog({
       };
     };
     const load = async () => {
-      setError(null);
       if (scope) {
         const r = await call(commands.vcsComparePaths(scope.paths, fromRev, scope.repositories, request));
         if (!alive) return;
-        const next = {
+        setResult({
           skippedPaths: r.skippedPaths,
           repositories: r.repositories.map(({ revision, files, ...repo }) => ({
             ...repo,
             files: revision ? files.map((f) => ({ ...f, root: repo.root, revision })) : [],
           })),
-        };
-        setResultState(next);
-        onResultRef.current?.(next);
+        });
         return;
       }
       const results =
@@ -1298,11 +1261,7 @@ export function ChangesBetweenDialog({
               ),
             )
           : [await compareRepo(repo, root ?? "")];
-      if (alive) {
-        const next = { repositories: results, skippedPaths: [] };
-        setResultState(next);
-        onResultRef.current?.(next);
-      }
+      if (alive) setResult({ repositories: results, skippedPaths: [] });
     };
     void load()
       .catch((e) => alive && setError(e instanceof Error ? e.message : String(e)))
@@ -1313,7 +1272,7 @@ export function ChangesBetweenDialog({
       alive = false;
       if (scope && pending) void commands.cancelRequest(request);
     };
-  }, [fromRev, toRev, repo, root, scope, repositories, loads, refreshToken]);
+  }, [fromRev, toRev, repo, root, scope, repositories, loads]);
   const files = useMemo(() => result?.repositories.flatMap((repo) => repo.files) ?? null, [result]);
   const tree = useMemo(() => {
     if (!grouped) return buildFileTree(files ?? [], (f) => f.path);
@@ -1361,13 +1320,11 @@ export function ChangesBetweenDialog({
   const showDiff = () => {
     if (current) showFileDiff(current);
   };
-  // Against the working tree only: the selected files take their content from the compared revision.
+  // Against the working tree only: the selected file takes its content from the compared revision.
   const canGet = !to && !listOnly;
-  const toGet = chosen.length ? chosen : current ? [current] : [];
   const getFile = async () => {
-    if (!toGet.length || !(await getFilesFromRevision(selectionRevisionFiles(toGet)))) return;
+    if (!current || !(await getFilesFromRevision(comparisonRevisionFiles(current)))) return;
     setCurrent(null);
-    setChosen([]);
     setLoads((n) => n + 1);
   };
   const contents = (
@@ -1411,7 +1368,6 @@ export function ChangesBetweenDialog({
           tree={tree}
           current={current}
           onSelect={setCurrent}
-          followCurrent={ownerDriven}
           diffFor={diffFor}
           renderFileIcon={listOnly && !to ? renderWorktreeFileIcon : undefined}
           getColor={(f) => KIND_COLOR[f.kind === "untracked" ? "added" : f.kind]}
@@ -1422,15 +1378,6 @@ export function ChangesBetweenDialog({
           openOnActivate={listOnly}
           onShowDiff={showFileDiff}
           fileMenu={fileMenu}
-          selectionMenu={selectionMenu}
-          onSelectFiles={
-            canGet || onSelectFiles
-              ? (files) => {
-                  if (canGet) setChosen(files);
-                  onSelectFiles?.(files);
-                }
-              : undefined
-          }
           renderDetails={(n) =>
             n.file ? (
               <>
@@ -1458,13 +1405,7 @@ export function ChangesBetweenDialog({
           <Toolbar className={styles.comparisonWindowToolbar} aria-label="Comparison actions">
             {diffButton}
             {canGet && (
-              <Button
-                variant="ghost"
-                size="small"
-                icon="download"
-                disabled={!toGet.length}
-                onClick={() => void getFile()}
-              >
+              <Button variant="ghost" size="small" icon="download" disabled={!current} onClick={() => void getFile()}>
                 Get
               </Button>
             )}
@@ -1488,7 +1429,7 @@ export function ChangesBetweenDialog({
       resizable="both"
       className={styles.comparisonDialog}
       buttons={[
-        ...(canGet ? [{ label: "Get", disabled: !toGet.length, onClick: () => void getFile() }] : []),
+        ...(canGet ? [{ label: "Get", disabled: !current, onClick: () => void getFile() }] : []),
         { label: "Show Diff", role: "default" as const, disabled: !current, onClick: showDiff },
         { label: "Close", role: "cancel" as const },
       ]}

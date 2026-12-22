@@ -4,7 +4,6 @@ import { create } from "zustand";
 import { commands, IpcError, isTauri, onIdeEvent } from "@/platform/ipc";
 import { tx } from "@/platform/i18n";
 import { useProject } from "@/platform/project";
-import { useRemote } from "@/platform/remote";
 import { progressFraction, type ProgressSnapshot } from "./contributions/tasks";
 
 export interface BackgroundTask {
@@ -114,64 +113,6 @@ export function cancelTask(id: BackgroundTask["id"]) {
     tasks: s.tasks.map((x) => (x.id === id ? { ...x, cancelling: true, message: tx("Cancelling…") } : x)),
   }));
   t.cancel!();
-}
-
-/** A task of another window (the standalone Settings window), as it crosses the window boundary. */
-export interface MirroredTask {
-  id: string;
-  title: string;
-  message: string | null;
-  fraction: number | null;
-  done: boolean;
-  /** Whether the other window offers Cancel; Cancel here asks it to cancel. */
-  cancellable: boolean;
-  uncancellable?: string;
-  cancelling?: boolean;
-  queued?: boolean;
-}
-
-/** What {@link mirrorTasks} needs of `t`, to show it in another window. */
-export function describeMirroredTask(t: BackgroundTask): MirroredTask {
-  return {
-    id: String(t.id),
-    title: t.title,
-    message: t.message,
-    fraction: t.fraction,
-    done: t.done,
-    cancellable: canCancel(t),
-    uncancellable: t.uncancellable,
-    cancelling: t.cancelling,
-    queued: t.queued,
-  };
-}
-
-/**
- * Shows another window's tasks here (ids `prefix` + its id), replacing what it showed before:
- * the list is that window's whole list, so a task missing from it has ended. Cancel calls `cancel`
- * with the other window's id.
- */
-export function mirrorTasks(prefix: string, mirrored: readonly MirroredTask[], cancel: (id: string) => void) {
-  useTasks.setState((s) => {
-    const mine = (t: BackgroundTask) => typeof t.id === "string" && t.id.startsWith(prefix);
-    if (!mirrored.length && !s.tasks.some(mine)) return s;
-    const before = new Map(s.tasks.filter(mine).map((t) => [t.id, t]));
-    const shown = mirrored.map((m): BackgroundTask => {
-      const id = prefix + m.id;
-      return {
-        id,
-        title: m.title,
-        message: m.message,
-        fraction: m.fraction,
-        done: m.done,
-        startedAt: before.get(id)?.startedAt ?? Date.now(),
-        cancel: m.cancellable ? () => cancel(m.id) : undefined,
-        uncancellable: m.uncancellable,
-        cancelling: m.cancelling,
-        queued: m.queued,
-      };
-    });
-    return { tasks: [...s.tasks.filter((t) => !mine(t)), ...shown] };
-  });
 }
 
 export function setIndexing(indexing: boolean, files: number, symbols: number, scan?: IndexScan) {
@@ -380,29 +321,6 @@ export function installTaskEvents(): () => void {
       indexing: null,
     }));
   });
-  const offRemote = useRemote.subscribe((state, previous) => {
-    const changedSession = state.session !== previous.session;
-    const lostConnection = state.lost !== null && previous.lost === null;
-    if (!previous.session || (!changedSession && !lostConnection)) return;
-
-    // The previous backend can no longer send completion events for its numeric or plugin task IDs.
-    indexBackendTask = null;
-    for (const [id, timer] of pending) {
-      if (typeof id !== "number") continue;
-      clearTimeout(timer);
-      pending.delete(id);
-      latest.delete(id);
-    }
-    useTasks.setState((s) => ({
-      tasks: s.tasks.filter(
-        (t) =>
-          typeof t.id !== "number" &&
-          t.id !== INDEX_TASK_ID &&
-          !(typeof t.id === "string" && t.id.startsWith("plugin:")),
-      ),
-      indexing: null,
-    }));
-  });
   return () => {
     disposed = true;
     indexBackendTask = null;
@@ -412,6 +330,5 @@ export function installTaskEvents(): () => void {
     a();
     b();
     offProject();
-    offRemote();
   };
 }

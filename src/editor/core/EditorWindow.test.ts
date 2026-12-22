@@ -41,10 +41,6 @@ vi.mock("@/platform/ipc", async (original) => {
   };
 });
 vi.mock("@/platform/context", () => ({ setContext: vi.fn() }));
-vi.mock("@/platform/remote", async (original) => ({
-  ...(await original<typeof import("@/platform/remote")>()),
-  restoreRemote: async () => null,
-}));
 vi.mock("@/platform/platformInfo", () => ({
   usePlatform: Object.assign(
     vi.fn(() => ({ os: "macos" })),

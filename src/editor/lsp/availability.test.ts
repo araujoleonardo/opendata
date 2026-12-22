@@ -7,18 +7,14 @@ vi.mock("@/platform/ipc", async (orig) => {
   return {
     ...real,
     isTauri: () => true,
-    onIdeEvent: (type: string, fn: (e: IdeEvent) => void) => {
-      const listener = (e: IdeEvent) => {
-        if (e.type === type) fn(e);
-      };
-      listeners.add(listener);
-      return () => listeners.delete(listener);
+    onIdeEvent: (_type: string, fn: (e: IdeEvent) => void) => {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
     },
   };
 });
 
-const { onServerSettled, onLspRefresh, featureBackoff, clearBackoffs, installAvailabilityEvents } =
-  await import("./availability");
+const { onServerSettled, featureBackoff, clearBackoffs, installAvailabilityEvents } = await import("./availability");
 
 const status = (s: string, server = 1) => {
   for (const fn of [...listeners]) fn({ type: "languageServer", server, status: s } as unknown as IdeEvent);
@@ -148,17 +144,6 @@ describe("featureBackoff", () => {
     expect(a.active(1)).toBe(false);
     expect(b.active(2)).toBe(false);
     off();
-  });
-
-  it("is cleared, and data asked for again, when file trust changes under a running server", () => {
-    const backoff = featureBackoff();
-    const refresh = vi.fn();
-    const offs = [installAvailabilityEvents(), onLspRefresh("inlayHints", refresh)];
-    backoff.mark(1);
-    for (const fn of [...listeners]) fn({ type: "fileTrustChanged" });
-    expect(backoff.active(1)).toBe(false);
-    expect(refresh).toHaveBeenCalledTimes(1);
-    offs.forEach((off) => off());
   });
 
   it("clears a single document or all feature back-offs explicitly", () => {

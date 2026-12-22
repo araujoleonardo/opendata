@@ -23,14 +23,8 @@ import { Decoration, EditorView, ViewPlugin, WidgetType, showPanel, type Panel }
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { sqlEditorLanguage, type EditorDocContext } from "@/editor/api";
-import {
-  call,
-  commands,
-  nextRequestId,
-  type DbSessionContext,
-  type DbStatementOutcome,
-  type RequestId,
-} from "@/platform/ipc";
+import { executeAction } from "@/platform/actions";
+import { call, commands, type DbSessionContext, type DbStatementOutcome } from "@/platform/ipc";
 import { shortcutLabel } from "@/platform/keymap";
 import { Icon, IconButton, Select, Toolbar, lazyComponent } from "@/ui";
 import { useProject } from "@/platform/project";
@@ -99,20 +93,13 @@ import type { ResultTab } from "./store";
 /** `templates` feature's language-data key for finer template contexts. */
 const TEMPLATE_CONTEXT_KEY = "openideaTemplateContexts";
 
-import {
-  confirmUnsafe,
-  executionMarks,
-  previewField,
-  previewRanges,
-  runField,
-  setPreview,
-  trackExecution,
-} from "./executionMarks";
-import { exceedsSqlCodeInsightLimit } from "./sqlSupport";
+import { confirmUnsafe, executionMarks, runField, setPreview, trackExecution } from "./executionMarks";
 import { configuredSqlFileDialect, DB_CONSOLES_ROOT, SQL_LANGUAGE } from "./sqlLanguage";
 import { jdbcDialect } from "./vendors";
-export { SQL_LANGUAGE, previewRanges };
+export { SQL_LANGUAGE };
 const ROW_LIMITS = ["100", "500", "1000", "5000", "50000"];
+
+export { previewRanges } from "./executionMarks";
 
 /** Runs `from`–`to` of `view`, following each statement as it executes. */
 async function executeRange(view: EditorView, path: string, from: number, to: number) {
@@ -180,54 +167,22 @@ const PREVIEW_TYPING_DELAY_MS = 150;
 const previewSync = ViewPlugin.define((view) => {
   const path = view.state.facet(consolePath);
   let run = 0;
-  let destroyed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let inflight: RequestId | undefined;
-  const stopPreview = () => {
-    if (inflight === undefined) return;
-    void commands.cancelRequest(inflight).catch(() => {});
-    inflight = undefined;
-  };
   const preview = () => {
     clearTimeout(timer);
     timer = undefined;
     const id = consoleSource(path);
     if (!id) return;
     const sent = view.state.doc;
-    if (exceedsSqlCodeInsightLimit(sent)) {
-      stopPreview();
-      run++;
-      if (view.state.field(previewField, false)?.length) {
-        queueMicrotask(() => {
-          if (!destroyed && view.state.doc === sent && view.state.field(previewField, false)?.length) {
-            view.dispatch({ effects: setPreview.of([]) });
-          }
-        });
-      }
-      return;
-    }
     const sel = view.state.selection.main;
     const token = ++run;
-    stopPreview();
-    const request = nextRequestId();
-    inflight = request;
-    void call(commands.dbStatements(id, sent.toString(), sel.from, sel.to, request))
+    void call(commands.dbStatements(id, sent.toString(), sel.from, sel.to))
       .then((statements) => {
-        // A newer move, an edit, view teardown, or a run started since: what came back no longer applies.
-        if (
-          destroyed ||
-          token !== run ||
-          view.state.doc !== sent ||
-          view.state.field(runField, false)?.executing ||
-          view.state.field(previewField, false) === undefined
-        )
-          return;
+        // A newer move, an edit or a run started since: what came back no longer applies.
+        if (token !== run || view.state.doc !== sent || view.state.field(runField, false)?.executing) return;
         view.dispatch({ effects: setPreview.of(statements.map((st) => ({ from: st.from, to: st.to }))) });
       })
-      .catch(() => {})
-      .finally(() => {
-        if (inflight === request) inflight = undefined;
-      });
+      .catch(() => {});
   };
   preview();
   return {
@@ -243,9 +198,7 @@ const previewSync = ViewPlugin.define((view) => {
       } else if (u.selectionSet) preview();
     },
     destroy() {
-      destroyed = true;
       clearTimeout(timer);
-      stopPreview();
       run++;
     },
   };
@@ -469,6 +422,7 @@ function ConsoleBar({ path, view }: { path: string; view: EditorView }) {
   const manual = useDatabase((s) => !!bound && consoleUsesManualCommit(s, bound, path));
   const pending = useDatabase((s) => !!bound && consoleHasPending(s, bound, path));
   const inEditor = useProject((s) => inEditorResults(s.settings));
+  const trusted = useProject((s) => s.project?.trusted);
   // SQL resolution scopes in the settings can move the console to another data source.
   useProject((s) => s.settings);
   const boundId = bound ? splitTarget(bound).id : null;
@@ -541,6 +495,15 @@ function ConsoleBar({ path, view }: { path: string; view: EditorView }) {
         title="Execute Script"
         disabled={!bound || running}
         onClick={() => void executeScriptInView(view, path)}
+      />
+      <IconButton
+        icon="toolwindow-agents"
+        title="Ask Agent about SQL"
+        disabled={!source?.id || !trusted}
+        onClick={() => {
+          view.focus();
+          void executeAction("db.askAgent");
+        }}
       />
       <span className={styles.toolbarSeparator} />
       <IconButton icon="history" title="Browse Query History" disabled={!bound} onClick={() => openHistory(path)} />
@@ -980,22 +943,6 @@ async function loadQualified(id: string, qualifier: readonly string[]): Promise<
   if (schema && !useDatabase.getState().tables[tablesKey(target, schema)]) await loadTables(target, schema);
 }
 
-/**
- * {@link completionSource} for SQL in another language's file, which can be the first thing opened:
- * it first reads the data sources and, unless metadata is paused, the schema, so the popup that opens
- * while typing already lists tables and columns.
- */
-export function embeddedCompletionSource(path: string, sql: SqlText): CompletionSource {
-  const complete = completionSource(path, sql);
-  return async (ctx) => {
-    if (sql.at && !sql.at(ctx.state, ctx.pos)) return null;
-    if (!useDatabase.getState().loaded) await loadSources();
-    const id = consoleSource(path);
-    if (id && allowsPassiveConsoleMetadata(id)) await loadCompletion(id);
-    return complete(ctx);
-  };
-}
-
 /** SQL completion in `path`, where `sql` says the SQL is (the whole file, or a mapper's statements). */
 export function completionSource(path: string, sql: SqlText = WHOLE_FILE): CompletionSource {
   return async (ctx: CompletionContext): Promise<CompletionResult | null> => {
@@ -1131,14 +1078,10 @@ const completeAfterTemplate = EditorView.updateListener.of((u) => {
 
 export function consoleExtension(ctx: EditorDocContext): Extension {
   if (ctx.language !== SQL_LANGUAGE || ctx.virtual) return [];
-  if (ctx.readOnly) return ctx.large ? [] : dialectColours(ctx.path);
-  if (ctx.large) {
-    return [consolePath.of(ctx.path), executionMarks, inlineField, syncInline, showPanel.of(consolePanel(ctx.path))];
-  }
+  if (ctx.readOnly) return dialectColours(ctx.path);
   return [
     consolePath.of(ctx.path),
     executionMarks,
-    previewField,
     previewSync,
     inlineField,
     syncInline,

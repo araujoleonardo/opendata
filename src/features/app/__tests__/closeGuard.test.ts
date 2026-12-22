@@ -379,66 +379,23 @@ it.each([true, false])(
   },
 );
 
-it.each(["remote", "unknown sharing status"])(
-  "asks about drafts that cannot be safely carried from a project (%s)",
-  async (source) => {
-    const service = await import("@/workbench/contributions");
-    const remote = await import("@/platform/remote");
-    const { confirmLeave } = await import("../closeGuard");
-    const window = vi.spyOn(remote, "isRemoteWindow").mockReturnValue(source === "remote");
-    const editor = vi.spyOn(service, "maybeEditorService").mockReturnValue({
-      dirtyDocumentIds: () => [7],
-      untitledDirtyDocumentIds: () => [7],
-    } as never);
-    try {
-      const { d, asked } = deps([{ button: "cancel", checked: false }]);
-      d.projectShared = vi.fn(async () => {
-        throw new Error("unavailable");
-      });
-      await expect(confirmLeave(d, "source", true)).resolves.toBe(false);
-      expect(asked).toHaveLength(1);
-      expect(d.projectShared).toHaveBeenCalledTimes(source === "remote" ? 0 : 1);
-    } finally {
-      window.mockRestore();
-      editor.mockRestore();
-    }
-  },
-);
-
-it("Close Project of a remote window does not ask whether the project is shared", async () => {
-  const remote = await import("@/platform/remote");
+it("asks about drafts that cannot be safely carried from a project (unknown sharing status)", async () => {
+  const service = await import("@/workbench/contributions");
   const { confirmLeave } = await import("../closeGuard");
-  const spy = vi.spyOn(remote, "isRemoteWindow").mockReturnValue(true);
+  const editor = vi.spyOn(service, "maybeEditorService").mockReturnValue({
+    dirtyDocumentIds: () => [7],
+    untitledDirtyDocumentIds: () => [7],
+  } as never);
   try {
-    const { d } = deps([]);
-    d.projectShared = vi.fn(async () => true);
-    await expect(confirmLeave(d, "openidea", false)).resolves.toBe(true);
-    expect(d.projectShared).not.toHaveBeenCalled();
+    const { d, asked } = deps([{ button: "cancel", checked: false }]);
+    d.projectShared = vi.fn(async () => {
+      throw new Error("unavailable");
+    });
+    await expect(confirmLeave(d, "source", true)).resolves.toBe(false);
+    expect(asked).toHaveLength(1);
+    expect(d.projectShared).toHaveBeenCalledTimes(1);
   } finally {
-    spy.mockRestore();
-  }
-});
-
-it("a phone leaving a retained project checks unsaved changes without a round trip for other views", async () => {
-  const { usePairedHost } = await import("@/platform/hostCommands");
-  const { confirmLeave } = await import("../closeGuard");
-  const { d } = deps([{ button: "cancel", checked: false }]);
-  d.projectShared = vi.fn(async () => true);
-  d.runningProcesses = vi.fn(async () => ["app"]);
-  d.prepareClose = async () => ({ dirty: 1, cancel: vi.fn(), discard: vi.fn(), commit: vi.fn() });
-  usePairedHost.setState({ host: false, commands: ["mobile_close_project"] }, true);
-  try {
-    await expect(confirmLeave(d, "openidea", false)).resolves.toBe(false);
-    expect(d.projectShared).not.toHaveBeenCalled();
-    expect(d.ask).toHaveBeenCalledOnce();
-    usePairedHost.setState({ host: true, commands: ["project_shared"] }, true);
-    await expect(confirmLeave(d, "openidea", false)).resolves.toBe(false);
-    expect(d.projectShared).toHaveBeenCalledOnce();
-    d.runningProcesses = vi.fn(async () => []);
-    await expect(confirmLeave(d, "openidea", false)).resolves.toBe(false);
-    expect(d.projectShared).toHaveBeenCalledOnce();
-  } finally {
-    usePairedHost.setState(null, true);
+    editor.mockRestore();
   }
 });
 

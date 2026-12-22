@@ -33,9 +33,7 @@ describe("menu items", () => {
     render(<MenuList items={[item("One"), item("Two"), item("Three")]} onDone={() => {}} />);
     expect(active).toEqual([]);
     fireEvent.keyDown(screen.getByRole("menu"), { key: "ArrowDown" });
-    const three = screen.getByRole("menuitem", { name: "Three" });
-    fireEvent.pointerEnter(three, { clientX: 10, clientY: 10 });
-    fireEvent.pointerMove(three, { clientX: 12, clientY: 10 });
+    fireEvent.pointerEnter(screen.getByRole("menuitem", { name: "Three" }));
     fireEvent.keyDown(screen.getByRole("menu"), { key: "o" });
     expect(active).toEqual(["Two", "Three", "One"]);
   });

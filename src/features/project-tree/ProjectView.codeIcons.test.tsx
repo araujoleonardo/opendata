@@ -20,7 +20,6 @@ const { ROOT, MAIN, TEST, KINDS } = vi.hoisted(() => {
   };
   return { ROOT, MAIN, TEST, KINDS };
 });
-// The batch that loads declarations is covered in filePresentation.cache.test.tsx.
 vi.mock("@/ui/filePresentation", async (original) => ({
   ...(await original<typeof import("@/ui/filePresentation")>()),
   useJvmPresentation: (path: string) =>

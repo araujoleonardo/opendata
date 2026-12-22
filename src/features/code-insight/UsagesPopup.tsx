@@ -586,15 +586,10 @@ function UsagesPopupInner() {
                 activeIndex={current}
                 onActiveChange={setActive}
                 focusable={false}
-                // With the preview shown the pointer can cross other rows on its way to the
-                // preview: a click selects (the preview follows) and a double click opens.
-                hoverSelects={!preview}
+                hoverSelects
                 rowHeight={rowHeight}
                 aria-label="Usages"
-                onActivate={(u, _, e) => {
-                  if (preview && e.type === "click" && e.detail < 2) return;
-                  pick(u);
-                }}
+                onActivate={pick}
                 empty={
                   <div className={styles.empty}>
                     {filter

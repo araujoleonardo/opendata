@@ -2,12 +2,8 @@
  * Database tools state: data sources, connection status, the introspection
  * cache of the tree, query consoles (file → data source) and their results.
  */
-import { readDesktopText } from "@/platform/desktopFiles";
-import { executeActionQuietly } from "@/platform/actions";
+import { executeAction } from "@/platform/actions";
 import { useProject } from "@/platform/project";
-import { isRemoteWindow } from "@/platform/remote";
-import { hasMachineRoute } from "@/platform/tauriCore";
-import { commandSession, hostSupports } from "@/platform/hostCommands";
 import { Channel } from "@tauri-apps/api/core";
 import { create } from "zustand";
 import {
@@ -18,7 +14,6 @@ import {
   isCancelled,
   nextRequestId,
   type DataSource,
-  type DatabaseSettings,
   type DbCatalogSchema,
   type DbCompletion,
   type DbDatabases,
@@ -28,6 +23,7 @@ import {
   type DbObjectKind,
   type DbPlanNode,
   type DbSchemaObjects,
+  type DbSortKey,
   type DbSourceFolder,
   type DbQueryResult,
   type DbStatementOutcome,
@@ -49,15 +45,6 @@ import {
   type FileDecoration,
 } from "@/workbench/contributions";
 import { workflowSettings } from "@/platform/workflowSettings";
-import {
-  COLOR_MAPPINGS,
-  COLOR_MAPPING_SCOPES,
-  DEFAULT_COLOR_BOOLEAN_COLUMNS,
-  DEFAULT_COLOR_MAPPING,
-  DEFAULT_COLOR_MAPPING_SCOPE,
-  type ColorMapping,
-  type ColorMappingScope,
-} from "@/platform/tableColorMapping";
 import { ask, confirm } from "@/workbench/messages";
 import {
   activeSchema,
@@ -75,12 +62,12 @@ import {
   splitTarget,
   targetOf,
 } from "./model";
-import { nodeTarget, objectOf, tableFolder, type DbNode } from "./nodes";
+import { nodeTarget, tableFolder, type DbNode } from "./nodes";
 import { MANAGED_CONSOLE_PATH, SQL_LANGUAGE } from "./sqlLanguage";
 import { TABLE_KIND, type TableRef } from "./tableInput";
 import type { DiagramData } from "./erDiagram";
 import type { ExportData, ExportFormat } from "./export";
-import { canDrop, type DbObjectRef } from "./objects";
+import type { DbObjectRef } from "./objects";
 import type { SqlCatalog } from "./sql/complete";
 import { nameMatcher, sqlDriverOf } from "./sql/dialect";
 import { formatted } from "./sql/format";
@@ -96,7 +83,6 @@ import { tx } from "@/platform/i18n";
 import { vendorOf } from "./vendors";
 import { rememberRecentVendor } from "./recentVendors";
 import { revealDatabaseResults } from "./outputDestination";
-export { RESULTS_VIEW } from "./outputDestination";
 
 export const DB_TOOL_WINDOW = "database";
 const BINDINGS_KEY = "openidea.database.consoles";
@@ -145,107 +131,6 @@ export async function setInEditorResults(on: boolean): Promise<void> {
   useProject.setState({ settings });
 }
 
-/** Database › Alternate row colors: data grids shade every second row. */
-export function alternateRowColors(settings: unknown = useProject.getState().settings): boolean {
-  return (settings as { database?: { alternateRowColors?: unknown } } | null)?.database?.alternateRowColors === true;
-}
-
-export async function setAlternateRowColors(on: boolean): Promise<void> {
-  const settings = await call(commands.settingsSet("global", "database.alternateRowColors", JSON.stringify(on)));
-  useProject.setState({ settings });
-}
-
-/**
- * Writes one Table Color Mapping setting, the global `database.<key>`, and shows it at once. The key and
- * its value are checked against the `DatabaseSettings` the bindings generate from `ide-core`.
- */
-async function writeTableColoring<
-  K extends keyof Pick<DatabaseSettings, "tableColorMapping" | "tableColorMappingScope" | "colorBooleanColumns">,
->(key: K, value: NonNullable<DatabaseSettings[K]>): Promise<void> {
-  const settings = await call(commands.settingsSet("global", `database.${key}`, JSON.stringify(value)));
-  useProject.setState({ settings });
-}
-
-/**
- * The modes of Table Color Mapping, in menu order (IDEA's Off / Sequential / Diverging). `label` is the
- * menu row under the Table Color Mapping header, `title` the action's name on its own (Find Action).
- */
-export const TABLE_COLOR_MAPPINGS = [
-  {
-    mapping: "off",
-    action: "db.tableColorMappingOff",
-    label: "Off",
-    title: "Table Color Mapping: Off",
-    description: "Do not shade the cells of data grids by value",
-  },
-  {
-    mapping: "sequential",
-    action: "db.tableColorMappingSequential",
-    label: "Sequential",
-    title: "Table Color Mapping: Sequential",
-    description: "Shade numeric cells of data grids in one color, strongest at the lowest value",
-  },
-  {
-    mapping: "diverging",
-    action: "db.tableColorMappingDiverging",
-    label: "Diverging",
-    title: "Table Color Mapping: Diverging",
-    description: "Shade numeric cells of data grids in two colors, towards the lowest and the highest value",
-  },
-] as const satisfies readonly { mapping: ColorMapping; [text: string]: string }[];
-
-/** The ranges of Table Color Mapping, in menu order (IDEA's Options). */
-export const TABLE_COLOR_MAPPING_SCOPES = [
-  {
-    scope: "column",
-    action: "db.tableColorMappingEachColumn",
-    label: "Each Column Independently",
-    title: "Table Color Mapping: Each Column Independently",
-    description: "Place each value in the range of its own column",
-  },
-  {
-    scope: "table",
-    action: "db.tableColorMappingWholeTable",
-    label: "Whole Table",
-    title: "Table Color Mapping: Whole Table",
-    description: "Place each value in the range of all numeric columns",
-  },
-] as const satisfies readonly { scope: ColorMappingScope; [text: string]: string }[];
-
-type TableColoringRead = {
-  database?: { tableColorMapping?: unknown; tableColorMappingScope?: unknown; colorBooleanColumns?: unknown };
-} | null;
-
-/** Table Coloring Options › Table Color Mapping: how data grids shade cells by value. Off until a mode is picked, as in IDEA. */
-export function tableColorMapping(settings: unknown = useProject.getState().settings): ColorMapping {
-  const stored = (settings as TableColoringRead)?.database?.tableColorMapping;
-  return COLOR_MAPPINGS.find((mapping) => mapping === stored) ?? DEFAULT_COLOR_MAPPING;
-}
-
-export async function setTableColorMapping(mapping: ColorMapping): Promise<void> {
-  await writeTableColoring("tableColorMapping", mapping);
-}
-
-/** Table Coloring Options › Options: the range a value is placed in. The whole table unless set, as in IDEA. */
-export function tableColorMappingScope(settings: unknown = useProject.getState().settings): ColorMappingScope {
-  const stored = (settings as TableColoringRead)?.database?.tableColorMappingScope;
-  return COLOR_MAPPING_SCOPES.find((scope) => scope === stored) ?? DEFAULT_COLOR_MAPPING_SCOPE;
-}
-
-export async function setTableColorMappingScope(scope: ColorMappingScope): Promise<void> {
-  await writeTableColoring("tableColorMappingScope", scope);
-}
-
-/** Table Coloring Options › Color Boolean Columns: a mapping also shades boolean cells. On unless switched off, as in IDEA. */
-export function colorBooleanColumns(settings: unknown = useProject.getState().settings): boolean {
-  const stored = (settings as TableColoringRead)?.database?.colorBooleanColumns;
-  return typeof stored === "boolean" ? stored : DEFAULT_COLOR_BOOLEAN_COLUMNS;
-}
-
-export async function setColorBooleanColumns(on: boolean): Promise<void> {
-  await writeTableColoring("colorBooleanColumns", on);
-}
-
 /** One line of the consoles' Output log (IDEA's Database Console output). */
 export interface OutputLine {
   id: number;
@@ -265,6 +150,14 @@ const MAX_OUTPUT = 2000;
 /** Load state of a tree level. */
 export type Loaded<T> = { status: "loading" } | { status: "error"; message: string } | { status: "ok"; value: T };
 
+export interface ExportStreamTarget {
+  id: string;
+  schema: string;
+  table: string;
+  filter?: string;
+  sort?: DbSortKey[];
+}
+
 export type DialogState =
   /** Data source properties; `preset` seeds a new one (New › Data Source › PostgreSQL). */
   | { kind: "source"; source: DataSource | null; preset?: Partial<DataSource>; password?: string | null }
@@ -275,8 +168,8 @@ export type DialogState =
   | { kind: "renameDatabase"; id: string; database: string }
   /** New or rename a user data source folder; `sources` joins them when creating. */
   | { kind: "sourceFolder"; folder: DbSourceFolder | null; sources?: string[] }
-  /** Confirm Drop / Truncate, with a preview of the statement(s). */
-  | { kind: "drop"; id: string; objects: DbObjectRef[] }
+  /** Confirm Drop / Truncate, with a preview of the statement. */
+  | { kind: "drop"; id: string; object: DbObjectRef }
   | { kind: "truncate"; id: string; schema: string; table: string }
   /** New › Database of data source `id`; New › Schema in target `id`. */
   | { kind: "createDatabase"; id: string }
@@ -293,7 +186,7 @@ export type DialogState =
   /** Values of query parameters (`null`: cancelled). */
   | { kind: "params"; names: string[]; resolve: (values: Record<string, string> | null) => void }
   /** Export Data of a result or table page; `source` names it (`main.customers`). */
-  | { kind: "export"; data: ExportData; source: string; format?: ExportFormat }
+  | { kind: "export"; data: ExportData; source: string; format?: ExportFormat; streamTarget?: ExportStreamTarget }
   | { kind: "ddlPreview"; text: string }
   /** Browse Query History of target `id`; Paste goes to console `path`. */
   | { kind: "history"; id: string; path: string | null }
@@ -301,6 +194,10 @@ export type DialogState =
   | { kind: "import"; id: string; schema: string; table: string }
   /** Compare Structure: `source` starts as the schema the action was invoked on. */
   | { kind: "compareSchemas"; source: { id: string; schema: string } | null }
+  /** Compare Data by primary key between two tables. */
+  | { kind: "compareData"; source: { id: string; schema: string; table: string } | null }
+  /** Active sessions / running queries monitor for a data source. */
+  | { kind: "sessions"; id: string }
   /** Export with 'pg_dump' of a database, schema or table. */
   | { kind: "dump"; target: string; database: string; schemas?: string; tables?: string; serverVersion: number | null }
   /** Restore with 'pg_restore' / 'psql' into a database. */
@@ -329,7 +226,7 @@ export interface ConsoleExecution {
   active: { index: number; startedAt: number } | null;
 }
 
-export type StatementProgress = Extract<ExecutionEvent, { type: "started" | "completed" }>;
+export type StatementProgress = Exclude<ExecutionEvent, { type: "done" }>;
 
 interface DatabaseState {
   sources: DataSource[];
@@ -612,7 +509,7 @@ function sourceMutation(id: string): () => boolean {
 /** The cached names come from the server before the visibility rules are applied. */
 function sourceMetadataKey(source: DataSource | undefined): string | undefined {
   if (!source) return undefined;
-  const { introspection, ...connection } = source;
+  const { introspection, savePassword: _savePassword, ...connection } = source;
   const metadata: DbIntrospection_Deserialize = {
     ...introspection,
     showSystem: !!introspection?.showSystem,
@@ -691,19 +588,17 @@ export async function loadSourceFolders(): Promise<void> {
   if (!useProject.getState().project) return;
   const current = projectRequest();
   try {
-    const folders = hostSupports("db_source_folders") ? await call(commands.dbSourceFolders()) : [];
+    const folders = await call(commands.dbSourceFolders());
     if (current()) useDatabase.setState({ folders, foldersLoaded: true });
   } catch (e) {
     if (!current()) return;
     useDatabase.setState({ folders: [], foldersLoaded: true });
-    if (!message(e).includes("is not available remotely")) {
-      notifications().notify({
-        level: "error",
-        title: "Cannot read data source folders",
-        body: message(e),
-        key: "db-folders",
-      });
-    }
+    notifications().notify({
+      level: "error",
+      title: "Cannot read data source folders",
+      body: message(e),
+      key: "db-folders",
+    });
   }
 }
 
@@ -877,18 +772,8 @@ export async function saveSource(
 }
 
 export async function saveSourceVisibility(id: string, available: string[], change: DbVisibilityChange): Promise<void> {
-  if (!hostSupports("db_save_source_visibility"))
-    throw new Error(tx("Update the remote OpenIDEA server to edit visibility from the tree."));
   const current = projectRequest();
-  try {
-    await call(commands.dbSaveSourceVisibility(id, available, change));
-  } catch (e) {
-    // This command is deliberately separate: older hosts reject it before writing or disconnecting.
-    if (message(e).includes("command db_save_source_visibility is not available remotely")) {
-      throw new Error(tx("Update the remote OpenIDEA server to edit visibility from the tree."), { cause: e });
-    }
-    throw e;
-  }
+  await call(commands.dbSaveSourceVisibility(id, available, change));
   if (current()) await loadSources();
 }
 
@@ -900,10 +785,7 @@ export async function duplicateSource(id: string): Promise<void> {
   let n = 2;
   while (names.has(`${src.name} [${n}]`)) n++;
   try {
-    await saveSource(
-      { ...src, id: newSourceId(), name: `${src.name} [${n}]`, pluginOwner: null, pluginSourceId: null },
-      undefined,
-    );
+    await saveSource({ ...src, id: newSourceId(), name: `${src.name} [${n}]` }, undefined);
   } catch (e) {
     notifications().notify({ level: "error", title: "Cannot duplicate the data source", body: message(e) });
   }
@@ -1224,40 +1106,6 @@ export function databaseDropTarget(nodes: readonly DbNode[]) {
     names.add(node.name);
   }
   return { kind: "dropDatabase" as const, id, databases: [...names] };
-}
-
-/**
- * Drop never narrows a table/view selection to a subset, crosses schemas or data sources, or writes to read-only
- * sources. Tables and views may be dropped together, views first; materialized views only among themselves.
- */
-export function tableDropTarget(nodes: readonly DbNode[]) {
-  const first = nodes[0];
-  if (first?.kind !== "table" || first.catalog !== undefined) return null;
-  const source = sourceById(first.id);
-  if (!source || source.readOnly) return null;
-  const driver = source.driver ?? "sqlite";
-  const materialized = first.table.kind === "materializedView";
-  const objects: DbObjectRef[] = [];
-  const seen = new Set<string>();
-  for (const node of nodes) {
-    if (
-      node.kind !== "table" ||
-      node.catalog !== undefined ||
-      node.id !== first.id ||
-      node.schema !== first.schema ||
-      (node.table.kind === "materializedView") !== materialized ||
-      !node.table.name
-    )
-      return null;
-    const object: DbObjectRef = { kind: node.table.kind, schema: node.schema, name: node.table.name };
-    if (!canDrop(driver, object)) return null;
-    if (seen.has(node.table.name)) continue;
-    seen.add(node.table.name);
-    objects.push(object);
-  }
-  // A table that a selected view reads cannot be dropped before the view.
-  objects.sort((a, b) => Number(b.kind === "view") - Number(a.kind === "view"));
-  return objects.length ? { kind: "drop" as const, id: first.id, objects } : null;
 }
 
 /** The target New › Schema creates a schema in: a database node, or a data source that shows schemas directly. */
@@ -1595,7 +1443,6 @@ const consoleScopes = new Map<string, ConsoleScope>();
 const closingConsoles = new Map<string, Promise<unknown>>();
 const pendingExplains = new Map<string, RequestId>();
 const stopResultDelivery = new Map<RequestId, () => void>();
-const cancelWaiters = new Map<RequestId, Set<() => void>>();
 const incompleteResultDelivery = Symbol("incomplete SQL result delivery");
 const streamingResultTabs = new Set<number>();
 
@@ -1680,10 +1527,6 @@ useProject.subscribe((state, previous) => {
   consoleScopes.clear();
   closingConsoles.clear();
   pendingExplains.clear();
-  for (const waiters of cancelWaiters.values()) {
-    for (const abort of [...waiters]) abort();
-  }
-  cancelWaiters.clear();
   lastUsed.clear();
   if (useDatabase.getState().pausedConsoleMetadata.size) useDatabase.setState({ pausedConsoleMetadata: new Set() });
 });
@@ -1870,11 +1713,9 @@ function promptOf(id: string): string {
 function changesSchema(id: string, outcome: DbStatementOutcome): boolean {
   if (outcome.error) return false;
   const { text } = outcome.statement;
-  if (sqlDriverOf(sourceById(id)) === "duckdb") {
-    const first = /^\s*([a-z_][\w$]*)/i.exec(text)?.[1]?.toUpperCase() ?? lex(text, "duckdb").tokens[0]?.upper;
-    return /^(ATTACH|DETACH|USE|CREATE|DROP|ALTER|RENAME)$/.test(first ?? "");
-  }
-  return /^\s*(create|drop|alter|rename)\b/i.test(text);
+  const driver = sqlDriverOf(sourceById(id));
+  const first = /^\s*([a-z_][\w$]*)/i.exec(text)?.[1]?.toUpperCase() ?? lex(text, driver).tokens[0]?.upper ?? "";
+  return /^(CREATE|DROP|ALTER|RENAME)$/.test(first) || (driver === "duckdb" && /^(ATTACH|DETACH|USE)$/.test(first));
 }
 
 function outcomeUpdates(
@@ -2031,7 +1872,6 @@ function withConsoleConnection<T>(
   id: string,
   path: string | undefined,
   op: (console: string | null, manual: boolean | null) => Promise<T>,
-  request?: RequestId,
 ) {
   const current = databaseRequest(id);
   return withConnection(id, async () => {
@@ -2040,99 +1880,16 @@ function withConsoleConnection<T>(
     const key = consoleScopeKey(id, path);
     // A reopened editor waits for the previous session's release before using the same path.
     const closing = closingConsoles.get(key);
-    if (closing) await raceCancel(request, closing);
+    if (closing) await closing;
     if (!current()) throw new IpcError({ kind: "cancelled", message: tx("Cancelled") });
     const scope = openConsoleScope(id, path);
-    await raceCancel(request, scope.modeRequest);
+    await scope.modeRequest;
     if (!current() || scope.retired) throw new IpcError({ kind: "cancelled", message: tx("Cancelled") });
     const manual = driver === "postgres" ? consoleUsesManualCommit(useDatabase.getState(), id, path) : null;
-    if (manual) await raceCancel(request, ensureConsoleManual(scope, current));
+    if (manual) await ensureConsoleManual(scope, current);
     if (scope.retired) throw new IpcError({ kind: "cancelled", message: tx("Cancelled") });
     return op(path, manual);
   });
-}
-
-async function streamExecution<T>(opts: {
-  request: RequestId;
-  commandName: string;
-  current: () => boolean;
-  onEvent: (event: Exclude<ExecutionEvent, { type: "done" }>) => void;
-  onStatementCancelled?: () => void;
-  onIncompleteDelivery: () => T;
-  invoke: (channel: Channel<ExecutionEvent>) => Promise<unknown>;
-  onFallback: () => Promise<T>;
-  finish: () => T;
-}): Promise<T> {
-  const {
-    request,
-    commandName,
-    current,
-    onEvent,
-    onStatementCancelled,
-    onIncompleteDelivery,
-    invoke,
-    onFallback,
-    finish,
-  } = opts;
-  const session = commandSession();
-  let received = false;
-  let runningStatement = false;
-  let acknowledged = false;
-  let stopRequested = false;
-  let timeout: ReturnType<typeof setTimeout> | undefined;
-  let resolveDone!: (result: Error | typeof incompleteResultDelivery | null) => void;
-  const done = new Promise<Error | typeof incompleteResultDelivery | null>((resolve) => {
-    resolveDone = resolve;
-  });
-  const waitForDelivery = () => {
-    clearTimeout(timeout);
-    timeout = setTimeout(() => resolveDone(incompleteResultDelivery), RESULT_DELIVERY_TIMEOUT_MS);
-  };
-  const channel = new Channel<ExecutionEvent>();
-  channel.onmessage = (event) => {
-    received = true;
-    if (event.type === "done") {
-      if (event.error?.kind === "cancelled" && runningStatement) onStatementCancelled?.();
-      resolveDone(event.error ? new IpcError(event.error) : null);
-      return;
-    }
-    runningStatement = event.type === "started";
-    onEvent(event);
-    if (acknowledged) waitForDelivery();
-  };
-  stopResultDelivery.set(request, () => {
-    stopRequested = true;
-    if (acknowledged) resolveDone(incompleteResultDelivery);
-  });
-  try {
-    // Large channel frames can arrive after the reply. Bound only this delivery wait.
-    await invoke(channel);
-    acknowledged = true;
-    waitForDelivery();
-    const result = await done;
-    if (result === incompleteResultDelivery) return onIncompleteDelivery();
-    if (result) throw result;
-    return finish();
-  } catch (error) {
-    // An older remote dispatcher rejects the missing command before it executes any SQL.
-    if (
-      !received &&
-      current() &&
-      session &&
-      commandSession() === session &&
-      error instanceof IpcError &&
-      error.kind === "protocol" &&
-      error.message === `command ${commandName} is not available remotely`
-    ) {
-      if (stopRequested) throw new IpcError({ kind: "cancelled", message: tx("Cancelled") });
-      return onFallback();
-    }
-    throw error;
-  } finally {
-    clearTimeout(timeout);
-    stopResultDelivery.delete(request);
-    channel.onmessage = () => {};
-  }
 }
 
 async function run(
@@ -2155,58 +1912,75 @@ async function run(
   // Only a query that is safe to run again has its cells cut: the whole value is read by running it again.
   const driver = sourceById(id)?.driver ?? "sqlite";
   const cellLimit = statements.every((s) => isReadOnlyQuery(s.text, driver)) ? CELL_LIMIT : null;
-  const outcomes = await withConsoleConnection(
-    id,
-    path,
-    async (console, manual) => {
-      const execute = async () => {
-        progress?.emit({ type: "started", index: 0 });
-        const outcomes = await call(
-          commands.dbExecute(request, id, statements, skip, maxRows, schema || null, cellLimit, console, manual),
-        ).catch((error: unknown) => {
-          if (isCancelled(error)) progress?.onStatementCancelled();
-          throw error;
-        });
-        outcomes.forEach((outcome, index) => progress?.emit({ type: "completed", index, outcome }));
-        return outcomes;
-      };
-      if (!progress || statements.length === 1 || !hostSupports("db_execute_stream")) return execute();
-      const outcomes: DbStatementOutcome[] = [];
-      return streamExecution({
-        request,
-        commandName: "db_execute_stream",
-        current: progress.current,
-        onEvent: (event) => {
-          if (event.type === "started" || event.type === "completed") {
-            if (event.type === "completed") outcomes.push(event.outcome);
-            progress.emit(event);
-          }
-        },
-        onStatementCancelled: progress.onStatementCancelled,
-        onIncompleteDelivery: () => {
+  const outcomes = await withConsoleConnection(id, path, async (console, manual) => {
+    const execute = async () => {
+      progress?.emit({ type: "started", index: 0 });
+      const outcomes = await call(
+        commands.dbExecute(request, id, statements, skip, maxRows, schema || null, cellLimit, console, manual),
+      ).catch((error: unknown) => {
+        if (isCancelled(error)) progress?.onStatementCancelled();
+        else if (progress && !(error instanceof IpcError)) {
           progress.onIncompleteDelivery();
-          return outcomes;
-        },
-        invoke: (channel) =>
-          call(
-            commands.dbExecuteStream(
-              request,
-              id,
-              statements,
-              maxRows,
-              schema || null,
-              cellLimit,
-              channel,
-              console,
-              manual,
-            ),
-          ),
-        onFallback: execute,
-        finish: () => outcomes,
+          return [];
+        }
+        throw error;
       });
-    },
-    request,
-  );
+      outcomes.forEach((outcome, index) => progress?.emit({ type: "completed", index, outcome }));
+      return outcomes;
+    };
+    if (!progress || statements.length === 1) return execute();
+    const outcomes: DbStatementOutcome[] = [];
+    let received = false;
+    let terminal = false;
+    let runningStatement = false;
+    let acknowledged = false;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    let finish!: (result: Error | typeof incompleteResultDelivery | null) => void;
+    const done = new Promise<Error | typeof incompleteResultDelivery | null>((resolve) => (finish = resolve));
+    const waitForDelivery = () => {
+      clearTimeout(timeout);
+      timeout = setTimeout(() => finish(incompleteResultDelivery), RESULT_DELIVERY_TIMEOUT_MS);
+    };
+    const channel = new Channel<ExecutionEvent>();
+    channel.onmessage = (event) => {
+      received = true;
+      if (event.type === "done") {
+        terminal = true;
+        if (event.error?.kind === "cancelled" && runningStatement) progress.onStatementCancelled();
+        finish(event.error ? new IpcError(event.error) : null);
+        return;
+      }
+      runningStatement = event.type === "started";
+      if (event.type === "completed") outcomes.push(event.outcome);
+      progress.emit(event);
+      if (acknowledged) waitForDelivery();
+    };
+    stopResultDelivery.set(request, () => {
+      if (acknowledged) finish(incompleteResultDelivery);
+    });
+    try {
+      // Large channel frames can arrive after the reply. Bound only this delivery wait.
+      await call(
+        commands.dbExecuteStream(request, id, statements, maxRows, schema || null, cellLimit, channel, console, manual),
+      );
+      acknowledged = true;
+      waitForDelivery();
+      const result = await done;
+      if (result === incompleteResultDelivery) progress.onIncompleteDelivery();
+      else if (result) throw result;
+      return outcomes;
+    } catch (error) {
+      if (!terminal && (received || !(error instanceof IpcError)) && !isCancelled(error)) {
+        progress.onIncompleteDelivery();
+        return outcomes;
+      }
+      throw error;
+    } finally {
+      clearTimeout(timeout);
+      stopResultDelivery.delete(request);
+      channel.onmessage = () => {};
+    }
+  });
   if (!current()) return outcomes;
   // A failed statement can have found the session dead; the backend then dropped it.
   if (outcomes.some((o) => o.error)) void syncDropped(id, path);
@@ -2246,297 +2020,19 @@ export async function runSql(id: string, texts: string[], schema?: string, path?
   }
 }
 
-export interface DropObjectsResult {
-  dropped: string[];
-  failed?: { name: string; error: string };
-}
-
-function sameObject(a: DbObjectRef, b: DbObjectRef): boolean {
-  return (
-    a.kind === b.kind &&
-    a.schema === b.schema &&
-    a.name === b.name &&
-    (a.column ?? "") === (b.column ?? "") &&
-    (a.table ?? "") === (b.table ?? "") &&
-    (a.arguments ?? "") === (b.arguments ?? "")
-  );
-}
-
-/** Removes dropped objects (and children of dropped tables/views) from the tree's selection snapshot. */
-function pruneDroppedSelection(id: string, dropped: readonly DbObjectRef[]) {
-  if (!dropped.length) return;
-  useDatabase.setState((s) => {
-    const isDropped = (node: DbNode) => {
-      if (nodeTarget(node) !== id) return false;
-      const ref = objectOf(node);
-      if (ref && dropped.some((o) => sameObject(ref, o))) return true;
-      if ("schema" in node && "table" in node && typeof node.table === "string") {
-        const { schema, table } = node;
-        if (
-          dropped.some(
-            (o) =>
-              (o.kind === "table" || o.kind === "view" || o.kind === "materializedView") &&
-              o.schema === schema &&
-              o.name === table,
-          )
-        )
-          return true;
-      }
-      return false;
-    };
-    const selectedNodes = s.selectedNodes.filter((node) => !isDropped(node));
-    const selectedNode = s.selectedNode && !isDropped(s.selectedNode) ? s.selectedNode : (selectedNodes[0] ?? null);
-    if (selectedNodes.length === s.selectedNodes.length && selectedNode === s.selectedNode) return s;
-    return {
-      selectedNode,
-      selectedSource: selectedNode ? nodeTarget(selectedNode) : null,
-      selectedNodes,
-    };
-  });
-}
-
 /**
- * Drops `plan` in order on `id`, stopping at the first failure.
- * Reports which objects were dropped and which one failed so the dialog can offer the rest.
+ * Runs `texts` on target `id` and counts them: how many statements ran and how
+ * many failed. Like `runSql`, every statement and its outcome reaches the Output console.
  */
-export async function dropObjects(
-  id: string,
-  plan: readonly { name: string; sql: string; object?: DbObjectRef }[],
-): Promise<DropObjectsResult> {
-  if (!plan.length) return { dropped: [] };
-  const statements = plan.map(({ sql }) => {
-    const text = sql.trim().replace(/;$/, "");
+export async function runStatements(id: string, texts: string[]): Promise<{ ran: number; failed: number }> {
+  const statements = texts.map((t) => {
+    const text = t.trim().replace(/;$/, "");
     return { from: 0, to: text.length, text };
   });
-  const manualPg = sourceById(id)?.driver === "postgres" && useDatabase.getState().manualCommit.has(id);
-  const hadPendingTx = useDatabase.getState().pendingTx.has(id);
-  try {
-    const outcomes = await run(id, statements, nextRequestId(), undefined, 0);
-    const dropped: string[] = [];
-    const droppedRefs: DbObjectRef[] = [];
-    let failed: { item: (typeof plan)[number]; statementText: string; error: string } | null = null;
-    for (let i = 0; i < outcomes.length && i < plan.length; i++) {
-      const outcome = outcomes[i]!;
-      const item = plan[i]!;
-      if (outcome.error) {
-        failed = { item, statementText: outcome.statement.text, error: outcome.error };
-        break;
-      }
-      dropped.push(item.name);
-      if (item.object) droppedRefs.push(item.object);
-    }
-    if (failed) {
-      const { item, statementText, error } = failed;
-      // On PostgreSQL in manual-commit mode, a failed statement aborts the entire transaction (25P02),
-      // so earlier statements in this batch were not committed and cannot be reported as dropped.
-      if (manualPg) {
-        if (!hadPendingTx) await finishTransaction(id, false);
-        const name = item.name;
-        notifications().notify({
-          level: "error",
-          title: plan.length === 1 ? `[${targetLabel(id)}] ${statementText}` : tx`Failed to drop ${name}`,
-          body: error,
-        });
-        return { dropped: [], failed: { name: item.name, error } };
-      }
-      pruneDroppedSelection(id, droppedRefs);
-      if (plan.length === 1) {
-        notifications().notify({
-          level: "error",
-          title: `[${targetLabel(id)}] ${statementText}`,
-          body: error,
-        });
-      } else {
-        const count = dropped.length;
-        const total = plan.length;
-        const name = item.name;
-        const names = dropped.join(", ");
-        notifications().notify({
-          level: "error",
-          title: count ? tx`Dropped ${count} of ${total}; failed on ${name}` : tx`Failed to drop ${name}`,
-          body: count ? `${tx`Dropped: ${names}`}\n${error}` : error,
-        });
-      }
-      return { dropped, failed: { name: item.name, error } };
-    }
-    pruneDroppedSelection(id, droppedRefs);
-    return { dropped };
-  } catch (e) {
-    const error = message(e);
-    if (!isCancelled(e))
-      notifications().notify({ level: "error", title: `Cannot execute on ${targetLabel(id)}`, body: error });
-    return { dropped: [], failed: isCancelled(e) ? undefined : { name: plan[0]!.name, error } };
-  }
-}
-
-/**
- * Runs SQL script `filePath` on `id` directly in the backend without loading its text into JS,
- * streaming progress and capped previews to Output. Falls back to the legacy path on older remote hosts.
- */
-export async function runScriptFileOn(
-  id: string,
-  filePath: string,
-  schema?: string,
-  options?: { localDesktopFile?: boolean },
-): Promise<{
-  ran: number;
-  failed: number;
-  prepared: boolean;
-  incomplete?: boolean;
-  cancelled?: boolean;
-  error?: string;
-}> {
-  const request = nextRequestId();
-  const current = databaseRequest(id);
-  const wasConnected = useDatabase.getState().connected.has(id);
-  let logConnected = !wasConnected;
-  let totalStatements = 0;
-  let ran = 0;
-  let failed = 0;
-  let prepared = false;
-  let schemaChanged = false;
-  let hadError = false;
-  let incomplete = false;
-  let incompleteMessage: string | undefined;
-  let runningStatement = false;
-  let legacyCancelled = false;
-
-  const ownsRun = () => current() && useDatabase.getState().running[filePath] === request;
-  const execution: ConsoleExecution = { startedAt: Date.now(), statements: 1, active: null };
-  const prev = useDatabase.getState().running[filePath];
-  if (prev) cancelExecution(prev);
-  useDatabase.setState((s) => ({
-    running: { ...s.running, [filePath]: request },
-    executions: { ...s.executions, [filePath]: execution },
-  }));
-
-  const ensureNotCancelled = () => {
-    if (legacyCancelled || !ownsRun()) throw new IpcError({ kind: "cancelled", message: tx("Cancelled") });
-  };
-
-  const runLegacyScript = async () => {
-    ensureNotCancelled();
-    const text = options?.localDesktopFile
-      ? await readDesktopText(filePath)
-      : await call(commands.fsReadText(filePath));
-    ensureNotCancelled();
-    const parsed = await call(commands.dbStatements(id, text, 0, text.length, null));
-    ensureNotCancelled();
-    prepared = true;
-    totalStatements = parsed.length;
-    if (!parsed.length) return;
-    const outcomes = await call(
-      commands.dbExecute(request, id, parsed, 0, useDatabase.getState().maxRows, schema || null, null, null, null),
-    );
-    const batchFailed = outcomes.filter((o) => o.error).length;
-    ran += outcomes.length - batchFailed;
-    failed += batchFailed;
-    if (batchFailed) hadError = true;
-    if (outcomes.some((o) => changesSchema(id, o))) schemaChanged = true;
-    useDatabase.setState((s) => outcomeUpdates(s, id, schema, outcomes, logConnected, filePath));
-    logConnected = false;
-  };
-
-  try {
-    await withConnection(id, async () => {
-      if ((options?.localDesktopFile && isRemoteWindow()) || !hostSupports("db_execute_file_stream")) {
-        stopResultDelivery.set(request, () => {
-          legacyCancelled = true;
-        });
-        try {
-          await runLegacyScript();
-        } finally {
-          stopResultDelivery.delete(request);
-        }
-        return;
-      }
-      await streamExecution({
-        request,
-        commandName: "db_execute_file_stream",
-        current,
-        onEvent: (event) => {
-          if (!ownsRun()) return;
-          if (event.type === "prepared") {
-            prepared = true;
-            totalStatements = event.total;
-            execution.statements = Math.max(event.total, 1);
-            useDatabase.setState((s) =>
-              s.running[filePath] === request ? { executions: { ...s.executions, [filePath]: { ...execution } } } : s,
-            );
-          } else if (event.type === "started") {
-            runningStatement = true;
-            execution.active = { index: event.index, startedAt: Date.now() };
-            useDatabase.setState((s) =>
-              s.running[filePath] === request ? { executions: { ...s.executions, [filePath]: { ...execution } } } : s,
-            );
-          } else {
-            runningStatement = false;
-            if (event.outcome.error) {
-              failed++;
-              hadError = true;
-            } else {
-              ran++;
-              if (changesSchema(id, event.outcome)) schemaChanged = true;
-            }
-            const shouldLogConnected = logConnected;
-            logConnected = false;
-            useDatabase.setState((s) => outcomeUpdates(s, id, schema, [event.outcome], shouldLogConnected, filePath));
-          }
-        },
-        onStatementCancelled: () => {
-          runningStatement = true;
-        },
-        onIncompleteDelivery: () => {
-          incomplete = true;
-          incompleteMessage = tx("SQL result delivery was incomplete. The final execution status is unknown.");
-          log("info", incompleteMessage, undefined, filePath);
-          hadError = true;
-        },
-        invoke: (channel) =>
-          call(
-            commands.dbExecuteFileStream(
-              request,
-              id,
-              filePath,
-              useDatabase.getState().maxRows,
-              schema || null,
-              null,
-              channel,
-            ),
-          ),
-        onFallback: runLegacyScript,
-        finish: () => undefined,
-      });
-    });
-    if (current()) {
-      if (hadError) void syncDropped(id);
-      if (schemaChanged) void refresh(id);
-    }
-    return { ran, failed, prepared, ...(incomplete ? { incomplete: true, error: incompleteMessage } : {}) };
-  } catch (error) {
-    if (isCancelled(error) || legacyCancelled) {
-      if (current()) log("info", "Cancelled", undefined, filePath);
-      if (runningStatement && current()) void syncDropped(id);
-      return { ran, failed, prepared, cancelled: true };
-    }
-    const msg = message(error);
-    if (current()) log("error", `[${targetLabel(id)}] ${msg}`, undefined, filePath);
-    return {
-      ran,
-      failed: prepared ? failed + Math.max(0, totalStatements - ran - failed) : failed,
-      prepared,
-      error: msg,
-    };
-  } finally {
-    useDatabase.setState((s) => {
-      if (s.running[filePath] !== request) return s;
-      const running = { ...s.running };
-      delete running[filePath];
-      const executions = { ...s.executions };
-      delete executions[filePath];
-      return { running, executions };
-    });
-  }
+  const outcomes = await run(id, statements, nextRequestId());
+  const failed = outcomes.filter((o) => o.error).length;
+  // Count what actually ran: a truncated outcome list must not overstate `ran`.
+  return { ran: outcomes.length - failed, failed };
 }
 
 /**
@@ -2626,7 +2122,7 @@ export function readableDdl(text: string, driver: DbDriver | undefined): string 
 /** Writes a generated DDL file; its file lives outside the project, so an open editor is reloaded here. */
 async function writeDdl(path: string, text: string): Promise<void> {
   await call(commands.dbExportFile(path, text));
-  await executeActionQuietly("file.reloadFromDisk", [path]);
+  await executeAction("file.reloadFromDisk", [path]);
 }
 
 /** Go to DDL: the definition of a table / view, in a SQL file next to the data source's console. */
@@ -2645,11 +2141,10 @@ export async function openDdl(id: string, schema: string, name: string, catalog?
     const cached = useDatabase.getState().ddl[key];
     const [text, console] = await Promise.all([
       cached !== undefined ? cached : withConnection(id, () => call(commands.dbDdl(id, schema, name))),
-      hasMachineRoute() ? null : call(commands.dbConsolePath(id)),
+      call(commands.dbConsolePath(id)),
     ]);
     if (cached === undefined) useDatabase.setState((s) => ({ ddl: { ...s.ddl, [key]: text } }));
     const ddl = readableDdl(text, sourceById(id)?.driver);
-    if (console === null) return openDialog({ kind: "ddlPreview", text: ddl });
     const safe = (s: string) => s.replace(/[^\w.-]+/g, "_");
     const path = console.replace(/[^\\/]*$/, `${safe(schema)}.${safe(name)}.sql`);
     await writeDdl(path, ddl);
@@ -2717,9 +2212,8 @@ export type ConfirmUnsafe = (statement: SqlStatement, unsafe: UnsafeStatement) =
 /**
  * Runs the statement at `from` (or the selection `from..to`, UTF-16 offsets)
  * of console `path` on its data source. Result sets open as `Result N` tabs
- * of the Services view, replacing the console's unpinned ones; everything is
- * logged to its Output tab; returns the outcomes (errors included) for the
- * editor's marks.
+ * and replace the console's unpinned results by default. Every statement is
+ * logged to the Output tab. Returns the outcomes for the editor's marks.
  */
 export async function executeConsole(
   path: string,
@@ -2756,7 +2250,9 @@ export async function executeConsole(
   let schemaChanged = false;
   let statementCancelled = false;
   let deliveryIncomplete = false;
-  const inline = inEditorResults();
+  const settings = useProject.getState().settings;
+  const inline = inEditorResults(settings);
+  const openResultsInNewTab = settings?.database?.openResultsInNewTab === true;
   try {
     const statements = await consoleStatements(id, text, from, to, confirmUnsafe);
     if (!current() || preparingConsoles.get(path) !== request || !statements.length) return [];
@@ -2772,12 +2268,7 @@ export async function executeConsole(
     onStart?.(statements);
     if (!inline) revealDatabaseResults(path);
     const pageSize = useDatabase.getState().maxRows;
-    const source = sourceById(id);
-    const schema =
-      consoleSchema(path) ||
-      (source?.driver === "clickhouse"
-        ? source.options?.defaultSchema?.trim() || source.database?.trim() || ""
-        : ((await raceCancel(request, loadCompletion(id)))?.defaultSchema ?? ""));
+    const schema = consoleSchema(path) || (await loadCompletion(id))?.defaultSchema || "";
     if (!ownsRun() || (wasOpen && !editor?.openPaths?.()?.includes(path))) return [];
     let logConnected = !useDatabase.getState().connected.has(id);
     let runNumber: number | undefined;
@@ -2884,14 +2375,15 @@ export async function executeConsole(
       const tabs = s.results.filter((tab) => resultIds.has(tab.id));
       let results = s.results;
       if (tabs.length) {
-        results = finished
-          ? replaceResults(
-              s.results.filter((tab) => !resultIds.has(tab.id)),
-              path,
-              tabs,
-              resultIds,
-            )
-          : capResults(s.results, resultIds);
+        results =
+          finished && !openResultsInNewTab
+            ? replaceResults(
+                s.results.filter((tab) => !resultIds.has(tab.id)),
+                path,
+                tabs,
+                resultIds,
+              )
+            : capResults(s.results, resultIds);
       }
       return {
         running,
@@ -2926,9 +2418,11 @@ function replaceResults(
   return capResults([...kept.slice(0, index), ...tabs, ...kept.slice(index)], fresh);
 }
 
-/** Drops older tabs beyond `MAX_TABS`, keeping pinned and newly arrived grids. */
+/** Drops older tabs beyond the configured unpinned tab limit, keeping pinned and newly arrived grids. */
 function capResults(results: ResultTab[], fresh: ReadonlySet<number>): ResultTab[] {
-  let extra = results.length - MAX_TABS;
+  const configured = useProject.getState().settings?.database?.maxResultTabs;
+  const maxTabs = typeof configured === "number" && configured >= 1 && configured <= 50 ? configured : MAX_TABS;
+  let extra = results.length - maxTabs;
   if (extra <= 0) return results;
   return results.filter((r) => r.pinned || fresh.has(r.id) || streamingResultTabs.has(r.id) || extra-- <= 0);
 }
@@ -2941,7 +2435,7 @@ async function consoleStatements(
   to: number,
   confirmUnsafe?: ConfirmUnsafe,
 ): Promise<SqlStatement[]> {
-  const statements: SqlStatement[] = await call(commands.dbStatements(id, text, from, to, null));
+  const statements: SqlStatement[] = await call(commands.dbStatements(id, text, from, to));
   if (!statements.length) return [];
   const driver = sourceById(id)?.driver ?? "sqlite";
   const bound = await withParams(statements, driver);
@@ -3055,9 +2549,8 @@ export async function openObjectDdl(id: string, schema: string, kind: DbObjectKi
   try {
     const [text, console] = await Promise.all([
       withConnection(id, () => call(commands.dbObjectDdl(id, schema, kind, name))),
-      hasMachineRoute() ? null : call(commands.dbConsolePath(id)),
+      call(commands.dbConsolePath(id)),
     ]);
-    if (console === null) return openDialog({ kind: "ddlPreview", text });
     const safe = (s: string) => s.replace(/[^\w.-]+/g, "_");
     const path = console.replace(/[^\\/]*$/, `${safe(schema)}.${safe(name)}.sql`);
     await call(commands.dbExportFile(path, text));
@@ -3367,37 +2860,8 @@ export function cancelConsole(path: string) {
   if (r) cancelExecution(r);
 }
 
-function raceCancel<T>(request: RequestId | undefined, promise: Promise<T>): Promise<T> {
-  if (!request) return promise;
-  return new Promise<T>((resolve, reject) => {
-    const abort = () => {
-      cleanup();
-      reject(new IpcError({ kind: "cancelled", message: tx("Cancelled") }));
-    };
-    const cleanup = () => {
-      const set = cancelWaiters.get(request);
-      set?.delete(abort);
-      if (set?.size === 0) cancelWaiters.delete(request);
-    };
-    let set = cancelWaiters.get(request);
-    if (!set) cancelWaiters.set(request, (set = new Set()));
-    set.add(abort);
-    promise.then(
-      (value) => {
-        cleanup();
-        resolve(value);
-      },
-      (error: unknown) => {
-        cleanup();
-        reject(error);
-      },
-    );
-  });
-}
-
 function cancelExecution(request: RequestId) {
   stopResultDelivery.get(request)?.();
-  for (const abort of [...(cancelWaiters.get(request) ?? [])]) abort();
   void commands.cancelRequest(request);
 }
 

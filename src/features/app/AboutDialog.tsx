@@ -8,7 +8,7 @@ import { commands, isTauri, type AppInfo, type BuildInfo } from "@/platform/ipc"
 import { openExternalUrl } from "@/platform/openUrl";
 import clsx from "clsx";
 import { Dialog, IconButton, selectableText } from "@/ui";
-import { useAppIcon } from "@/platform/appIcon";
+import logo from "@/assets/opendata-logo.svg";
 import { buildInfo, guessOs } from "./host";
 import styles from "./app.module.css";
 
@@ -43,7 +43,6 @@ export function AboutOverlay() {
 }
 
 function AboutDialog({ onClose }: { onClose: () => void }) {
-  const logo = useAppIcon();
   const t = useT();
   const [build, setBuild] = useState<BuildInfo | null>(null);
   const [app, setApp] = useState<AppInfo | null>(null);
@@ -87,7 +86,7 @@ function AboutDialog({ onClose }: { onClose: () => void }) {
       <div className={styles.about}>
         <img className={styles.logo} src={logo} alt="" width={64} height={64} />
         <div className={styles.aboutBody}>
-          <div className={clsx(styles.productName, selectableText)}>OpenIDEA {build?.version ?? ""}</div>
+          <div className={clsx(styles.productName, selectableText)}>OpenData {build?.version ?? ""}</div>
           {build && (
             <div className={clsx(styles.aboutLine, selectableText)}>
               {t("app.about.build")} #{build.build} ({build.profile})
@@ -112,11 +111,7 @@ function AboutDialog({ onClose }: { onClose: () => void }) {
               {t("app.action.showLog", { os: build?.os ?? guessOs() })}
             </button>
             {app && (
-              <button
-                type="button"
-                className={styles.link}
-                onClick={() => void revealInFileManager(app.configDir, null)}
-              >
+              <button type="button" className={styles.link} onClick={() => void revealInFileManager(app.configDir)}>
                 {t("app.about.showConfig")}
               </button>
             )}
@@ -124,7 +119,7 @@ function AboutDialog({ onClose }: { onClose: () => void }) {
               type="button"
               className={styles.link}
               onClick={() =>
-                void openExternalUrl("https://github.com/l0ng-ai/openidea/issues/new/choose").catch(() => {})
+                void openExternalUrl("https://github.com/araujoleonardo/opendata/issues/new/choose").catch(() => {})
               }
             >
               {t("app.about.reportIssue")}

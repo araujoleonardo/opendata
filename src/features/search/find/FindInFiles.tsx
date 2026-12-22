@@ -109,8 +109,6 @@ const POPUP_MAX_MATCHES = 2000;
 const SEARCH_DEBOUNCE_MS = 150;
 const ROW = 24;
 
-const FIND_FIELD_SELECTOR = "[data-find-field] :is(input, textarea)";
-
 export function FindInFilesOverlay() {
   const open = useFindPopup((s) => s.open);
   return open ? <FindInFilesDialog /> : null;
@@ -154,7 +152,7 @@ function FindInFilesDialog() {
   const [historyMenu, setHistoryMenu] = useState<"find" | "replace" | null>(null);
   const [contextMenu, setContextMenu] = useState(false);
   const [previewVersion, setPreviewVersion] = useState(0);
-  // OpenIDEA's Replace › Preview: the preview shows the replacement as a diff.
+  // OpenData's Replace › Preview: the preview shows the replacement as a diff.
   const [previewMode, setPreviewMode] = useState(false);
   const [diffPreview, setDiffPreview] = useState<{ key: string; lines: PreviewLine[] } | null>(null);
   const [initialSize] = useState(loadFindPopupSize);
@@ -163,7 +161,6 @@ function FindInFilesDialog() {
   const [progress, setProgress] = useState<ReplaceProgress | null>(null);
   const busy = !!running;
   const patternRef = useRef<HTMLInputElement>(null);
-  const lastFieldRef = useRef<HTMLInputElement | HTMLTextAreaElement>(null);
   const resultsRef = useRef<HTMLDivElement>(null);
   const patternBoxRef = useRef<HTMLDivElement>(null);
   const replaceBoxRef = useRef<HTMLDivElement>(null);
@@ -194,7 +191,7 @@ function FindInFilesDialog() {
         !e.altKey &&
         !e.shiftKey &&
         e.target instanceof HTMLElement &&
-        e.target.matches(FIND_FIELD_SELECTOR),
+        e.target.matches("[data-find-field] :is(input, textarea)"),
     );
     return () => {
       release();
@@ -307,17 +304,12 @@ function FindInFilesDialog() {
     hideFindPopup();
   };
   // ⌘/Ctrl-click in the preview opens the declaration in an editor tab, which takes focus: the
-  // popup closes as when opening a result, unless it is pinned. Only focus leaving the popup counts:
-  // a menu that opened it gives focus back to the editor as it closes.
-  // Remove this listener before Dialog restores editor focus when switching to modeless.
-  useLayoutEffect(() => {
+  // popup closes as when opening a result, unless it is pinned.
+  useEffect(() => {
     if (pinned) return;
     const onFocus = (e: FocusEvent) => {
       const target = e.target instanceof HTMLElement ? e.target : null;
-      const from = e.relatedTarget instanceof HTMLElement ? e.relatedTarget : null;
-      if (target?.closest(".cm-editor") && !target.closest('[role="dialog"]') && from?.closest('[role="dialog"]')) {
-        close();
-      }
+      if (target?.closest(".cm-editor") && !target.closest('[role="dialog"]')) close();
     };
     document.addEventListener("focusin", onFocus);
     return () => document.removeEventListener("focusin", onFocus);
@@ -515,7 +507,7 @@ function FindInFilesDialog() {
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement;
-    const inField = target.matches(FIND_FIELD_SELECTOR);
+    const inField = target.matches("[data-find-field] :is(input, textarea)");
     if (e.key === "Backspace" && e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey) {
       e.preventDefault();
       clearOptions();
@@ -588,33 +580,9 @@ function FindInFilesDialog() {
   const navigationHint =
     s.pattern.includes("\n") && nextKey && previousKey ? tx`Use ${nextKey} and ${previousKey} to select usages` : "";
 
-  const onFieldFocus = ({ target }: React.FocusEvent<HTMLDivElement>) => {
-    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) lastFieldRef.current = target;
-  };
-
-  const focusLastField = () => {
-    const last = lastFieldRef.current;
-    (last?.isConnected ? last : patternRef.current)?.focus({ preventScroll: true });
-  };
-
-  // Clicking the label focuses the checkbox. Space (detail 0) should leave focus there.
-  const onToolsClick = (e: MouseEvent<HTMLDivElement>) => {
-    if (e.detail > 0 && e.target instanceof Element && e.target.closest(`label.${styles.maskToggle}`)) {
-      focusLastField();
-    }
-  };
-
-  // The list doesn't take focus. Return it to the field that handles keyboard navigation.
-  const onResultsMouseDown = (e: MouseEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || document.activeElement?.matches(FIND_FIELD_SELECTOR)) return;
-    e.preventDefault();
-    focusLastField();
-  };
-
   const resultsBox = (
     <div
       ref={resultsRef}
-      onMouseDown={onResultsMouseDown}
       className={clsx(styles.results, stale && styles.outdated)}
       data-stale={stale || undefined}
       aria-busy={stale || state.status === "searching"}
@@ -703,7 +671,7 @@ function FindInFilesDialog() {
       onResized={saveFindPopupSize}
       position="top"
       transparentBackdrop
-      modeless={pinned}
+      // IDEA's Find in Files is a modeless dialog: it survives switching to another app.
       closeOnDeactivate={false}
       dismissOnBackdrop={!pinned}
       aria-label={s.replace ? "Replace in Files" : "Find in Files"}
@@ -737,7 +705,7 @@ function FindInFilesDialog() {
             </>
           )}
           {(!phone || showOptions) && (
-            <div className={styles.tools} onClick={onToolsClick}>
+            <div className={styles.tools}>
               <Checkbox
                 className={styles.maskToggle}
                 checked={s.maskEnabled}
@@ -785,7 +753,7 @@ function FindInFilesDialog() {
           )}
         </header>
         <div className={styles.fields}>
-          <div data-find-field ref={patternBoxRef} onFocus={onFieldFocus}>
+          <div data-find-field ref={patternBoxRef}>
             <SearchField
               ref={patternRef}
               data-autofocus
@@ -828,7 +796,7 @@ function FindInFilesDialog() {
           </div>
           {state.status === "invalid" && state.error && <div className={styles.error}>{state.error}</div>}
           {s.replace && (
-            <div data-find-field ref={replaceBoxRef} onFocus={onFieldFocus}>
+            <div data-find-field ref={replaceBoxRef}>
               <SearchField
                 value={s.replacement}
                 onChange={(v) => set({ replacement: v })}

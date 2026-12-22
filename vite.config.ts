@@ -78,13 +78,8 @@ function mdxGuestBundlePlugin(): Plugin {
 export default defineConfig(() => ({
   // Relative asset URLs keep both desktop bundles and reverse-proxied web deployments subpath-agnostic.
   base: "./",
-  // WebKit needs the phone viewport before it paints the splash or measures the safe areas.
   define: {
-    "import.meta.env.VITE_VIEWPORT": JSON.stringify(
-      process.env.VITE_OPENIDEA_PHONE
-        ? "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
-        : "width=device-width, initial-scale=1.0",
-    ),
+    "import.meta.env.VITE_VIEWPORT": JSON.stringify("width=device-width, initial-scale=1.0"),
   },
   plugins: [react(), mdxGuestBundlePlugin()],
   resolve: {
@@ -145,11 +140,9 @@ export default defineConfig(() => ({
   },
   test: {
     pool: "threads",
-    // Loaded CI runners occasionally push an unchanged test past the 5 s default (issue #11780).
-    testTimeout: 15_000,
     environment: "jsdom",
     globals: false,
     setupFiles: ["./src/test/setup.ts"],
-    include: ["src/**/*.test.{ts,tsx}", "perf/**/*.test.ts", "evals/**/*.test.ts", "scripts/**/*.test.ts"],
+    include: ["src/**/*.test.{ts,tsx}", "perf/**/*.test.ts", "scripts/**/*.test.ts"],
   },
 }));

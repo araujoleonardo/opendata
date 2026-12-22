@@ -1,13 +1,7 @@
 import type { ReactNode } from "react";
-import type {
-  CommitSelection,
-  ConsoleLinkRule,
-  ConsoleRule,
-  FileMatches,
-  RunConfig,
-  RunId,
-  SearchQuery,
-} from "@/bindings";
+import type { FileMatches, Location, RunId, SearchQuery } from "@/bindings";
+import type { ConsoleLinkRule, ConsoleRule } from "@/ui/consoleRules";
+import type { CommitSelection } from "./vcs";
 import { notifyEach } from "@/platform/listeners";
 import type { MenuItem } from "@/ui/Menu";
 import { create } from "zustand";
@@ -27,7 +21,7 @@ export interface ToolWindowService {
 export interface NotificationService {
   notify(n: {
     level: "info" | "warning" | "error";
-    /** Optional icon name from `ui/icons` overriding the default level icon (e.g. a plugin's or agent's icon). */
+    /** Optional icon name from `ui/icons` overriding the default level icon (e.g. a plugin's icon). */
     icon?: string;
     title: string;
     body?: ReactNode;
@@ -38,8 +32,6 @@ export interface NotificationService {
     suppressGroupAction?: boolean;
     /** Replaces an earlier notification with the same key. */
     key?: string;
-    /** What "Don't Show Again" mutes, when that is neither the key nor the title. */
-    muteId?: string;
     /** Title, body and action labels come from outside the IDE (a plugin) and are shown as written. */
     verbatim?: boolean;
     /**
@@ -58,7 +50,7 @@ export interface NotificationService {
     silent?: boolean;
     /**
      * Set to false to keep it inside the IDE: no OS notification (or the dock badge that comes
-     * with one) and no chime while OpenIDEA is in the background. For state the user only needs
+     * with one) and no chime while OpenData is in the background. For state the user only needs
      * on return, such as dependencies to install after a branch switch.
      */
     system?: boolean;
@@ -91,29 +83,6 @@ export type EmbeddedTerminalFactory = (
   options: EmbeddedTerminalOptions,
 ) => Promise<EmbeddedTerminal>;
 
-/** An agent CLI (`claude`, `codex`, …) waiting for input in an open terminal tab. */
-export interface TerminalAgentSession {
-  /** The terminal session; stays the same while the tab moves. */
-  key: string;
-  /** The CLI's command name (`claude`). */
-  agent: string;
-  /** The terminal tab's title. */
-  title: string;
-  /** The directory the agent works in, on the machine the terminal runs on. */
-  cwd: string;
-}
-
-/** The agent CLIs in the terminal's tabs. Provided by the terminal feature. */
-export interface TerminalAgentService {
-  /** Those running now; null (without asking the backend) when no terminal is running. */
-  list(): Promise<TerminalAgentSession[]> | null;
-  /**
-   * Types `text` into the agent's input, without Enter, and focuses its terminal. False, with
-   * nothing typed, when that agent no longer runs there. Throws for text with control characters.
-   */
-  type(session: TerminalAgentSession, text: string): Promise<boolean>;
-}
-
 /**
  * The output of Run sessions, by process: lets the Debug console of a debugger
  * attached to a process the Run feature started (Maven, Gradle, Spring Boot…)
@@ -136,7 +105,7 @@ export interface RunConfigurationCheckResult {
 }
 
 export interface RunConfigurationCheckService {
-  configurations(): readonly RunConfig[];
+  configurations(): readonly { id: string; name: string }[];
   subscribe(listener: () => void): () => void;
   run(id: string, signal: AbortSignal): Promise<RunConfigurationCheckResult[]>;
 }
@@ -146,7 +115,6 @@ const services: {
   toolWindows?: ToolWindowService;
   notifications?: NotificationService;
   embeddedTerminal?: EmbeddedTerminalFactory;
-  terminalAgents?: TerminalAgentService;
   runOutput?: RunOutputService;
   runConfigurationChecks?: RunConfigurationCheckService;
   hasRunConfiguration?: (kind: string, directory: string) => boolean;
@@ -161,8 +129,6 @@ export const provideEditorService = (s: EditorService | undefined) => void (serv
 export const provideToolWindowService = (s: ToolWindowService) => void (services.toolWindows = s);
 export const provideNotificationService = (s: NotificationService) => void (services.notifications = s);
 export const provideEmbeddedTerminal = (f: EmbeddedTerminalFactory | undefined) => void (services.embeddedTerminal = f);
-export const provideTerminalAgents = (s: TerminalAgentService | undefined) => void (services.terminalAgents = s);
-export const terminalAgents = () => services.terminalAgents;
 export const provideRunOutput = (s: RunOutputService | undefined) => void (services.runOutput = s);
 export const provideRunConfigurationChecks = (s: RunConfigurationCheckService | undefined) =>
   void (services.runConfigurationChecks = s);
@@ -407,14 +373,23 @@ export function resetSurfaceFontZoom(): void {
 // ---------------------------------------------------------------------------
 // Search Everywhere categories. Custom categories are opt-in tabs, never All sources.
 export type SearchCategoryId = `plugin:${string}:${string}`;
+export type PluginSearchTarget =
+  | { kind: "location"; value: Location }
+  | { kind: "command"; value: { id: string; arg: string | null } };
+export type PluginSearchItem = {
+  id: string;
+  title: string;
+  description: string | null;
+  target: PluginSearchTarget;
+};
+export type PluginSearchPage = {
+  items: PluginSearchItem[];
+  hasMore: boolean;
+};
 export interface SearchCategory {
   id: SearchCategoryId;
   title: string;
-  search(
-    request: import("@/bindings").RequestId,
-    query: string,
-    limit: number,
-  ): Promise<import("@/bindings").PluginSearchPage>;
+  search(request: import("@/bindings").RequestId, query: string, limit: number): Promise<PluginSearchPage>;
   /** Resolve within this provider, rather than looking up an ambiguous global action id. */
   command(id: string): import("@/platform/actions").Action | undefined;
 }

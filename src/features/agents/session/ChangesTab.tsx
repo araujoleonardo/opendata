@@ -2,12 +2,10 @@
  * A task's Changes editor tab: its changed files in a tree beside one scrolling diff of
  * them all, with the actions on the task's work (accept, rollback).
  */
-import { firstTurn } from "../historyPage";
-import type { AgentChange, AgentCommit, AgentRecordedChange, AgentTask } from "@/bindings";
+import type { AgentChange, AgentCommit, AgentTask } from "@/bindings";
 import { CombinedDiffView, type CombinedDiffHandle, type CombinedDiffItem } from "@/features/vcs/CombinedDiff";
 import { commitFileDiffData, diffInput, openDiff, withChain, type DiffData } from "@/features/vcs/diffInput";
 import { repositoryPath } from "@/features/vcs/repositoryPaths";
-import { useFormFactor } from "@/platform/formFactor";
 import { tx } from "@/platform/i18n";
 import { call, commands, onIdeEvent } from "@/platform/ipc";
 import { isSameOrInside } from "@/platform/paths";
@@ -18,7 +16,6 @@ import {
   fileIconName,
   Icon,
   IconButton,
-  type MenuItem,
   Select,
   showContextMenu,
   Spinner,
@@ -35,7 +32,6 @@ import { setChangesOptions, useChangesOptions, type ChangesScope } from "../chan
 import { attemptDisplayLabel } from "../compareModel";
 import { formatSentAt } from "../conversation";
 import { branchLabel, CHANGES_KIND, changesKey, isBusy, turnNumbers } from "../model";
-import { deriveRecordedChangesFromEntries, recordedPathKey } from "../recordedChanges";
 import {
   acceptChanges,
   refreshChanges,
@@ -80,17 +76,16 @@ const KIND_COLOR: Partial<Record<AgentChange["kind"], string>> = {
   conflicted: "var(--vcs-conflict)",
 };
 
-/** What a task's changes look like as the options show them: the files, commits, and recorded edits. */
+/** What a task's changes look like as the options show them: the files, and the commits they're grouped by. */
 export function useTaskChanges(id: string) {
   // Grouping needs commits of the task's own: local checkouts keep the flat list.
   const isolation = useAgents((s) => s.tasks.get(id)?.isolation);
   const grouped = useChangesOptions((s) => s.groupByCommit) && isolation === "worktree";
   const sinceStart = useAgents((s) => s.changes.get(id));
   const review = useAgents((s) => s.groupedChanges.get(id));
-  const recorded = useAgents((s) => s.recordedChanges.get(id));
   const changes = (grouped ? review?.uncommitted : sinceStart) ?? null;
   const commits = (grouped ? review?.commits : undefined) ?? NO_COMMITS;
-  return { grouped, changes, commits, recorded };
+  return { grouped, changes, commits };
 }
 
 const NO_COMMITS: readonly AgentCommit[] = [];
@@ -133,7 +128,7 @@ type ChangeRow =
   | {
       key: string;
       type: "group";
-      label: "Uncommitted" | "Committed" | "Recorded edits";
+      label: "Uncommitted" | "Committed";
       count: number;
       added: number;
       removed: number;
@@ -141,8 +136,7 @@ type ChangeRow =
     }
   | { key: string; type: "commit"; commit: AgentCommit; children: ChangeRow[] }
   | { key: string; type: "repo"; root: string; children: ChangeRow[] }
-  | { key: string; type: "file"; change: AgentChange; commit?: AgentCommit }
-  | { key: string; type: "recorded"; recorded: AgentRecordedChange };
+  | { key: string; type: "file"; change: AgentChange; commit?: AgentCommit };
 
 /** `files` under a row per repository, when the task changed files in several. */
 function byRepository(files: ChangeRow[], prefix: string): ChangeRow[] {
@@ -175,31 +169,12 @@ function statsOf(changes: readonly AgentChange[]) {
   });
 }
 
-function recordedStatsOf(changes: readonly AgentRecordedChange[]) {
-  return changes.reduce((n, c) => ({ added: n.added + c.added, removed: n.removed + c.removed }), {
-    added: 0,
-    removed: 0,
-  });
-}
-
-function recordedGroupRow(recorded: readonly AgentRecordedChange[]): ChangeRow {
-  return {
-    key: "group:recorded",
-    type: "group",
-    label: "Recorded edits",
-    count: recorded.length,
-    ...recordedStatsOf(recorded),
-    children: recorded.map((item) => ({ key: `recorded:${item.path}`, type: "recorded" as const, recorded: item })),
-  };
-}
-
 function changeRows(
   uncommitted: readonly AgentChange[],
   commits: readonly AgentCommit[],
   grouped: boolean,
-  extraRecorded: readonly AgentRecordedChange[] = [],
 ): ChangeRow[] {
-  if (!grouped && !extraRecorded.length)
+  if (!grouped)
     return byRepository(
       uncommitted.map((change) => ({ key: change.path, type: "file" as const, change })),
       "",
@@ -218,7 +193,7 @@ function changeRows(
       ),
     });
   }
-  if (grouped && commits.length) {
+  if (commits.length) {
     const files = commits.flatMap((commit) => commit.files);
     roots.push({
       key: "group:committed",
@@ -239,9 +214,6 @@ function changeRows(
       })),
     });
   }
-  if (extraRecorded.length) {
-    roots.push(recordedGroupRow(extraRecorded));
-  }
   return roots;
 }
 
@@ -253,26 +225,13 @@ export function ChangesTab({ input }: { input: EditorInput }) {
 }
 
 function TaskChanges({ task, tabKey }: { task: AgentTask; tabKey: string }) {
-  const phone = useFormFactor((s) => s.formFactor === "phone");
   useChangesRefresh(task.id);
-  const {
-    grouped: groupedView,
-    changes: taskChanges,
-    commits: taskCommits,
-    recorded: taskRecorded,
-  } = useTaskChanges(task.id);
+  const { grouped: groupedView, changes: taskChanges, commits: taskCommits } = useTaskChanges(task.id);
   const scope = useChangesOptions((s) => s.scope);
   const lastTurn = useAgents((s) => s.turnChanges.get(task.id));
   const entries = useAgents((s) => s.entries.get(task.id));
-  const recorded = useMemo(
-    () => taskRecorded ?? (entries ? deriveRecordedChangesFromEntries(entries, task.cwd) : []),
-    [taskRecorded, entries, task.cwd],
-  );
   const expired = task.expiredCheckpoints;
-  const turnCount = useMemo(
-    () => (expired && entries ? firstTurn(entries) + turnNumbers(entries).size : 0),
-    [entries, expired],
-  );
+  const turnCount = useMemo(() => (expired && entries ? turnNumbers(entries).size : 0), [entries, expired]);
   const rollbackExpired = scope === "turn" ? !!expired?.turns && turnCount <= expired.turns : !!expired?.baseline;
   const project = useProject((s) => s.project);
   const head = useLocalHead(
@@ -281,31 +240,9 @@ function TaskChanges({ task, tabKey }: { task: AgentTask; tabKey: string }) {
   );
   const changes = scope === "turn" ? (lastTurn ?? null) : taskChanges;
   const commits = scope === "turn" ? NO_COMMITS : taskCommits;
-  const extraRecorded = useMemo(() => {
-    if (scope !== "task" || changes === null || !recorded.length) return [];
-    const covered = new Set<string>();
-    for (const c of changes) covered.add(recordedPathKey(c.path));
-    for (const commit of commits) {
-      for (const f of commit.files) covered.add(recordedPathKey(f.path));
-    }
-    return recorded.filter((r) => !covered.has(recordedPathKey(r.path)));
-  }, [scope, changes, commits, recorded]);
-  const showingRecorded =
-    scope === "task" && changes !== null && changes.length === 0 && commits.length === 0 && extraRecorded.length > 0;
-  const grouped = groupedView && scope === "task" && !showingRecorded;
+  const grouped = groupedView && scope === "task";
   // The views key their rows differently, and list different changes: a selection doesn't carry over.
-  const view =
-    scope === "turn"
-      ? "turn"
-      : showingRecorded
-        ? "recorded"
-        : extraRecorded.length
-          ? grouped
-            ? "grouped-recorded"
-            : "flat-recorded"
-          : grouped
-            ? "grouped"
-            : "flat";
+  const view = scope === "turn" ? "turn" : grouped ? "grouped" : "flat";
   const [selection, setSelection] = useState<{
     view: string;
     keys: ReadonlySet<string>;
@@ -315,32 +252,22 @@ function TaskChanges({ task, tabKey }: { task: AgentTask; tabKey: string }) {
   }));
   const selected = selection.view === view ? selection.keys : NO_SELECTION;
   const setSelected = (keys: ReadonlySet<string>) => setSelection({ view, keys });
-  const rows = useMemo(
-    () =>
-      showingRecorded
-        ? extraRecorded.map((item): ChangeRow => ({ key: `recorded:${item.path}`, type: "recorded", recorded: item }))
-        : changeRows(changes ?? [], commits, grouped, extraRecorded),
-    [showingRecorded, extraRecorded, changes, commits, grouped],
-  );
-  // Only the working files roll back; a commit's files and recorded history don't.
+  const rows = useMemo(() => changeRows(changes ?? [], commits, grouped), [changes, commits, grouped]);
+  // Only the working files roll back; a commit's files are history.
   const rollbackable = useMemo(() => {
     const out = new Map<string, AgentChange>();
     const walk = (row: ChangeRow) => {
       if (row.type === "file") {
         if (!row.commit) out.set(row.key, row.change);
-      } else if (row.type !== "commit" && row.type !== "recorded") row.children.forEach(walk);
+      } else if (row.type !== "commit") row.children.forEach(walk);
     };
     rows.forEach(walk);
     return out;
   }, [rows]);
   // Selection keys that no longer name a working file (a commit's file, a stale row) don't count.
   const picked = [...selected].flatMap((key) => rollbackable.get(key) ?? []);
-  const added = showingRecorded
-    ? recorded.reduce((n, c) => n + c.added, 0)
-    : (changes?.reduce((n, c) => n + c.added, 0) ?? 0);
-  const removed = showingRecorded
-    ? recorded.reduce((n, c) => n + c.removed, 0)
-    : (changes?.reduce((n, c) => n + c.removed, 0) ?? 0);
+  const added = changes?.reduce((n, c) => n + c.added, 0) ?? 0;
+  const removed = changes?.reduce((n, c) => n + c.removed, 0) ?? 0;
   const rollback = async () => {
     const count = picked.length || changes?.length || 0;
     if (!count || rollbackExpired) return;
@@ -462,87 +389,33 @@ function TaskChanges({ task, tabKey }: { task: AgentTask; tabKey: string }) {
           getLabel={(n) =>
             n.type === "file"
               ? basename(n.change.path)
-              : n.type === "recorded"
-                ? basename(n.recorded.path)
-                : n.type === "commit"
-                  ? n.commit.summary
-                  : n.type === "repo"
-                    ? basename(n.root)
-                    : n.label
+              : n.type === "commit"
+                ? n.commit.summary
+                : n.type === "repo"
+                  ? basename(n.root)
+                  : n.label
           }
-          getChildren={(n) => (n.type === "file" || n.type === "recorded" ? undefined : n.children)}
-          isExpandable={(n) => n.type !== "file" && n.type !== "recorded" && n.children.length > 0}
-          defaultExpanded={[
-            ...(grouped || extraRecorded.length ? ["group:uncommitted", "group:committed", "group:recorded"] : []),
-            ...repositoryKeys(rows),
-          ]}
+          getChildren={(n) => (n.type === "file" ? undefined : n.children)}
+          isExpandable={(n) => n.type !== "file" && n.children.length > 0}
+          defaultExpanded={[...(grouped ? ["group:uncommitted", "group:committed"] : []), ...repositoryKeys(rows)]}
           activateExpandable={(n) => n.type === "commit"}
           selected={selected}
           onSelectionChange={(sel, lead) => {
             if (lead?.type === "file" && !lead.commit) setSelection({ view, keys: sel });
-            else if (lead?.type === "recorded") setSelection({ view, keys: sel });
             // The diff follows the tree: a row shows its first file.
-            if (lead?.type === "recorded") {
-              if (lead.recorded.hasBefore) diff.current?.reveal(lead.key);
-              return;
-            }
             const first = lead && firstFile(lead);
             if (first) diff.current?.reveal(first);
           }}
           onActivate={(n) => {
-            if (n.type === "recorded") {
-              if (n.recorded.hasBefore) diff.current?.reveal(n.key);
-              else void editorService().openFile(n.recorded.path, { focus: true });
-              return;
-            }
             const first = firstFile(n);
             if (first) diff.current?.reveal(first);
           }}
-          onContextMenu={(n, _sel, e) => {
-            if (!n || n.type !== "recorded") return;
-            const items: MenuItem[] = [];
-            if (n.recorded.hasBefore) {
-              items.push({
-                id: "view-before",
-                label: "View Before Task",
-                icon: "history",
-                run: () => void openRecordedChangeDiff(diffTask, n.recorded.path),
-              });
-            }
-            items.push({
-              id: "open-file",
-              label: "Open File",
-              icon: "file",
-              run: () => void editorService().openFile(n.recorded.path, { focus: true }),
-            });
-            showContextMenu(e, items);
-          }}
           renderNode={(n) => {
-            if (n.type === "recorded") {
-              const dir = relativeDir(diffTask.cwd, n.recorded.path);
-              return (
-                <span className={styles.change} title={n.recorded.relPath}>
-                  <Icon name={fileIconName(basename(n.recorded.path), n.recorded.path)} size={16} />
-                  <span className={styles.changeName}>{basename(n.recorded.path)}</span>
-                  <span className={styles.changeDir}>{dir}</span>
-                  <span className={styles.changeStat}>
-                    {n.recorded.added > 0 && <span className={styles.added}>+{n.recorded.added}</span>}{" "}
-                    {n.recorded.removed > 0 && <span className={styles.removed}>−{n.recorded.removed}</span>}
-                  </span>
-                </span>
-              );
-            }
             if (n.type === "group") {
               return (
                 <span className={styles.changeGroup}>
                   <span className={styles.changeGroupName}>
-                    {n.label === "Uncommitted" ? (
-                      <T>Uncommitted</T>
-                    ) : n.label === "Committed" ? (
-                      <T>Committed</T>
-                    ) : (
-                      <T>Recorded edits</T>
-                    )}
+                    {n.label === "Uncommitted" ? <T>Uncommitted</T> : <T>Committed</T>}
                   </span>
                   <span className={styles.muted}>
                     {n.label === "Committed"
@@ -604,94 +477,8 @@ function TaskChanges({ task, tabKey }: { task: AgentTask; tabKey: string }) {
           }}
         />
       ),
-    [loading, view, rows, grouped, extraRecorded.length, selected, diffTask],
+    [loading, view, rows, grouped, selected, diffTask],
   );
-  const changeScope = (id: string) => {
-    if (id === scope) return;
-    setChangesOptions({ scope: id === "turn" ? "turn" : "task" });
-    void refreshChanges(task.id);
-  };
-  const scopes = [
-    { id: "task", label: "Whole Task" },
-    { id: "turn", label: "Last Turn" },
-  ];
-  const comparisonBase = grouped ? "HEAD" : (head ?? task.base);
-  type ReviewAction = {
-    icon: string;
-    label: string;
-    disabled?: boolean;
-    run: () => void;
-  };
-  const actions: ReviewAction[] = [];
-  if (task.isolation === "worktree") {
-    actions.push({
-      icon: "check",
-      label: picked.length ? "Accept Selected Changes…" : "Accept All Changes…",
-      disabled: (!changes?.length && !commits.length) || busy,
-      run: () => void accept(),
-    });
-    if (task.applied)
-      actions.push({
-        icon: "diff-revert",
-        label: "Undo Accept",
-        disabled: busy,
-        run: () => {
-          void unacceptChanges(task.id)
-            .then((out) => {
-              if (out.skipped.length) {
-                const skippedNames = out.skipped.map((s) => s.path).join(", ");
-                notifications().notify({
-                  level: "warning",
-                  title: tx("Reverted accepted changes, some files kept"),
-                  body: tx`You changed them yourself, revert them by hand: ${skippedNames}.`,
-                });
-              } else {
-                notifications().notify({
-                  level: "info",
-                  title: tx("Reverted accepted changes"),
-                });
-              }
-            })
-            .catch((e: unknown) =>
-              notifications().notify({
-                level: "error",
-                title: tx("Cannot revert accepted changes"),
-                body: e instanceof Error ? e.message : String(e),
-              }),
-            );
-        },
-      });
-  }
-  const rollbackAction = {
-    icon: "revert",
-    label: rollbackExpired
-      ? "File rollback is unavailable because this checkpoint expired."
-      : picked.length
-        ? "Rollback Selected Changes…"
-        : "Rollback All Changes…",
-    disabled: rollbackExpired || !changes?.length || busy,
-    run: () => void rollback(),
-  };
-  const refreshAction: ReviewAction = {
-    icon: "refresh",
-    label: "Refresh",
-    run: () => void refreshChanges(task.id),
-  };
-  const grouping: MenuItem[] =
-    task.isolation === "worktree" && scope === "task"
-      ? [
-          { kind: "header", label: "Group By" },
-          {
-            id: "groupByCommit",
-            label: "Commit",
-            checked: grouped,
-            run: () => {
-              setChangesOptions({ groupByCommit: !grouped });
-              void refreshChanges(task.id);
-            },
-          },
-        ]
-      : [];
   return (
     <section className={styles.changes} aria-label={tx("Changes")}>
       <CombinedDiffView
@@ -702,12 +489,6 @@ function TaskChanges({ task, tabKey }: { task: AgentTask; tabKey: string }) {
         empty={
           items === null ? (
             <Spinner />
-          ) : showingRecorded ? (
-            rollbackExpired ? (
-              <T>File rollback is unavailable because this checkpoint expired.</T>
-            ) : (
-              <T>Pre-task snapshots are unavailable. Select a file to open it.</T>
-            )
           ) : scope === "turn" ? (
             <T>The last turn changed no files</T>
           ) : (
@@ -716,69 +497,119 @@ function TaskChanges({ task, tabKey }: { task: AgentTask; tabKey: string }) {
         }
         toolbarStart={
           <>
-            {phone ? (
-              <Select
-                variant="ghost"
-                aria-label="Changes to show"
-                className={styles.phoneScope}
-                value={scope}
-                onChange={changeScope}
-                options={scopes.map(({ id, label }) => ({ value: id, label }))}
-              />
-            ) : (
-              <Tabs
-                variant="compact"
-                aria-label="Changes to show"
-                activeId={scope}
-                onSelect={changeScope}
-                items={scopes}
-              />
-            )}
-            {(phone || scope === "turn" || showingRecorded || comparisonBase) && (
+            <Tabs
+              variant="compact"
+              aria-label="Changes to show"
+              activeId={scope}
+              onSelect={(id) => {
+                if (id === scope) return;
+                setChangesOptions({ scope: id === "turn" ? "turn" : "task" });
+                void refreshChanges(task.id);
+              }}
+              items={[
+                { id: "task", label: "Whole Task" },
+                { id: "turn", label: "Last Turn" },
+              ]}
+            />
+            {(scope === "turn" || grouped || head || task.base) && (
               <span className={styles.changesSummary}>
-                {scope === "turn"
-                  ? !phone && <T>Since the last turn started</T>
-                  : showingRecorded
-                    ? !phone && <T>Recorded edits</T>
-                    : comparisonBase && (
-                        <span className={styles.changesBase} title={comparisonBase}>
-                          <T>vs</T> {comparisonBase}
-                        </span>
-                      )}
-                {((changes && changes.length > 0) || (showingRecorded && (added > 0 || removed > 0))) && (
-                  <span className={styles.changeStat}>
-                    {added > 0 && <span className={styles.added}>+{added}</span>}{" "}
-                    {removed > 0 && <span className={styles.removed}>−{removed}</span>}
-                  </span>
+                {scope === "turn" ? (
+                  <T>Since the last turn started</T>
+                ) : (
+                  <>
+                    <T>vs</T> {grouped ? "HEAD" : (head ?? task.base)}
+                  </>
+                )}
+                {changes && changes.length > 0 && (
+                  <>
+                    {"  "}
+                    <span className={styles.added}>+{added}</span> <span className={styles.removed}>−{removed}</span>
+                  </>
                 )}
               </span>
             )}
           </>
         }
-        phoneActions={
-          phone
-            ? [refreshAction, ...actions, ...grouping, { kind: "separator" }, { ...rollbackAction, danger: true }]
-            : undefined
-        }
         toolbarEnd={
           <>
-            {[...actions, rollbackAction, refreshAction].map((action) => (
-              <IconButton
-                key={action.icon}
-                size="small"
-                icon={action.icon}
-                title={action.label}
-                disabled={action.disabled}
-                onClick={action.run}
-              />
-            ))}
-            {grouping.length > 0 && (
+            {task.isolation === "worktree" && (
+              <>
+                <IconButton
+                  size="small"
+                  icon="check"
+                  title={picked.length ? "Accept Selected Changes…" : "Accept All Changes…"}
+                  disabled={(!changes?.length && !commits.length) || busy}
+                  onClick={() => void accept()}
+                />
+                {task.applied && (
+                  <IconButton
+                    size="small"
+                    icon="diff-revert"
+                    title="Undo Accept"
+                    disabled={busy}
+                    onClick={() => {
+                      void unacceptChanges(task.id)
+                        .then((out) => {
+                          if (out.skipped.length) {
+                            const skippedNames = out.skipped.map((s) => s.path).join(", ");
+                            notifications().notify({
+                              level: "warning",
+                              title: tx("Reverted accepted changes, some files kept"),
+                              body: tx`You changed them yourself, revert them by hand: ${skippedNames}.`,
+                            });
+                          } else {
+                            notifications().notify({
+                              level: "info",
+                              title: tx("Reverted accepted changes"),
+                            });
+                          }
+                        })
+                        .catch((e: unknown) =>
+                          notifications().notify({
+                            level: "error",
+                            title: tx("Cannot revert accepted changes"),
+                            body: e instanceof Error ? e.message : String(e),
+                          }),
+                        );
+                    }}
+                  />
+                )}
+              </>
+            )}
+            <IconButton
+              size="small"
+              icon="revert"
+              title={
+                rollbackExpired
+                  ? "File rollback is unavailable because this checkpoint expired."
+                  : picked.length
+                    ? "Rollback Selected Changes…"
+                    : "Rollback All Changes…"
+              }
+              disabled={rollbackExpired || !changes?.length || busy}
+              onClick={() => void rollback()}
+            />
+            <IconButton icon="refresh" title="Refresh" size="small" onClick={() => void refreshChanges(task.id)} />
+            {task.isolation === "worktree" && scope === "task" && (
               <IconButton
                 size="small"
                 icon="eye"
                 title="View Options"
                 aria-haspopup="menu"
-                onClick={(e) => showContextMenu(e, grouping)}
+                onClick={(e) =>
+                  showContextMenu(e, [
+                    { kind: "header", label: "Group By" },
+                    {
+                      id: "groupByCommit",
+                      label: "Commit",
+                      checked: grouped,
+                      run: () => {
+                        setChangesOptions({ groupByCommit: !grouped });
+                        void refreshChanges(task.id);
+                      },
+                    },
+                  ])
+                }
               />
             )}
           </>
@@ -795,7 +626,6 @@ type DiffTask = Pick<AgentTask, "id" | "base" | "isolation" | "branch" | "cwd">;
 /** Key of the first file row at or under `row`: what the diff scrolls to for it. */
 function firstFile(row: ChangeRow): string | null {
   if (row.type === "file") return row.key;
-  if (row.type === "recorded") return row.recorded.hasBefore ? row.key : null;
   for (const child of row.children) {
     const key = firstFile(child);
     if (key) return key;
@@ -803,11 +633,9 @@ function firstFile(row: ChangeRow): string | null {
   return null;
 }
 
-/** The diff-backed file rows under `rows`, in tree order (collapsed ones included). */
-function fileRows(rows: readonly ChangeRow[]): Extract<ChangeRow, { type: "file" } | { type: "recorded" }>[] {
-  return rows.flatMap((r) =>
-    r.type === "file" ? [r] : r.type === "recorded" ? (r.recorded.hasBefore ? [r] : []) : fileRows(r.children),
-  );
+/** The file rows under `rows`, in tree order (collapsed ones included). */
+function fileRows(rows: readonly ChangeRow[]): Extract<ChangeRow, { type: "file" }>[] {
+  return rows.flatMap((r) => (r.type === "file" ? [r] : fileRows(r.children)));
 }
 
 /**
@@ -827,7 +655,6 @@ function useDiffItems(
     let live = true;
     const files = fileRows(rows);
     const detail = (row: (typeof files)[number]) => {
-      if (row.type === "recorded") return relativeDir(task.cwd, row.recorded.path);
       const dir = changeDir(task, row.change);
       return row.commit ? [row.commit.shortId, dir].filter(Boolean).join(" · ") : dir;
     };
@@ -835,13 +662,6 @@ function useDiffItems(
       if (grouped) await ensureTaskRepo(task);
       return Promise.all(
         files.map(async (row) => {
-          if (row.type === "recorded") {
-            return {
-              key: row.key,
-              data: recordedChangeDiffData(task, row.recorded.path),
-              detail: detail(row),
-            };
-          }
           const data = row.commit
             ? commitFileDiff(task, row.commit, row.change)
             : grouped
@@ -910,26 +730,6 @@ async function changeDiffData(
   };
 }
 
-/** Diff of `path` between its pre-task snapshot (`.before/` or `base_commit`) and the file on disk. */
-function recordedChangeDiffData(task: Pick<AgentTask, "id">, path: string): DiffData {
-  const baseLabel = tx("Before Task");
-  const right = "Working tree";
-  return {
-    path,
-    left: { type: "agentBase", task: task.id, label: baseLabel, beforeTask: true },
-    right: { type: "file", path, label: right },
-    title: `${basename(path)} (${baseLabel} ↔ ${right})`,
-  };
-}
-
-/** Opens the diff of a recorded edited file between its pre-task snapshot and the current file on disk. */
-export async function openRecordedChangeDiff(task: Pick<AgentTask, "id">, path: string) {
-  const recorded = (useAgents.getState().recordedChanges.get(task.id) ?? []).filter((c) => c.hasBefore);
-  const paths = recorded.some((c) => c.path === path) ? recorded.map((c) => c.path) : [path];
-  const diffs = paths.map((file) => recordedChangeDiffData(task, file));
-  await openDiff(withChain(diffs, paths.indexOf(path)));
-}
-
 /** Opens the diff of `path` between the task's start (or its last turn's) and now. */
 export async function openChangeDiff(task: DiffTask, path: string, scope: ChangesScope = "task") {
   const { changes, turnChanges } = useAgents.getState();
@@ -942,21 +742,12 @@ export async function openChangeDiff(task: DiffTask, path: string, scope: Change
 }
 
 /** Confirms and rolls back a single changed file for `task` back to task start. */
-export async function rollbackTaskFile(
-  task: Pick<AgentTask, "id" | "isolation">,
-  relPaths: string | readonly string[],
-): Promise<boolean> {
-  const paths = typeof relPaths === "string" ? [relPaths] : [...relPaths];
-  if (!paths.length) return false;
+export async function rollbackTaskFile(task: Pick<AgentTask, "id" | "isolation">, relPath: string): Promise<boolean> {
   const ok = await confirm({
     title: "Rollback Changes",
     message: (
       <>
-        <p>
-          {paths.length === 1
-            ? tx`Roll back the changes to ${basename(paths[0]!)}?`
-            : tx`Roll back the changes to ${paths.length} files?`}
-        </p>
+        <p>{tx`Roll back the changes to ${basename(relPath)}?`}</p>
         <p>
           {task.isolation === "worktree"
             ? tx("They go back to how they were when the task started, in the task's worktree.")
@@ -971,7 +762,7 @@ export async function rollbackTaskFile(
   });
   if (!ok) return false;
   try {
-    await rollbackChanges(task.id, paths, "sinceStart");
+    await rollbackChanges(task.id, [relPath], "sinceStart");
     return true;
   } catch (e) {
     notifications().notify({
@@ -983,22 +774,13 @@ export async function rollbackTaskFile(
   }
 }
 
-/** Confirms and copies changed files from a worktree task into the local checkout. */
-export async function acceptTaskFile(
-  task: Pick<AgentTask, "id">,
-  relPaths: string | readonly string[],
-): Promise<boolean> {
-  const paths = typeof relPaths === "string" ? [relPaths] : [...relPaths];
-  if (!paths.length) return false;
+/** Confirms and copies a single changed file from a worktree task into the local checkout. */
+export async function acceptTaskFile(task: Pick<AgentTask, "id">, relPath: string): Promise<boolean> {
   const ok = await confirm({
     title: "Accept Changes",
     message: (
       <>
-        <p>
-          {paths.length === 1
-            ? tx`Copy the changes to ${basename(paths[0]!)} into the local checkout?`
-            : tx`Copy the changes to ${paths.length} files into the local checkout?`}
-        </p>
+        <p>{tx`Copy the changes to ${basename(relPath)} into the local checkout?`}</p>
         <p>{tx("They land uncommitted. Files you changed yourself since the task started are left alone.")}</p>
       </>
     ),
@@ -1007,7 +789,7 @@ export async function acceptTaskFile(
   });
   if (!ok) return false;
   try {
-    const outcome = await acceptChanges(task.id, paths);
+    const outcome = await acceptChanges(task.id, [relPath]);
     if (outcome.skipped.length) {
       const skippedNames = outcome.skipped.map((s) => s.path).join(", ");
       notifications().notify({

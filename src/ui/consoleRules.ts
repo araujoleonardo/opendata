@@ -6,8 +6,28 @@
  * A whole-line match replaces the level colour (`logColors`); a rule's colours
  * and styles replace the program's own ANSI ones where they apply.
  */
-import type { ConsoleLinkRule, ConsoleRule } from "@/bindings";
 import type { Span, SpanStyle } from "./ansi";
+
+export type ConsoleLinkRule = {
+  pattern: string;
+  ignoreCase: boolean;
+  command: string;
+  argument: string | null;
+  tooltip: string | null;
+  foreground: string | null;
+  styles: string[];
+  enabled: boolean;
+};
+
+export type ConsoleRule = {
+  pattern: string;
+  ignoreCase: boolean;
+  foreground: string | null;
+  background: string | null;
+  styles: string[];
+  wholeLine: boolean;
+  enabled: boolean;
+};
 
 /** The characters of a line rules see; the host's complexity check assumes this many. */
 const MAX_RULE_TEXT = 2000;

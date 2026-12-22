@@ -49,18 +49,6 @@ function cssColor(cls: string | null, truecolor: string | null): string | undefi
   return undefined;
 }
 
-export function sameStyle(a: SpanStyle, b: SpanStyle) {
-  return (
-    a.fg === b.fg &&
-    a.bg === b.bg &&
-    !!a.bold === !!b.bold &&
-    !!a.dim === !!b.dim &&
-    !!a.italic === !!b.italic &&
-    !!a.underline === !!b.underline &&
-    !!a.strike === !!b.strike
-  );
-}
-
 /** Inline style of a span (none for plain text). */
 export function spanStyle(s: SpanStyle): CSSProperties | undefined {
   if (!s.fg && !s.bg && !s.bold && !s.dim && !s.italic && !s.underline && !s.strike) return undefined;
@@ -78,33 +66,10 @@ export function spanStyle(s: SpanStyle): CSSProperties | undefined {
 // OSC (…BEL or …ST), and escape sequences other than CSI.
 const OSC_RE = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;
 const NON_CSI_ESC_RE = /\x1b(?:[()][0-9A-Za-z]|[=>78DEHMNOZc])/g;
-// CSI (parameter bytes 0x30–0x3F) that isn't SGR: erase-line becomes a carriage return,
-// everything else is dropped.
-const CSI_RE = /\x1b\[([0-?]*)([ -/]*)([@-~])/g;
+// CSI that isn't SGR: erase-line becomes a carriage return, everything else is dropped.
+const CSI_RE = /\x1b\[([0-9;?]*)([ -/]*)([@-~])/g;
 // An escape sequence cut off at the end of a chunk.
-const INCOMPLETE_RE = /\x1b(?:\[[0-?]*[ -/]*|\][^\x07\x1b]*\x1b?)?$/;
-
-/**
- * SGR parameters with ITU T.416 colon sub-parameters (`38:2::r:g:b`, `38:5:n`, `4:3`) in the
- * `;` form anser reads; ones without a style here (underline colour `58:…`) are dropped.
- */
-function sgrParams(params: string): string[] {
-  return params.split(";").flatMap((param) => {
-    if (!param.includes(":")) return [param];
-    const [code, ...sub] = param.split(":");
-    if (code === "4") return [sub[0] === "0" || sub[0] === "" ? "24" : "4"];
-    if (code === "38" || code === "48") {
-      // `5:n`, or `2:[colour space id:]r:g:b`.
-      const rgb = sub[0] === "2";
-      const from = rgb && sub.length > 4 ? 2 : 1;
-      const values = sub.slice(from, from + (rgb ? 3 : 1));
-      if ((rgb || sub[0] === "5") && values.length === (rgb ? 3 : 1) && !values.includes("")) {
-        return [[code, sub[0], ...values].join(";")];
-      }
-    }
-    return [];
-  });
-}
+const INCOMPLETE_RE = /\x1b(?:\[[0-9;?]*[ -/]*|\][^\x07\x1b]*\x1b?)?$/;
 
 function entryStyle(e: Anser.AnserJsonEntry): SpanStyle {
   const decorations = e.decorations ?? [];
@@ -143,14 +108,8 @@ export class AnsiStream {
     return s
       .replace(OSC_RE, "")
       .replace(NON_CSI_ESC_RE, "")
-      .replace(CSI_RE, (all, params: string, intermediate: string, final: string) => {
-        if (final === "m") {
-          // Private parameters or intermediate bytes: not SGR.
-          if (/[<=>?]/.test(params) || intermediate) return "";
-          if (!params.includes(":")) return all;
-          const sgr = sgrParams(params);
-          return sgr.length ? `\x1b[${sgr.join(";")}m` : "";
-        }
+      .replace(CSI_RE, (all, params: string, _i: string, final: string) => {
+        if (final === "m") return all;
         if (final === "K" && (params === "2" || params === "1")) return "\r";
         if (final === "G" && (params === "" || params === "1" || params === "0")) return "\r";
         return "";
@@ -175,17 +134,6 @@ export class AnsiStream {
   parse(text: string): Span[] {
     return this.spans(this.clean(text).replace(/\r(?=\n|$)/g, ""));
   }
-}
-
-/** Appends `spans` to `into`, merging a span into the previous one of the same style. */
-export function appendSpans(into: Span[], spans: readonly Span[]): Span[] {
-  const out = into.slice();
-  for (const span of spans) {
-    const prev = out[out.length - 1];
-    if (prev && sameStyle(prev, span)) out[out.length - 1] = { ...prev, text: prev.text + span.text };
-    else out.push(span);
-  }
-  return out;
 }
 
 /** `text` without its escape sequences: for places that show process output as plain text. */

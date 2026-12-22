@@ -46,34 +46,22 @@ impl From<OpenedProject> for LightEditInfo {
 
 /// The name File › Rename Project… stored in the settings of the project at `root`, read from its
 /// own settings file alone (no merge or validation: this runs for window titles).
-pub fn own_name(root: &Path) -> Option<String> {
+fn own_name(root: &Path) -> Option<String> {
     let text = std::fs::read_to_string(ide_core::project_dir::path(root, "settings.toml")).ok()?;
     let value: toml::Value = toml::from_str(&text).ok()?;
     let name = value.get("general")?.get("projectName")?.as_str()?.trim();
     (!name.is_empty()).then(|| name.to_owned())
 }
 
-fn primary_name(root: &Path, project_name: &str) -> String {
-    let custom = project_name.trim();
-    if custom.is_empty() {
-        root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
-    } else {
-        custom.to_owned()
-    }
-}
-
-/// The project title shown in window tabs and OS title bars, without running Unity/Unreal root
-/// directory scans or cloning the full settings tree.
-pub fn display_name(project: &Project) -> String {
-    let primary = project.settings.read_effective(|s| primary_name(&project.root, &s.general.project_name));
-    let workspace = ide_workspace::workspace::Workspace::load(&project.root).ok().flatten();
-    workspace.as_ref().map(|w| w.display_name(&project.root, &primary, own_name)).unwrap_or(primary)
-}
-
 pub fn info(project: &Project) -> ProjectInfo {
     // What plugins contribute stays out of what the window shows and writes back.
     let settings = project.settings.own();
-    let primary = primary_name(&project.root, &settings.general.project_name);
+    let custom = settings.general.project_name.trim();
+    let primary = if custom.is_empty() {
+        project.root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+    } else {
+        custom.to_owned()
+    };
     let workspace = ide_workspace::workspace::Workspace::load(&project.root).ok().flatten();
     ProjectInfo {
         trusted: project.is_trusted(),
@@ -134,39 +122,19 @@ pub fn close_project(host: &Host, window: &str) {
 
 /// Effective settings for the window's project, or global settings without one. What plugins
 /// contribute (`project-structure.set`) is left out: the Settings dialog writes from these.
-fn settings_for_window(host: &Host, window: &str) -> Settings {
+#[command(trust = always, desktop_body = sync)]
+pub fn settings_get(host: &Host, window: &str) -> Settings {
     host.with_settings_sync_password(host.with_proxy_password(match host.project(window) {
         Ok(p) => p.settings.own(),
         Err(_) => host.global_settings.effective(),
     }))
 }
 
-/// Effective settings for the window's project, or global settings without one. What plugins
-/// contribute (`project-structure.set`) is left out: the Settings dialog writes from these.
-#[command(trust = always, desktop_body = async)]
-pub async fn settings_get(host: &Arc<Host>, window: &str) -> Settings {
-    let (h, window) = (host.clone(), window.to_owned());
-    host.runtime.spawn_blocking(move || settings_for_window(&h, &window)).await.expect("settings_get worker")
-}
-
 /// Defaults plus the global layer, without any project's values: what new
 /// projects (and projects without their own value) get.
 #[command(trust = always)]
-pub async fn settings_get_global(host: &Arc<Host>) -> Settings {
-    let h = host.clone();
-    host.runtime
-        .spawn_blocking(move || h.with_settings_sync_password(h.with_proxy_password(h.global_settings.effective())))
-        .await
-        .expect("settings_get_global worker")
-}
-
-/// The blocked agent commands the project's own settings file adds, without the user's and the
-/// built-in ones it is merged with. Fails when the file can't be read, so that an unknown list
-/// is never edited as an empty one.
-#[command(trust = always)]
-pub async fn settings_project_blocked_commands(host: &Arc<Host>, window: &str) -> IdeResult<Vec<String>> {
-    let project = host.project(window)?;
-    host.blocking(move || project.settings.project_blocked_commands()).await
+pub fn settings_get_global(host: &Host) -> Settings {
+    host.with_settings_sync_password(host.with_proxy_password(host.global_settings.effective()))
 }
 
 /// Read the same host-wide value for the close dialog and the idle timer: another project's
@@ -222,36 +190,27 @@ pub fn apply_setting(host: &Arc<Host>, window: &str, key: &str) {
     {
         watch.apply(&host.runtime);
     }
-    if key == "files" || key.starts_with("files.localHistory") {
-        for p in host.projects() {
-            p.history.set_retention(crate::project::history_retention(&p.settings.effective()));
-        }
-    }
 }
 
 /// `value` is JSON text, e.g. `14` or `"dark"`. Every window (for a project
 /// value: that project's windows) is told (`IdeEvent::SettingsChanged`) so it
 /// re-reads its effective settings.
-#[command(trust = always, desktop_body = async)]
-pub async fn settings_set(
+#[command(trust = always, desktop_body = sync)]
+pub fn settings_set(
     host: &Arc<Host>,
     window: &str,
     scope: SettingsScope,
     key: String,
     value: String,
 ) -> IdeResult<Settings> {
-    let (h, window) = (host.clone(), window.to_owned());
-    host.blocking(move || {
-        let applied = set_settings(&h, &window, scope, &key, &value)?;
-        apply_setting(&h, &window, &key);
-        let sink = h.window_sink(&window);
-        sink.emit(IdeEvent::SettingsChanged { key });
-        if let Some(root) = applied.roots_changed {
-            sink.emit(IdeEvent::ProjectRootsChanged { root });
-        }
-        Ok(applied.settings)
-    })
-    .await
+    let applied = set_settings(host, window, scope, &key, &value)?;
+    apply_setting(host, window, &key);
+    let sink = host.window_sink(window);
+    sink.emit(IdeEvent::SettingsChanged { key });
+    if let Some(root) = applied.roots_changed {
+        sink.emit(IdeEvent::ProjectRootsChanged { root });
+    }
+    Ok(applied.settings)
 }
 
 /// Effective source / test / resource / excluded roots of the window's project:
@@ -377,18 +336,6 @@ pub async fn project_trust_remove_location(host: &Host, path: PathBuf) -> IdeRes
     host.refresh_project_trust().await
 }
 
-/// Whether file `path`, open without a project, may use language servers and external formatters.
-#[command(trust = always)]
-pub fn file_trust_status(host: &Host, path: PathBuf) -> bool {
-    host.trust.file_trusted(&path)
-}
-
-/// Trusts file `path` (with `folder`, its whole folder) or takes that trust back.
-#[command(trust = always)]
-pub async fn file_trust_set(host: &Host, path: PathBuf, trusted: bool, folder: bool) -> IdeResult<()> {
-    host.set_file_trust(&path, trusted, folder).await
-}
-
 pub fn save_workspace(host: &Host, window: &str, name: &str, paths: Vec<std::path::PathBuf>) -> IdeResult<ProjectInfo> {
     let project = host.project(window)?;
     let previous = ide_workspace::workspace::Workspace::load(&project.root)?
@@ -418,7 +365,7 @@ fn create_workspace(
     replace: bool,
 ) -> IdeResult<WorkspaceCreated> {
     // `save` reports a relative location; looking it up here would use the working directory.
-    let root = if path.is_absolute() && path.exists() { Some(ide_core::canonicalize(path)?) } else { None };
+    let root = if path.is_absolute() && path.exists() { Some(dunce::canonicalize(path)?) } else { None };
     // A window opening the folder meanwhile is seen below, or opens what is written here.
     let opening = root.as_ref().map(|root| host.opening(&format!("root:{}", root.display())));
     let _opening = opening.as_ref().map(|lock| lock.lock());
@@ -428,13 +375,13 @@ fn create_workspace(
         if open || !replace {
             return Ok(WorkspaceCreated::Exists { root: root.clone().into(), workspace: workspace.clone(), open });
         }
-    }
-    // Trusting the workspace's folder lets its projects run code, so each one it gains needs trust.
-    for project in projects.iter().filter(|p| !existing.as_ref().is_some_and(|w| w.projects.contains(p))) {
-        require_attachment_trust(host, project)?;
+        // Its folder may already be trusted, so the projects it gains are checked here.
+        for project in projects.iter().filter(|p| !workspace.projects.contains(p)) {
+            require_attachment_trust(host, project)?;
+        }
     }
     ide_workspace::workspace::Workspace::save(path, name, projects, existing.is_none())?;
-    let root = ide_core::canonicalize(path)?;
+    let root = dunce::canonicalize(path)?;
     // An agent or a phone can have it loaded without a window, or an agent's call be loading it.
     host.mcp_background.wait_for_open();
     for project in host.projects().iter().filter(|p| p.root == root) {
@@ -515,7 +462,7 @@ pub fn rename(host: &Host, window: &str, name: &str) -> IdeResult<Arc<Project>> 
 /// Attaches a trusted folder without replacing the current project.
 pub fn attach_workspace(host: &Host, window: &str, path: &Path) -> IdeResult<ide_core::IpcPath> {
     let project = host.project(window)?;
-    let path = ide_core::canonicalize(path)?;
+    let path = dunce::canonicalize(path)?;
     if project.light {
         return Err(ide_core::IdeError::invalid("Open a project before attaching a folder"));
     }
@@ -565,33 +512,14 @@ pub fn set_settings(
     let current = host.project(window).ok();
     // A LightEdit window has no project layer: its values are global.
     let project_scope = matches!(scope, SettingsScope::Project) && current.as_ref().is_some_and(|p| !p.light);
+    let is_proxy = key == "proxy" || key.starts_with("proxy.");
     let Some(value) = host.take_proxy_password(key, value)? else {
         host.apply_proxy();
-        return Ok(SettingsApplied { settings: settings_for_window(host, window), project_scope, roots_changed: None });
+        return Ok(SettingsApplied { settings: settings_get(host, window), project_scope, roots_changed: None });
     };
-    let Some(mut value) = host.take_settings_sync_password(key, value)? else {
-        return Ok(SettingsApplied { settings: settings_for_window(host, window), project_scope, roots_changed: None });
+    let Some(value) = host.take_settings_sync_password(key, value)? else {
+        return Ok(SettingsApplied { settings: settings_get(host, window), project_scope, roots_changed: None });
     };
-    // One canonical spelling per linked POM, including a project outside the opened root.
-    if project_scope
-        && key == "languages.java.maven.linkedProjects"
-        && let Some(project) = current.as_ref()
-        && let Some(list) = value.as_array()
-    {
-        let poms: Vec<String> = list.iter().filter_map(|item| item.as_str().map(str::to_owned)).collect();
-        if poms.len() == list.len() {
-            value = serde_json::json!(ide_build::maven::normalize_linked_poms(&project.root, &poms));
-        }
-    }
-    // Each project's selected Android build variants before the write: a global value changes only
-    // the projects that don't override it.
-    let variants_before: Vec<(std::path::PathBuf, std::collections::BTreeMap<String, String>)> =
-        if crate::android_env::affects_setting(key, "languages.android.buildVariants") {
-            let projects = if project_scope { current.iter().cloned().collect() } else { host.projects() };
-            projects.iter().map(|p| (p.root.clone(), p.settings.effective().languages.android.build_variants)).collect()
-        } else {
-            Vec::new()
-        };
     let settings = match &current {
         Some(p) if project_scope => p.settings.set(scope, key, value)?,
         Some(p) => {
@@ -600,23 +528,6 @@ pub fn set_settings(
         }
         None => host.global_settings.set(SettingsScope::Global, key, value)?,
     };
-    Ok(apply_written(host, current, project_scope, key, settings, variants_before))
-}
-
-/// Each project's selected Android build variants: what [`apply_written`] compares them with.
-type VariantsBefore = Vec<(std::path::PathBuf, std::collections::BTreeMap<String, String>)>;
-
-/// Applies `key`, just written to `current`'s project file (`project_scope`) or the user file,
-/// to the open projects; `settings` are the effective settings of `current` (else the global ones).
-fn apply_written(
-    host: &Host,
-    current: Option<Arc<Project>>,
-    project_scope: bool,
-    key: &str,
-    settings: Settings,
-    variants_before: VariantsBefore,
-) -> SettingsApplied {
-    let is_proxy = key == "proxy" || key.starts_with("proxy.");
     if let Some(p) = &current {
         p.documents.set_settings_defaults(ide_workspace::FileDefaults::from_settings(&settings, Some(&p.root)));
     }
@@ -684,41 +595,8 @@ fn apply_written(
             }
         });
     }
-    if ["languages", "languages.swift", "languages.swift.xcode"].contains(&key) {
-        // An untrusted project keeps no Xcode of its own (see `xcode_env`).
-        for project in affected().into_iter().filter(|p| p.is_trusted()) {
-            host.runtime.spawn(async move { crate::xcode_env::apply_and_restart(&project).await });
-        }
-    }
-    // A trusted project's Android SDK reaches its children through the project environment; a new
-    // build variant changes the source sets kotlin-lsp / jdtls import.
-    if crate::android_env::is_sdk_key(key) || !variants_before.is_empty() {
-        for project in affected() {
-            let before = variants_before.iter().find(|(root, _)| *root == project.root).map(|(_, v)| v.clone());
-            let key = key.to_owned();
-            host.runtime.spawn(async move {
-                let changed = before.is_some_and(|before| {
-                    let after = project.settings.reload().languages.android.build_variants;
-                    crate::android_env::variants_changed(&key, Some(&before), &after)
-                });
-                if crate::android_env::apply(&project) || changed {
-                    crate::android_env::restart_servers(&project).await;
-                }
-            });
-        }
-    }
-    // `flutter daemon` and DevTools run on the Flutter SDK; the next request starts DevTools again.
-    if ["languages", "languages.flutter", "languages.flutter.sdk"].contains(&key) {
-        for project in affected() {
-            project.flutter.sdk_changed();
-            project.devtools.stop();
-        }
-    }
     if is_proxy {
         host.apply_proxy();
-    }
-    if !project_scope && (key == "agents" || key == "agents.idleReleaseMinutes") {
-        host.notify_agent_idle_release_changed();
     }
     if key == "agents" || key == "agents.mcpServers" || key.starts_with("agents.mcpServers.") {
         for project in affected() {
@@ -761,34 +639,14 @@ fn apply_written(
         .any(|k| key == *k || key.starts_with(&format!("{k}.")));
     // Changing the UI language restarts running language servers so they re-initialize with the new locale.
     let appearance_locale = key == "appearance" || key == "appearance.locale";
-    // A run target chosen as the Python interpreter (or changed) needs a snapshot of its libraries.
-    if ["languages", "languages.python", "languages.python.interpreter", "runTargets"].contains(&key) {
-        for project in affected() {
-            crate::ops::sdk::container_python::ensure(host, &project);
-        }
-    }
-    // Code style only reaches servers as settings (e.g. jdtls' formatter profile); builds don't depend on it.
+    // Code style only reaches servers as settings; builds don't depend on it.
     if code_style || toolchain || appearance_locale {
         for project in affected() {
-            if (toolchain || appearance_locale)
-                && let Some(bridge) = &project.kotlin_bridge
-            {
-                bridge.schedule();
-            }
             let lsp = project.lsp.clone();
             host.runtime.spawn(async move { lsp.reconfigure().await });
         }
     }
-    let roots_changed = key == "projectStructure"
-        || key.starts_with("projectStructure.")
-        || "languages.java.maven.autoDiscover".starts_with(key)
-        || "languages.java.maven.unlinkedProjects".starts_with(key)
-        || "languages.java.maven.linkedProjects".starts_with(key)
-        || "languages.java.gradle.linkedProjects".starts_with(key)
-        // The selected Android build variants decide which source sets are roots.
-        || crate::android_env::affects_setting(key, "languages.android.buildVariants")
-        // The linked sbt builds decide the index scope and the watchers.
-        || "languages.sbt.linkedProjects".starts_with(key);
+    let roots_changed = key == "projectStructure" || key.starts_with("projectStructure.");
     // Content roots and excludes (files.exclude, ignored names, excluded folders) reach the
     // index and the watchers without reopening the project (the rescan runs in the background).
     if roots_changed || key == "files" || key.starts_with("files.") {
@@ -806,10 +664,6 @@ fn apply_written(
         host.runtime.spawn_blocking(move || {
             for project in affected {
                 project.refresh_index_scope();
-                // An added content root or linked module may be a repository of its own.
-                if roots_changed {
-                    project.refresh_repositories();
-                }
                 if notify {
                     project.sink.emit(IdeEvent::ProjectRootsChanged { root: project.root.clone().into() });
                 }
@@ -823,75 +677,11 @@ fn apply_written(
     }
     let roots_changed = current.as_ref().filter(|_| roots_changed && project_scope).map(|p| p.root.clone().into());
     let settings = current.as_ref().map_or(settings, |p| p.settings.own());
-    SettingsApplied {
+    Ok(SettingsApplied {
         settings: host.with_settings_sync_password(host.with_proxy_password(settings)),
         project_scope,
         roots_changed,
-    }
-}
-
-/// The project at `root` may have a new `.openidea/settings.toml`, changed outside the Settings
-/// UI: by hand, by a `git pull` or by a tool. Applies it off the watcher's thread.
-pub(crate) fn project_settings_file_changed(host: &Arc<Host>, root: &Path) {
-    let (h, root) = (host.clone(), root.to_path_buf());
-    host.runtime.spawn_blocking(move || {
-        if let Some(project) = h.projects().into_iter().find(|p| p.root == root && !p.light) {
-            apply_project_settings_file(&h, &project);
-        }
-    });
-}
-
-/// Applies each top-level key that changed in the project's settings file as `settings_set`
-/// does (pushed to the language servers, a server restarted for a new environment, roots
-/// refreshed), and tells the project's windows. The Settings UI's own writes are already in
-/// effect; a file that isn't valid is logged and the settings in effect stay.
-fn apply_project_settings_file(host: &Arc<Host>, project: &Arc<Project>) {
-    let (before, after) = match project.settings.reload_project_file() {
-        Ok(Some(change)) => change,
-        Ok(None) => return,
-        Err(e) => {
-            tracing::warn!("{e}");
-            return;
-        }
-    };
-    let (Ok(serde_json::Value::Object(old)), Ok(serde_json::Value::Object(new))) =
-        (serde_json::to_value(&before), serde_json::to_value(&after))
-    else {
-        return;
-    };
-    let changed: Vec<&String> =
-        new.iter().filter(|(key, value)| old.get(*key) != Some(value)).map(|(k, _)| k).collect();
-    for key in changed {
-        let variants_before = if crate::android_env::affects_setting(key, "languages.android.buildVariants") {
-            vec![(project.root.clone(), before.languages.android.build_variants.clone())]
-        } else {
-            Vec::new()
-        };
-        let applied = apply_written(host, Some(project.clone()), true, key, after.clone(), variants_before);
-        if let Some(window) = project.views.windows().first() {
-            apply_setting(host, window, key);
-        }
-        project.sink.emit(IdeEvent::SettingsChanged { key: key.clone() });
-        if let Some(root) = applied.roots_changed {
-            project.sink.emit(IdeEvent::ProjectRootsChanged { root });
-        }
-    }
-}
-
-/// Applies a changed Project Structure no settings file holds (what plugins contribute) as
-/// `settings_set` applies `projectStructure`: language servers, index scope, the windows' roots.
-pub(crate) fn apply_contributed_structure(host: &Host, project: &Arc<Project>) {
-    project.invalidate_scans();
-    if let Some(bridge) = &project.kotlin_bridge {
-        bridge.schedule();
-    }
-    let lsp = project.lsp.clone();
-    host.runtime.spawn(async move { lsp.reconfigure().await });
-    let project = project.clone();
-    host.runtime.spawn_blocking(move || {
-        project.refresh_index_scope();
-        project.sink.emit(IdeEvent::ProjectRootsChanged { root: project.root.clone().into() });
-    });
+    })
 }
 
 /// Reads the GitHub CLI (`gh`) keyring accounts and which account applies to `window`'s project.
@@ -1010,8 +800,6 @@ ide_command::domain!(
     cancel_request,
     cancel_task,
     close_project,
-    file_trust_set,
-    file_trust_status,
     gh_project_account_status,
     gh_set_project_account,
     open_project,
@@ -1027,7 +815,6 @@ ide_command::domain!(
     remote_idle_timeout_minutes,
     settings_get,
     settings_get_global,
-    settings_project_blocked_commands,
     settings_removed_theme,
     settings_set,
     settings_take_warnings,
@@ -1061,76 +848,5 @@ mod tests {
             assert!(settings_take_warnings(&host, "main").unwrap().is_empty());
             close_project(&host, "main");
         }
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn agent_idle_release_setting_updates_project_agents_and_is_global_only() {
-        let tmp = tempfile::tempdir().unwrap();
-        let config = crate::HostConfig::for_test(tmp.path());
-        std::fs::create_dir_all(&config.config_dir).unwrap();
-        let root1 = tmp.path().join("proj1");
-        let root2 = tmp.path().join("proj2");
-        std::fs::create_dir_all(&root1).unwrap();
-        std::fs::create_dir_all(&root2).unwrap();
-        let host = Arc::new(Host::new(config));
-        open_project(&host, "main", root1.clone()).await.unwrap();
-        open_project(&host, "second", root2).await.unwrap();
-
-        let project1 = host.project("main").unwrap();
-        let project2 = host.project("second").unwrap();
-        assert_eq!(project1.agents.idle_release_delay(), Some(std::time::Duration::from_secs(5 * 60)));
-        assert_eq!(project2.agents.idle_release_delay(), Some(std::time::Duration::from_secs(5 * 60)));
-
-        // Project scope is rejected (USER_ONLY).
-        assert!(
-            settings_set(&host, "main", SettingsScope::Project, "agents.idleReleaseMinutes".into(), "0".into())
-                .await
-                .is_err()
-        );
-        assert_eq!(project1.agents.idle_release_delay(), Some(std::time::Duration::from_secs(5 * 60)));
-
-        // Global scope updates every open project window immediately, including 0 (off) and clamping.
-        settings_set(&host, "main", SettingsScope::Global, "agents.idleReleaseMinutes".into(), "0".into())
-            .await
-            .unwrap();
-        assert_eq!(project1.agents.idle_release_delay(), None);
-        assert_eq!(project2.agents.idle_release_delay(), None);
-
-        settings_set(&host, "main", SettingsScope::Global, "agents.idleReleaseMinutes".into(), "30".into())
-            .await
-            .unwrap();
-        assert_eq!(project1.agents.idle_release_delay(), Some(std::time::Duration::from_secs(30 * 60)));
-        assert_eq!(project2.agents.idle_release_delay(), Some(std::time::Duration::from_secs(30 * 60)));
-
-        settings_set(&host, "main", SettingsScope::Global, "agents.idleReleaseMinutes".into(), "5000".into())
-            .await
-            .unwrap();
-        assert_eq!(project1.agents.idle_release_delay(), Some(std::time::Duration::from_secs(1440 * 60)));
-        assert_eq!(project2.agents.idle_release_delay(), Some(std::time::Duration::from_secs(1440 * 60)));
-
-        // Headless and chat automation managers also pick up global changes and survive adoption into a window.
-        let headless_root = tmp.path().join("headless");
-        std::fs::create_dir_all(&headless_root).unwrap();
-        let headless_mgr = host.automations.test_headless_agents(&host, &headless_root).unwrap();
-        let chat_mgr = host.automations.test_chat_agents(&host).unwrap();
-        assert_eq!(headless_mgr.idle_release_delay(), Some(std::time::Duration::from_secs(1440 * 60)));
-        assert_eq!(chat_mgr.idle_release_delay(), Some(std::time::Duration::from_secs(1440 * 60)));
-        settings_set(&host, "main", SettingsScope::Global, "agents.idleReleaseMinutes".into(), "15".into())
-            .await
-            .unwrap();
-        assert_eq!(headless_mgr.idle_release_delay(), Some(std::time::Duration::from_secs(15 * 60)));
-        assert_eq!(chat_mgr.idle_release_delay(), Some(std::time::Duration::from_secs(15 * 60)));
-
-        open_project(&host, "third", headless_root).await.unwrap();
-        let project3 = host.project("third").unwrap();
-        assert_eq!(project3.agents.idle_release_delay(), Some(std::time::Duration::from_secs(15 * 60)));
-        settings_set(&host, "main", SettingsScope::Global, "agents.idleReleaseMinutes".into(), "0".into())
-            .await
-            .unwrap();
-        assert_eq!(project3.agents.idle_release_delay(), None);
-
-        close_project(&host, "third");
-        close_project(&host, "second");
-        close_project(&host, "main");
     }
 }

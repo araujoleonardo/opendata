@@ -107,13 +107,6 @@ export interface GenerateEntry {
 
 const registry: Record<string, LanguageSemantics> = {};
 
-export function registerLanguageSemantics(languages: string | readonly string[], semantics: LanguageSemantics): void {
-  for (const language of typeof languages === "string" ? [languages] : languages) {
-    const id = language.toLowerCase();
-    registry[id] = { ...registry[id], ...semantics };
-  }
-}
-
 export function languageSemantics(language: string | null | undefined): LanguageSemantics | undefined {
   return language ? registry[language.toLowerCase()] : undefined;
 }

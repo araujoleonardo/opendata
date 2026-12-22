@@ -26,8 +26,8 @@ and metrics; `DESIGN.md` and `PRODUCT.md` describe the design system and who the
   Plugin docs: `plugins/README.md`, `plugins/themes.md`.
 - `java/` — JDT LS extension bundles (`java-usages`, `kotlin-bridge`) and the patched
   Lombok agent, embedded into the app by `ide-sdk` / `ide-tools`.
-- `e2e/` — Playwright UI tests (`pnpm e2e`). `evals/` — code-intelligence evals (`pnpm eval`).
-  `fixtures/` — sample projects per language for manual and automated testing.
+- `e2e/` — Playwright UI tests (`pnpm e2e`).
+  `fixtures/` — sample projects for manual and automated testing.
 - `docs/` — the Mintlify documentation site (`docs.json` navigation, `en/` and `zh/` pages);
   preview with `npx mint dev` in `docs/`.
 
@@ -93,8 +93,7 @@ Every PR carries evidence a reviewer can accept without re-running everything, i
 | Bug fix                                         | A test that fails before the fix and passes after, or exact reproduction steps with before/after result                                |
 | Visible UI                                      | Before/after screenshots at the same state and window size; each theme the change touches                                              |
 | Interaction (multi-step, drag, keyboard, focus) | A short recording or numbered screenshots                                                                                              |
-| Code intelligence / language support            | The fixture used and `language_smoke` output; `pnpm eval` numbers for Java                                                             |
-| Run / debug                                     | `pnpm smoke smoke/run.test.ts` / `smoke/debug.test.ts -t <language>` output                                                            |
+| Code intelligence / language support            | The fixture used and the test output                                                                                                   |
 | Performance                                     | Before/after numbers on the same machine (`pnpm perf`, `pnpm perf:rust` or a stated measurement), plus proof the results are unchanged |
 | Windows / Linux only                            | The platform's CI job, and a screenshot or log from a real machine                                                                     |
 | Backend / IPC                                   | Test output; regenerated `src/bindings.ts` when types changed                                                                          |
@@ -126,22 +125,10 @@ Shared agent skills live in `.agents/skills/` (`.claude/skills/` links to them):
 - `pnpm dogfood:all [all | x86_64 | aarch64] [--build-only]` (or `mise run dogfood:all ...`) — run `dogfood:local` and `dogfood:servers` in parallel, without requiring an SSH host;
   `dogfood:all <remote_name> [--restart | --no-restart]` runs `dogfood:local` and `dogfood:remote <remote_name>` in parallel instead.
 - `cargo nextest run --workspace` (or `cargo test`), `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all`.
-- `cargo test -p ide-host --test language_smoke -- --ignored --exact <language>` — code intelligence
-  on `fixtures/` with that language's real server installed (CI: `Language smoke`, pinned versions).
-- `pnpm smoke smoke/run.test.ts -t <language>` — run and test that language's fixture through the
-  run store and a real `openidea-server` (build it first: `cargo build -p ide-host --bin openidea-server`).
-- `pnpm smoke smoke/debug.test.ts -t <language>` — debug that fixture's entry point the same way, with
-  the debugger the IDE installs (on macOS, CodeLLDB and Delve may need Developer Mode:
-  `sudo DevToolsSecurity -enable`).
 - `pnpm test`, `pnpm e2e`, `pnpm lint`, `pnpm format:check`, `pnpm knip`, `pnpm typecheck`,
   `pnpm gen:bindings`.
 - `pnpm perf` (UI interaction latency / frames / leaks), `pnpm perf:rust` (criterion
   benches vs budgets). Budgets: `perf/budgets.json`.
-- `pnpm eval [--only <id>] [--runs n] [--save-baseline]` — Java code intelligence (navigation,
-  usages, gutter markers) in the production workbench against a release `openidea-server` and
-  jdtls: time to feedback / first result / complete, results vs `evals/<language>/golden/`.
-  Report: `target/eval/report.json`. Goldens and `evals/budgets.json` are changed by people only.
-  Tool versions: `.github/tool-versions.env` (shared with Language smoke).
 - `pnpm release:prepare <version>` — the release commit's changes: app version everywhere,
   `Cargo.lock`, and the plugin API snapshot when `wit/` moved to a new version.
 

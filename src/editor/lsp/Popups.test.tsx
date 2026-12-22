@@ -6,7 +6,6 @@ import { useI18n } from "@/platform/i18n";
 import { installKeyboardDispatcher, useKeymap } from "@/platform/keymap";
 import * as openUrl from "@/platform/openUrl";
 import { usePlatform } from "@/platform/platformInfo";
-import "./semantic/kotlin";
 
 const openFile = vi.fn(async () => undefined);
 const show = vi.fn();
@@ -53,10 +52,7 @@ describe("imports on paste dialog", () => {
     const onApply = vi.fn();
     openPopup({
       kind: "importsOnPaste",
-      imports: [
-        { title: "Import java.util.List", choice: null },
-        { title: "Import java.util.Map", choice: null },
-      ],
+      imports: ["Import java.util.List", "Import java.util.Map"],
       onApply,
       onClose: vi.fn(),
     });
@@ -72,40 +68,10 @@ describe("imports on paste dialog", () => {
     dispose();
   });
 
-  it("leaves the candidates of an ambiguous name to the user, one at a time", () => {
-    const dispose = registerImportsOnPasteActions();
-    const onApply = vi.fn();
-    openPopup({
-      kind: "importsOnPaste",
-      imports: [
-        { title: "Import java.util.Map", choice: null },
-        { title: "Import java.awt.List", choice: 0 },
-        { title: "Import java.util.List", choice: 0 },
-      ],
-      onApply,
-      onClose: vi.fn(),
-    });
-    render(<LspPopups />);
-    const boxes = screen.getAllByRole("checkbox");
-    const checked = () => boxes.map((box) => (box as HTMLInputElement).checked);
-    expect(checked()).toEqual([true, false, false]);
-    fireEvent.click(boxes[1]!);
-    fireEvent.click(boxes[2]!);
-    expect(checked()).toEqual([true, false, true]);
-    fireEvent.click(screen.getByRole("button", { name: "Add Imports" }));
-    expect(onApply).toHaveBeenCalledWith([0, 2]);
-    dispose();
-  });
-
   it("Cancel dismisses the dialog without applying imports", () => {
     const onClose = vi.fn();
     const onApply = vi.fn();
-    openPopup({
-      kind: "importsOnPaste",
-      imports: [{ title: "Import java.util.List", choice: null }],
-      onApply,
-      onClose,
-    });
+    openPopup({ kind: "importsOnPaste", imports: ["Import java.util.List"], onApply, onClose });
     render(<LspPopups />);
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onClose).toHaveBeenCalledOnce();
@@ -115,19 +81,6 @@ describe("imports on paste dialog", () => {
 });
 
 describe("list popup", () => {
-  it("shows no header row for an untitled list", () => {
-    openPopup({
-      kind: "list",
-      anchor: { x: 0, y: 0 },
-      title: "",
-      compact: true,
-      items: [{ id: "a", label: "CK", run: vi.fn() }],
-    });
-    const { container } = render(<LspPopups />);
-    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["CK"]);
-    expect(container.ownerDocument.querySelector("[class*=listHeader]")).toBeNull();
-  });
-
   it("numbers rows 1-9 and runs a row by its number", () => {
     const run = vi.fn();
     openPopup({
@@ -580,30 +533,6 @@ describe("documentation", () => {
     expect(hoverCandidates("export class Foo extends Bar {", 0)).toEqual([0, 13, 25]);
   });
 
-  it("lays out a long Kotlin data class one property per line, leaving KDoc examples alone", async () => {
-    const fields = [
-      "val region: String",
-      "val tags: Map<String, List<Pair<Int, String>>> = ...",
-      'val service: String? = "door, to door"',
-      "val onChange: (Int, String) -> Unit = ...",
-    ];
-    const signature = `data class DeliveryOptions(${fields.join(", ")})`;
-    const fence = ["```kotlin", signature, "```"].join("\n");
-    const markup = { kind: "markdown" as const, value: [fence, "Example", fence].join("\n\n") };
-    openPopup({
-      kind: "doc",
-      anchor: { x: 0, y: 0 },
-      entries: [{ markup, language: "kotlin" }],
-      index: 0,
-      themeClasses: "",
-    });
-    render(<LspPopups />);
-    await vi.waitFor(() => expect(document.querySelectorAll("[data-lsp-doc] pre code")).toHaveLength(2));
-    const [declaration, example] = document.querySelectorAll("[data-lsp-doc] pre code");
-    expect(declaration!.textContent).toBe(`data class DeliveryOptions(\n    ${fields.join(",\n    ")}\n)`);
-    expect(example!.textContent).toBe(signature);
-  });
-
   it("scrolls the focused documentation popup by line and page without claiming modified keys", () => {
     openPopup({
       kind: "doc",
@@ -1037,16 +966,6 @@ describe("hover documentation", () => {
     expect(close).toHaveBeenCalled();
     expect(show).toHaveBeenCalledWith("documentation", true);
     expect(useDocWindow.getState().entries[0]?.markup.value).toBe("hovered");
-  });
-
-  it("keeps the hover's theme classes when moving to the Documentation tool window", async () => {
-    useDocWindow.setState({ entries: [], index: 0, themeClasses: "" });
-    const el = document.body.appendChild(document.createElement("div"));
-    await act(async () => void mountHoverDoc(el, hoverDoc(text("hovered"), vi.fn(), "cm-theme-hover")));
-    render(<DocumentationWindow />);
-    fireEvent.click(screen.getByRole("button", { name: "Show in Documentation Tool Window" }));
-    expect(useDocWindow.getState().themeClasses).toBe("cm-theme-hover");
-    expect(document.querySelector<HTMLElement>('[data-lsp-doc="window"]')!).toHaveClass("cm-theme-hover");
   });
 });
 

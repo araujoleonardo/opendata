@@ -4,7 +4,6 @@
  * templates ("New ▸ …").
  */
 import { registerActions, type Action } from "@/platform/actions";
-import { getContext } from "@/platform/context";
 import { activeEditor, registerEditorContribution } from "@/editor/api";
 import {
   notifications,
@@ -19,7 +18,6 @@ import {
   surroundTarget,
   surroundWith,
   templateEditorExtension,
-  templateTarget,
 } from "./editor";
 import { ChooserHost } from "./popup/Chooser";
 import { NewFileDialogHost, openNewFileDialog } from "./files/NewFileDialog";
@@ -36,25 +34,19 @@ import { tx, txPart } from "@/platform/i18n";
 import type { ProjectType } from "@/ui/projectType";
 
 const EDITOR_WHEN = "textEditorActive && !editorReadOnly && (editorFocus || !toolWindowFocus) && !embeddedEditorFocus";
-const TEMPLATE_EDIT_WHEN = `${EDITOR_WHEN} || diffEditorFocus || embeddedEditorFocus`;
-const diffPaneFocus = () => {
-  const ctx = getContext();
-  return !!(ctx.diffEditorFocus || ctx.embeddedEditorFocus);
-};
-const templateActionEnabled = () => !diffPaneFocus() || !!templateTarget();
 const MARKUP_PATH = /\.(html?|xhtml|shtml|vue|svelte|xml)$/i;
 
 async function updateTagWithEmmet() {
-  const target = templateTarget();
-  if (!target) return;
-  const tag = tagAtCaret(target.view);
+  const editor = activeEditor();
+  if (!editor) return;
+  const tag = tagAtCaret(editor.view);
   if (!tag) {
     notifications().notify({ level: "info", title: "No tag at the caret", key: "emmet-update-tag" });
     return;
   }
   const [abbreviation] = await Promise.all([promptAbbreviation(tag), loadEmmet()]);
-  target.view.focus();
-  if (abbreviation && !updateTag(target.view, abbreviation))
+  editor.view.focus();
+  if (abbreviation && !updateTag(editor.view, abbreviation))
     notifications().notify({
       level: "warning",
       title: "Cannot update the tag",
@@ -123,8 +115,8 @@ const templateProjectTypes: Partial<Record<string, readonly ProjectType[]>> = {
   "cpp-header": ["cmake", "make", "unreal"],
   php: ["php"],
   "php-class": ["php"],
-  java: ["maven", "gradle", "android"],
-  kotlin: ["maven", "gradle", "android"],
+  java: ["maven", "gradle"],
+  kotlin: ["maven", "gradle"],
 };
 
 /** New popup / New › entries: the enabled templates ("File" is the project view's own entry), then From Template…. */
@@ -143,8 +135,7 @@ function registerNewMenuGroups(): () => void {
             if (t.id === "file") return false;
             if (t.id === "tomcat-context") return tomcat;
             const types = templateProjectTypes[t.id];
-            const known = ctx.projectTypes;
-            return !types || !known?.length || types.some((type) => known.includes(type));
+            return !types || !ctx.projectType || types.includes(ctx.projectType);
           })
           .map((t) => ({
             kind: "action",
@@ -185,12 +176,7 @@ function registerFileTemplateActions(): () => void {
 
 export function activate(): () => void {
   const disposers = [
-    registerEditorContribution({
-      id: "templates",
-      order: 90,
-      extensions: templateEditorExtension,
-      diffEditExtensions: templateEditorExtension,
-    }),
+    registerEditorContribution({ id: "templates", order: 90, extensions: templateEditorExtension }),
     registerOverlay({ id: "templates.chooser", component: ChooserHost }),
     registerOverlay({ id: "templates.newFile", component: NewFileDialogHost }),
     registerOverlay({ id: "templates.saveFileAsTemplate", component: SaveFileTemplateDialogHost }),
@@ -207,56 +193,48 @@ export function activate(): () => void {
         id: "code.insertLiveTemplate",
         title: "Insert Live Template…",
         category: "Code",
-        when: TEMPLATE_EDIT_WHEN,
-        enabled: templateActionEnabled,
+        when: EDITOR_WHEN,
         keywords: ["snippet", "template", "abbreviation"],
         run: () => {
-          const target = templateTarget();
-          if (target) insertLiveTemplate(target.view);
+          const view = activeEditor()?.view;
+          if (view) insertLiveTemplate(view);
         },
       },
       {
         id: "code.surroundWith",
         title: "Surround With…",
         category: "Code",
-        when: TEMPLATE_EDIT_WHEN,
-        enabled: templateActionEnabled,
+        when: EDITOR_WHEN,
         keywords: ["wrap", "if", "try", "region"],
         run: async () => {
-          const target = templateTarget();
-          if (!target) return;
-          const range = await surroundTarget(target.view, target.ctx);
-          if (templateTarget()?.view === target.view) surroundWith(target.view, range);
+          const editor = activeEditor();
+          if (!editor) return;
+          const target = await surroundTarget(editor.view, editor.ctx);
+          if (activeEditor()?.view === editor.view) surroundWith(editor.view, target);
         },
       },
       {
         id: "code.surroundWithLiveTemplate",
         title: "Surround with Live Template…",
         category: "Code",
-        when: TEMPLATE_EDIT_WHEN,
-        enabled: templateActionEnabled,
+        when: EDITOR_WHEN,
         keywords: ["wrap", "snippet", "template", "selection"],
         run: async () => {
-          const target = templateTarget();
-          if (!target) return;
-          const range = await surroundTarget(target.view, target.ctx);
-          if (templateTarget()?.view === target.view) surroundWith(target.view, range, true);
+          const editor = activeEditor();
+          if (!editor) return;
+          const target = await surroundTarget(editor.view, editor.ctx);
+          if (activeEditor()?.view === editor.view) surroundWith(editor.view, target, true);
         },
       },
       {
         id: "code.saveAsLiveTemplate",
         title: "Save as Live Template…",
         category: "Tools",
-        when: `(textEditorActive && editorHasSelection && (editorFocus || !toolWindowFocus) && !embeddedEditorFocus) || diffEditorFocus || embeddedEditorFocus`,
-        enabled: () => {
-          if (!diffPaneFocus()) return true;
-          const target = templateTarget();
-          return !!target?.view.state.selection.ranges.some((range) => !range.empty);
-        },
+        when: "textEditorActive && editorHasSelection && (editorFocus || !toolWindowFocus) && !embeddedEditorFocus",
         keywords: ["snippet", "template", "selection"],
         run: () => {
-          const target = templateTarget();
-          if (target) saveAsLiveTemplate(target.view);
+          const view = activeEditor()?.view;
+          if (view) saveAsLiveTemplate(view);
         },
       },
       {

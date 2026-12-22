@@ -1,4 +1,4 @@
-import type { AgentEntry, AgentImage, AgentTurnSummary } from "@/bindings";
+import type { AgentEntry, AgentImage } from "@/bindings";
 import { swarmNames, swarmNotice, useSwarm, useSwarms } from "../swarm";
 import { SwarmNotice } from "./SwarmNotice";
 import { useTx } from "@/platform/i18n";
@@ -8,21 +8,10 @@ import { basename, useProject } from "@/platform/project";
 import { Button, copyText, fileIconName, Icon, IconButton, T } from "@/ui";
 import { notifications, usePaneShown } from "@/workbench/contributions";
 import clsx from "clsx";
-import {
-  memo,
-  useContext,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-  type RefObject,
-} from "react";
-import { PhoneSession } from "../phoneTasks";
+import { memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { AgentReply, MessageActions, ReplyActions } from "../AgentReply";
 import { CliSignInDialog } from "@/workbench/CliSignInDialog";
 import { Composer } from "../Composer";
-import { mobileImage, originalImages } from "../mobileImages";
 import { ImageStrip } from "../ImageStrip";
 import { ReferencedText } from "../ReferenceChip";
 import styles from "../Session.module.css";
@@ -56,9 +45,6 @@ import {
   useAgentCommands,
   useAgents,
 } from "../store";
-import { isHiddenPermission } from "../permission";
-import { openTaskChanges } from "./ChangesTab";
-import { setChangesOptions } from "../changesOptions";
 import { PermissionLine, QuestionForm, QuestionRecord, type QuestionAnswer } from "./QuestionForm";
 import { providerName, type RowTask, samePropsExcept, type UserEntry } from "./shared";
 import { PlanEntry, SubagentCard, ThoughtEntry, ToolEntry } from "./toolEntries";
@@ -190,7 +176,6 @@ function EntryView({
   onOpenSubagent,
   onDiagramDrawn,
 }: EntryProps) {
-  const phone = useContext(PhoneSession);
   switch (entry.type) {
     case "user":
       return <UserMessage task={task} entry={entry} turn={turn} turnCount={turnCount} />;
@@ -223,7 +208,7 @@ function EntryView({
     case "tool":
       return <ToolEntry task={task} entry={entry} />;
     case "plan":
-      return <PlanEntry items={entry.items} explanation={entry.explanation} foldId={`plan:${index}`} />;
+      return <PlanEntry items={entry.items} foldId={`plan:${index}`} />;
     case "subagent":
       return (
         <SubagentCard
@@ -262,23 +247,21 @@ function EntryView({
       );
     case "permission":
       // An open AskUserQuestion is the card itself, scrolling with the conversation; answered,
-      // the record stays. Pinned requests and settled plain approvals stay out of the stream.
-      if (isHiddenPermission(entry)) return null;
+      // the record stays. Permission forms and plain approvals wait above the composer.
       if (entry.chosen) return <PermissionLine task={task} entry={entry} onDiagramDrawn={onDiagramDrawn} />;
-      if (phone) return null;
+      if (!entry.questions?.length) return null;
       return (
         <QuestionForm
           key={entry.id}
           task={task}
           entry={entry}
-          questions={entry.questions!}
+          questions={entry.questions}
           drafts={drafts}
           onDiagramDrawn={onDiagramDrawn}
         />
       );
     case "question":
       if (entry.chosen) return <QuestionRecord task={task} entry={entry} onDiagramDrawn={onDiagramDrawn} />;
-      if (phone) return null;
       return (
         <div className={clsx(styles.permissionLine, styles.permissionAsking)}>
           <Icon name="warning" size={14} />
@@ -287,8 +270,6 @@ function EntryView({
           </div>
         </div>
       );
-    case "notice":
-      return <NoticeEntry entry={entry} />;
     case "error":
       if (authorBase === "codex" && CODEX_APPROVED.test(entry.message)) {
         return (
@@ -298,44 +279,8 @@ function EntryView({
           </div>
         );
       }
-      if (entry.warning) {
-        return (
-          <div className={styles.notice} role="status">
-            <Icon name="warning" size={14} />
-            <span>{entry.message}</span>
-          </div>
-        );
-      }
       return <AgentErrorEntry task={task} message={entry.message} />;
   }
-}
-
-/** An agent's notice: the permission row's shape, its severity in the icon and feedback colours. */
-function NoticeEntry({ entry }: { entry: Extract<AgentEntry, { type: "notice" }> }) {
-  const tx = useTx();
-  const level = entry.severity === "warning" || entry.severity === "error" ? entry.severity : "info";
-  const label =
-    level === "error"
-      ? tx("Agent notice: error")
-      : level === "warning"
-        ? tx("Agent notice: warning")
-        : tx("Agent notice: information");
-  return (
-    <div
-      className={clsx(styles.permissionLine, styles[`notice${level[0]!.toUpperCase()}${level.slice(1)}`])}
-      role="status"
-    >
-      <Icon
-        name={level === "error" ? "error" : level === "warning" ? "warning" : "info"}
-        size={14}
-        aria-hidden="true"
-      />
-      <div className={styles.permissionBody} aria-label={label}>
-        <span className={styles.permissionTitle}>{entry.title}</span>
-        {entry.description && <span className={styles.noticeDescription}>{entry.description}</span>}
-      </div>
-    </div>
-  );
 }
 
 /** The reply and its times are rebuilt from the conversation with every chunk: what they say is what counts. */
@@ -378,9 +323,7 @@ function AgentErrorEntry({ task, message }: { task: RowTask; message: string }) 
     try {
       const original =
         (lastUser && submittedDraft(task.id, lastUser.text)) ??
-        (lastUser
-          ? { text: lastUser.text, images: await originalImages(lastUser.images ?? []), files: [] }
-          : undefined);
+        (lastUser ? { text: lastUser.text, images: lastUser.images ?? [], files: [] } : undefined);
       if (!fork) {
         if (original) await retrySubmittedDraft(task.id, original);
         return;
@@ -498,8 +441,7 @@ export function UserMessage({
   const startEditing = () => {
     const width = bubbleRef.current?.getBoundingClientRect().width ?? 0;
     setEditWidth(width > 0 ? width : null);
-    if (images.some(mobileImage)) void originalImages(images).then(setEditing, fail);
-    else setEditing(images);
+    setEditing(images);
   };
   // Images are listed after the files in `attachments` and shown as thumbnails instead.
   // Files mentioned in the text are chips there already.
@@ -512,42 +454,49 @@ export function UserMessage({
   const files = entry.attachments.slice(0, entry.attachments.length - images.length).filter((a) => !mentioned.has(a));
   return (
     <div className={clsx(styles.message, styles.userMessage)}>
+      {/* Actions and the time sit beside the author on hover: the reply under it has the turn's duration. */}
       <div className={styles.messageHead}>
         {!pending && !(editing && turn !== null) && (
-          <MessageActions
-            items={[
-              { icon: "copy", title: "Copy", onClick: () => void copyText(text) },
-              inPlace && !!entry.text && { icon: "edit", title: "Edit", onClick: startEditing },
-              canRewind && {
-                icon: "diff-revert",
-                iconSize: 14,
-                title: expired ? "File rollback is unavailable because this checkpoint expired." : "Roll Back to Here",
-                disabled: expired,
-                action: "agents.rollBackToMessage",
-                actionArg: { task: task.id, turn },
-              },
-              !archived &&
-                !!entry.text &&
-                entry.attachments.length === 0 && {
-                  icon: "refresh",
-                  title: inPlace ? "Run Again From Here" : "Send Again",
-                  onClick: () =>
-                    void (
-                      inPlace
-                        ? rerunFrom(task.id, turn, entry.text, images, {
-                            title: "Run Again From Here",
-                            later: turn < turnCount - 1,
-                          })
-                        : resendMessage(task.id, entry.text)
-                    ).catch(fail),
-                },
-              canFork && {
-                icon: "branch",
-                title: "Fork",
-                onClick: () => void forkTask(task.id, turn + 1).catch(failed("Couldn't fork the task")),
-              },
-            ]}
-          />
+          <MessageActions>
+            <IconButton size="small" icon="copy" title="Copy" onClick={() => void copyText(text)} />
+            {inPlace && entry.text && <IconButton size="small" icon="edit" title="Edit" onClick={startEditing} />}
+            {canRewind && (
+              <IconButton
+                size="small"
+                icon="diff-revert"
+                iconSize={14}
+                title={expired ? "File rollback is unavailable because this checkpoint expired." : "Roll Back to Here"}
+                disabled={expired}
+                action="agents.rollBackToMessage"
+                actionArg={{ task: task.id, turn }}
+              />
+            )}
+            {!archived && entry.text && entry.attachments.length === 0 && (
+              <IconButton
+                size="small"
+                icon="refresh"
+                title={inPlace ? "Run Again From Here" : "Send Again"}
+                onClick={() =>
+                  void (
+                    inPlace
+                      ? rerunFrom(task.id, turn, entry.text, images, {
+                          title: "Run Again From Here",
+                          later: turn < turnCount - 1,
+                        })
+                      : resendMessage(task.id, entry.text)
+                  ).catch(fail)
+                }
+              />
+            )}
+            {canFork && (
+              <IconButton
+                size="small"
+                icon="branch"
+                title="Fork"
+                onClick={() => void forkTask(task.id, turn + 1).catch(failed("Couldn't fork the task"))}
+              />
+            )}
+          </MessageActions>
         )}
         <MessageTime sentMs={entry.sentMs ?? null} doneMs={null} />
         <span className={styles.role}>
@@ -585,9 +534,6 @@ export function UserMessage({
           )}
         </div>
       )}
-      {entry.doneMs != null && entry.turnSummary != null && (
-        <TurnDiff task={task} summary={entry.turnSummary} turn={turn} turnCount={turnCount} />
-      )}
     </div>
   );
 }
@@ -604,42 +550,6 @@ function mentionFilesOf(text: string, cwd: string): FileRef[] {
     out.push({ path: resolveTyped(cwd, mention.rel), rel: mention.rel });
   }
   return out;
-}
-
-/**
- * What the finished turn changed, as a quiet line under the message: clicking it opens the
- * task's Changes tab on the last turn's scope. Only that turn exists there, so the button is
- * disabled on earlier turns: their counts stay, the wrong-diff action does not.
- */
-function TurnDiff({
-  task,
-  summary,
-  turn,
-  turnCount,
-}: {
-  task: RowTask;
-  summary: AgentTurnSummary;
-  turn: number | null;
-  turnCount: number;
-}) {
-  const tx = useTx();
-  const last = turn != null && turn === turnCount - 1;
-  return (
-    <button
-      type="button"
-      className={styles.turnDiff}
-      disabled={!last}
-      aria-label={last ? tx("Open the changes of the last turn") : undefined}
-      onClick={() => {
-        setChangesOptions({ scope: "turn" });
-        openTaskChanges(task.id);
-      }}
-    >
-      {summary.files === 1 ? tx`${summary.files} file changed` : tx`${summary.files} files changed`}
-      <span className={styles.added}>+{summary.added}</span>
-      <span className={styles.removed}>−{summary.removed}</span>
-    </button>
-  );
 }
 
 /** An earlier message edited in place using the full Composer: sending runs the conversation again from it. */

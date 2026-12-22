@@ -1,10 +1,10 @@
 /** Local change operations: commit, rollback, add, stash. */
 import { Fragment, useEffect, useId, useState } from "react";
-import type { CommitApplyKind, CommitSelection, FileStatus, Stash } from "@/bindings";
+import type { CommitApplyKind, FileStatus, Stash } from "@/bindings";
+import type { CommitSelection } from "@/workbench/contributions/vcs";
 import { attachDocument } from "@/editor/api";
 import { executeAction } from "@/platform/actions";
-import { call, commands, IpcError, isCancelled, isTauri, nextRequestId } from "@/platform/ipc";
-import { commandSession } from "@/platform/hostCommands";
+import { call, commands, IpcError, isTauri, nextRequestId } from "@/platform/ipc";
 import { Button, Checkbox, Dialog, Input, Radio, T } from "@/ui";
 import { maybeEditorService, notifications } from "@/workbench/contributions";
 import { upsertTaskSoon } from "@/workbench/tasks";
@@ -27,13 +27,12 @@ import { todoFilterSelection } from "@/platform/todoFilterSelection";
 import { notifyFileOperation } from "@/platform/fileOps";
 import { hostTrash } from "@/platform/trash";
 import { useProject } from "@/platform/project";
-import { projectSession } from "@/platform/projectSession";
 import { confirmDialog, openDialog } from "./dialogs";
 import { validateBranchName } from "./branchOps";
 import { useBranches, useBranchInfo } from "./gitMenuDialogs";
 import { RepoPicker } from "./RepoPicker";
-import { addFilesTitle, baseName, committedRevisions, effectiveKind, stripSlash, vcsNameOf } from "./model";
-import { completedText, errorMessage, logConsole, notify, runOp, saveAll, stoppedText } from "./ops";
+import { addFilesTitle, baseName, effectiveKind, stripSlash, vcsNameOf } from "./model";
+import { errorMessage, logConsole, runOp, saveAll } from "./ops";
 import { ensureCommitIdentity } from "./commitIdentity";
 import { startPostCommitChecks, startPostCommitTests } from "./postCommitChecks";
 import { commitTestSelection } from "./commitTests";
@@ -58,7 +57,7 @@ import {
 import styles from "./common.module.css";
 import rollbackStyles from "./RollbackDialog.module.css";
 import unstashStyles from "./UnstashDialog.module.css";
-import { tx, txPart, txTemplate } from "@/platform/i18n";
+import { tx, txTemplate } from "@/platform/i18n";
 import type { EarlierAmend } from "./amendTargets";
 import { inspectSubmoduleRollback } from "./submoduleRollback";
 import { bulkStagePaths, hasIndex, isIntentToAdd, stashableRoots, stagingAreaOn } from "./staging";
@@ -169,14 +168,6 @@ export async function checkCommitChanges(): Promise<void> {
 }
 
 let commitTaskSeq = 0;
-/** The in-flight Commit, so its progress Cancel can stop `vcs_commit` through `cancel_request`. */
-let activeCommit: { cancelled: boolean; request: number | null } | null = null;
-
-function cancelActiveCommit() {
-  if (!activeCommit) return;
-  activeCommit.cancelled = true;
-  if (activeCommit.request != null) void commands.cancelRequest(activeCommit.request).catch(() => {});
-}
 
 async function runCommitOperation(
   operation: "commit" | "check",
@@ -188,22 +179,17 @@ async function runCommitOperation(
   useCommit.setState({ operation });
   // The checks, hooks and commit show as one background task in the status bar, as in IDEA.
   const task = operation === "commit" ? { id: `vcs.commit:${++commitTaskSeq}`, title: tx("Committing…") } : null;
-  if (task) {
-    activeCommit = { cancelled: false, request: null };
-    upsertTaskSoon({ ...task, message: null, fraction: null, done: false, cancel: cancelActiveCommit });
-  }
+  if (task) upsertTaskSoon({ ...task, message: null, fraction: null, done: false });
   try {
     return await prepareAndCommit(operation === "check", onEmpty, requireSyncChecks);
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") return;
-    if (isCancelled(error)) return;
     const message = errorMessage(error);
     logConsole("err", message);
     notifications().notify({ group: "vcs", level: "error", title: message });
     return undefined;
   } finally {
     if (task) upsertTaskSoon({ ...task, message: null, fraction: 1, done: true });
-    activeCommit = null;
     useCommit.setState({ operation: null });
   }
 }
@@ -429,29 +415,17 @@ async function prepareAndCommit(
   const gitRoots = selection.repositories.map((r) => r.root || null).filter((root) => vcsKindOf(root) === "git");
   if (gitRoots.length && !(await ensureCommitIdentity(gitRoots, amend))) return undefined;
   if (!current()) return;
-  if (activeCommit?.cancelled) return undefined;
   const testTargets: { repo: string; id: string; replaced: string | null }[] = [];
-  const title = amend ? "Amend commit" : "Commit";
-  const commits: CommittedRepository[] = [];
-  let committing = false;
-  const session = projectSession();
   const committed = await runOp(
-    title,
+    amend ? "Amend commit" : "Commit",
     async () => {
+      const commits: CommittedRepository[] = [];
       for (const repo of selection.repositories) {
-        if (activeCommit?.cancelled) throw new IpcError({ kind: "cancelled", message: "Cancelled" });
         const root = repo.root || null;
         const checkRoot = root ?? useVcs.getState().root;
         const replaced = amend && checkRoot ? (useVcs.getState().heads[checkRoot]?.headCommit ?? null) : null;
-        const request = nextRequestId();
-        if (activeCommit) activeCommit.request = request;
-        if (activeCommit?.cancelled) void commands.cancelRequest(request).catch(() => {});
-        committing = true;
         // oxlint-disable-next-line no-await-in-loop -- commits are ordered per repository: each reads its head just before committing, and results are collected in order
-        const id = await call(commands.vcsCommit(root, message.trim(), repo.options, request)).finally(() => {
-          if (activeCommit?.request === request) activeCommit.request = null;
-        });
-        committing = false;
+        const id = await call(commands.vcsCommit(root, message.trim(), repo.options));
         commits.push({ repo: root, id });
         if (postpone && checkRoot && projectIsOpen()) {
           if (staticChecks)
@@ -482,9 +456,7 @@ async function prepareAndCommit(
       return commits;
     },
     {
-      onError: (message, error) => {
-        const cancelled = isCancelled(error);
-        if (cancelled && !commits.length) return true;
+      onError: (_message, error) => {
         const data = error instanceof IpcError ? error.data : null;
         if (draft.amendTarget && data?.type === "amendConflict" && projectIsOpen()) {
           offerAmendRecovery(data.commit, draft.amendTarget, projectIsOpen, () => {
@@ -493,23 +465,7 @@ async function prepareAndCommit(
           });
           return true;
         }
-        if (selection.repositories.length === 1 || session !== projectSession()) return cancelled;
-        // Repositories are committed one after another: the ones before the failure keep their commit.
-        const names = selection.repositories.map((repo) => repoName(repo.root));
-        const done = names.slice(0, commits.length);
-        const remaining = names.slice(done.length + (committing ? 1 : 0)).join(", ");
-        const outcome = [
-          committing ? stoppedText(names[done.length]!, done) : completedText(done),
-          remaining && tx`Not started in ${remaining}.`,
-        ].filter(Boolean);
-        if (cancelled) notify({ level: "info", title: tx`${txPart(title)} cancelled`, body: outcome.join("\n") });
-        else
-          notify({
-            level: "error",
-            title: done.length ? tx`${txPart(title)} partially failed` : tx`${txPart(title)} failed`,
-            body: `${outcome.join("\n")}\n\n${tx(message)}`,
-          });
-        return true;
+        return false;
       },
       success: () => {
         const n = plan.included.length;
@@ -531,16 +487,7 @@ async function prepareAndCommit(
             : n === 1
               ? tx("1 file committed")
               : tx`${n} files committed`;
-        const fallback = useVcs.getState().root;
-        const revisions = committedRevisions(
-          commits.flatMap(({ repo, id }) => {
-            const root = repo ?? fallback;
-            return root && vcsKindOf(root) === "subversion" ? [{ root, id }] : [];
-          }),
-          project?.root ?? null,
-        );
-        const result = revisions ? `${done} — ${revisions}` : done;
-        return summary ? `${result}: ${summary}` : result;
+        return summary ? `${done}: ${summary}` : done;
       },
     },
   );
@@ -575,17 +522,13 @@ function finishCommitDraft(
 }
 
 async function deleteMany(paths: string[], permanently: boolean) {
-  const session = commandSession();
-  if (session && !session.commands.includes("fs_delete_many")) return null;
   const request = nextRequestId();
-  let cancelled = false;
   const task = {
     id: `vcs-delete-${request}`,
     title: tx("Delete"),
     message: null,
     fraction: null,
     cancel: () => {
-      cancelled = true;
       void commands.cancelRequest(request);
     },
   };
@@ -593,17 +536,6 @@ async function deleteMany(paths: string[], permanently: boolean) {
   try {
     const errors = await call(commands.fsDeleteMany(paths, permanently, request));
     return errors.map((error) => (error ? { error: new IpcError(error) } : { value: null }));
-  } catch (error) {
-    // The desktop advertises its own command list. Only a missing method guarantees nothing ran.
-    if (
-      session &&
-      commandSession() === session &&
-      error instanceof IpcError &&
-      (error.kind === "protocol" || error.kind === "unavailable") &&
-      error.message.includes("command fs_delete_many is not available remotely")
-    )
-      return cancelled ? [] : null;
-    throw error;
   } finally {
     upsertTaskSoon({ ...task, done: true });
   }
@@ -612,10 +544,8 @@ async function deleteMany(paths: string[], permanently: boolean) {
 /** Delete… in the Changes view: moves the files to the Trash (a tracked file then shows as deleted). */
 export async function deleteFiles(paths: readonly string[]) {
   if (!paths.length) return;
-  const session = commandSession();
   const question = paths.length === 1 ? tx`Delete '${baseName(paths[0]!)}'?` : tx`Delete ${paths.length} items?`;
   const trash = await hostTrash();
-  if (commandSession() !== session) return;
   const permanently = trash === "none";
   const ok = await confirmDialog({
     title: "Delete",
@@ -633,7 +563,7 @@ export async function deleteFiles(paths: readonly string[]) {
       </>
     ),
   });
-  if (!ok || commandSession() !== session) return;
+  if (!ok) return;
   await runOp(
     "Delete",
     async () => {

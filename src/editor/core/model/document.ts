@@ -2,14 +2,7 @@
  * One DocModel per open backend document (shared by every tab / split
  * showing the file) and the manager that opens, saves and closes them.
  */
-import {
-  ChangeSet,
-  Transaction,
-  type Annotation,
-  type EditorState,
-  type StateEffect,
-  type Text,
-} from "@codemirror/state";
+import { ChangeSet, Transaction, type Annotation, type EditorState, type StateEffect } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { LanguageDescription, LanguageSupport } from "@codemirror/language";
 import { create } from "zustand";
@@ -25,7 +18,6 @@ import type {
   SyntaxHighlights,
 } from "@/platform/ipc";
 import {
-  HEAVY_LIMIT,
   _emitEditorEvent,
   _saveParticipants,
   isLibraryPath,
@@ -34,7 +26,6 @@ import {
   useEditorRegistry,
   type EditorDocContext,
 } from "@/editor/api";
-import { onPhoneReconnect, usePhoneRecovery } from "@/phone/session";
 import { isUntitledUri, isVirtualUri } from "@/platform/virtualDocs";
 import { DocSync, type Scheduler, frameScheduler } from "../sync/DocSync";
 import type { DocBackend, DocDirtyEvent, LanguageInfo } from "../backend";
@@ -155,9 +146,6 @@ export const useDocMeta = create<Record<string, DocMeta>>(() => ({}));
 export const useOutline = create<Record<string, OutlineItem[]>>(() => ({}));
 
 const REFRESH_DELAY = 450;
-/** Pacing of the re-asks when a plugin syntax provider missed the ask (#11157: empty answer kept forever). */
-export const HIGHLIGHTS_RETRY_DELAY = 3000;
-export const HIGHLIGHTS_RETRY_MAX = 5;
 /**
  * Languages whose stream mode works from word lists, so the grammar's highlights are drawn
  * over it: Kotlin declaration roles, Shell commands, function names and `local`, F#
@@ -165,50 +153,14 @@ export const HIGHLIGHTS_RETRY_MAX = 5;
  * headers, document markers, IDs and GUIDs over the YAML mode.
  */
 const GRAMMAR_SUPPLEMENTED = new Set(["kotlin", "scala", "shellscript", "fsharp", "fsharp.signature", "unity-yaml"]);
-function bannerFor(info: DocumentInfo, large = !!info.large): Banner {
+function bannerFor(info: DocumentInfo): Banner {
   // Virtual documents (library classes) get their own notice from the editor area.
   if (info.uri) return null;
   if (info.readOnly && !info.text.length) return "binary";
   if (info.tooLarge ?? (info.readOnly && info.large)) return "tooLarge";
-  if (large) return "codeInsightDisabled";
+  if (info.large) return "codeInsightDisabled";
   // Library sources are read-only without a notice, as in IDEA; the status bar's lock shows it.
   return info.readOnly && !isLibraryPath(info.path) ? "readOnly" : null;
-}
-
-function countUtf8BytesUntil(chunk: string, bytes: number, limit: number): number {
-  for (let i = 0; i < chunk.length; i++) {
-    const code = chunk.charCodeAt(i);
-    if (code < 0x80) bytes += 1;
-    else if (code < 0x800) bytes += 2;
-    else if (code >= 0xd800 && code <= 0xdbff && i + 1 < chunk.length) {
-      const next = chunk.charCodeAt(i + 1);
-      if (next >= 0xdc00 && next <= 0xdfff) {
-        bytes += 4;
-        i++;
-      } else bytes += 3;
-    } else bytes += 3;
-    if (bytes > limit) return -1;
-  }
-  return bytes;
-}
-
-function stringExceedsByteLimit(text: string, limit: number): boolean {
-  if (text.length > limit) return true;
-  if (text.length * 3 <= limit) return false;
-  return countUtf8BytesUntil(text, 0, limit) < 0;
-}
-
-/** Avoids materializing a large CodeMirror `Text` tree into a JS string. */
-function exceedsByteLimit(doc: Text, limit: number): boolean {
-  if (doc.length > limit) return true;
-  if (doc.length * 3 <= limit) return false;
-  let bytes = 0;
-  const iter = doc.iter();
-  while (!iter.next().done) {
-    bytes = countUtf8BytesUntil(iter.value, bytes, limit);
-    if (bytes < 0) return true;
-  }
-  return false;
 }
 
 /** Ranges touched since the last save (in current-document coordinates). */
@@ -351,12 +303,8 @@ export class DocModel {
   editorconfig: EditorConfigProps | null = null;
   desc: LanguageDescription | null;
   language: LanguageSupport | null;
-  private large: boolean;
-  private openedLarge: boolean;
-  /** Distinguishes explicit backend `large: false` from omitted `large` on open. */
-  private openedOverLimit: boolean;
-  private overInsightLimit: boolean;
-  private overHeavyLimit: boolean;
+  /** The backend's code insight size decision when the document was opened. */
+  private readonly large: boolean;
   /** The backend's mode for this file over its language's (an Angular project's templates). */
   private ownUiMode: string | null;
   lastFocused: EditorSlot | null = null;
@@ -372,9 +320,6 @@ export class DocModel {
   /** Opens under another spelling of the path whose caller has not attached yet (see `acquire`). */
   joining = 0;
   private refreshTimer: ReturnType<typeof setTimeout> | undefined;
-  /** Re-ask timer for a plugin syntax provider that answered empty (see `refresh`). */
-  private highlightsRetryTimer: ReturnType<typeof setTimeout> | undefined;
-  private highlightRetries = 0;
   private saving: Promise<void> = Promise.resolve();
   private backendDirty: DocDirtyEvent | null = null;
   private meta: DocMeta;
@@ -388,11 +333,7 @@ export class DocModel {
     this.virtual = !!info.uri && !isUntitledUri(info.path);
     this.info = languageInfo(info.language);
     this.editorconfig = info.editorconfig ?? null;
-    this.openedLarge = !!info.large;
-    this.overInsightLimit = stringExceedsByteLimit(info.text, this.maxCodeInsightBytes());
-    this.openedOverLimit = info.large === false && this.overInsightLimit;
-    this.overHeavyLimit = info.text.length > HEAVY_LIMIT;
-    this.large = info.large ?? this.overInsightLimit;
+    this.large = !!info.large;
     // The document's own mode (an Angular project's templates) wins over the language's.
     this.ownUiMode = info.uiMode ?? null;
     const uiMode = this.ownUiMode ?? this.info?.uiMode ?? null;
@@ -410,7 +351,7 @@ export class DocModel {
       readOnly: info.readOnly || (!this.virtual && isLibraryPath(info.path)),
       dirty: info.dirty,
       canReloadEncoding: info.canReloadEncoding,
-      banner: bannerFor(info, this.large),
+      banner: bannerFor(info),
       indent: { tabSize: 4, insertSpaces: true },
     };
     this.detectedIndent = info.readOnly && !info.text.length ? null : detectIndent(info.text.slice(0, 200_000));
@@ -484,19 +425,7 @@ export class DocModel {
     this.setMeta({ doc: info.id, encoding: info.encoding, hasBom: info.hasBom, lineEnding: info.lineEnding });
     this.onBackendReadOnly(info.readOnly);
     if (changed) for (const slot of this.slots) slot.syncContributions(true);
-    const prevOverLimit = this.overInsightLimit;
     this.sync.resume(info);
-    const limit = this.maxCodeInsightBytes();
-    const rebasedOverLimit = exceedsByteLimit(this.sync.localText, limit);
-    if (info.large && !stringExceedsByteLimit(info.text, limit) && this.sync.localText.length === info.text.length) {
-      this.overInsightLimit = rebasedOverLimit;
-      this.openedLarge = true;
-      this.setLarge(true);
-    } else {
-      this.openedLarge = !!info.large && rebasedOverLimit;
-      this.openedOverLimit = info.large === false && rebasedOverLimit;
-      this.syncSizeLimits(prevOverLimit);
-    }
     this.onBackendDirty({ type: "docDirty", doc: info.id, version: info.version, dirty: info.dirty });
     this.scheduleRefresh(0);
   }
@@ -602,7 +531,6 @@ export class DocModel {
     // transport disagrees), the edit must still be saveable — a false `dirty` turns save(),
     // Save All, the autosave on close and the close prompt into silent no-ops.
     if (!this.meta.dirty) this.setMeta({ dirty: true });
-    const prevOverLimit = this.overInsightLimit;
     this.sync.local(changes);
     let end = false;
     changes.iterChangedRanges((_fromA, toA) => {
@@ -614,7 +542,6 @@ export class DocModel {
       if (s !== origin) s.applyExternal(changes, [mirroredChange.of(true), Transaction.addToHistory.of(false)]);
     for (const a of this.attachments)
       if (a !== origin) a.applyExternal(changes, [mirroredChange.of(true), Transaction.addToHistory.of(false)]);
-    this.syncSizeLimits(prevOverLimit);
     try {
       if (restored) this.modified.restore(changes);
       else this.modified.add(changes);
@@ -630,7 +557,6 @@ export class DocModel {
   private applyRemote(cs: ChangeSet, grouped = false) {
     this.modified.map(cs);
     this.changeCounter++;
-    const prevOverLimit = this.overInsightLimit;
     const primary = this.primarySlot();
     for (const s of this.slots)
       s.applyExternal(cs, [remoteChange.of(true), Transaction.addToHistory.of(!grouped && s === primary)]);
@@ -640,7 +566,6 @@ export class DocModel {
       a.applyExternal(cs, [remoteChange.of(true), Transaction.addToHistory.of(first)]);
       first = false;
     }
-    this.syncSizeLimits(prevOverLimit);
     this.scheduleRefresh();
   }
 
@@ -656,7 +581,6 @@ export class DocModel {
     this.desc = this.large ? null : findLanguageDescription(uiMode, this.path);
     this.language = loadedSupport(this.desc);
     this.highlights = null;
-    this.highlightRetries = 0;
     this.setMeta({ language, uiMode: uiMode ?? this.desc?.name ?? null });
     for (const s of this.slots) {
       s.reconfigure([compartments.language.reconfigure(this.language ?? [])]);
@@ -668,10 +592,9 @@ export class DocModel {
   }
 
   async loadLanguage() {
-    const desc = this.desc;
-    if (!desc) return;
-    const support = await loadSupport(desc);
-    if (!support || this.closed || this.large || this.desc !== desc || this.language === support) return;
+    if (!this.desc) return;
+    const support = await loadSupport(this.desc);
+    if (!support || this.closed || this.language === support) return;
     this.language = support;
     for (const s of this.slots) s.reconfigure([compartments.language.reconfigure(support)]);
   }
@@ -816,68 +739,6 @@ export class DocModel {
     }
   }
 
-  private maxCodeInsightBytes(): number {
-    return prefsOf(this.settings()).maxCodeInsightFileSizeMb * 1024 * 1024;
-  }
-
-  private syncSizeLimits(prevOverLimit: boolean) {
-    const doc = this.sync.localText;
-    const overHeavy = doc.length > HEAVY_LIMIT;
-    if (overHeavy !== this.overHeavyLimit) {
-      this.overHeavyLimit = overHeavy;
-      this.setHeavy();
-    }
-    const overLimit = exceedsByteLimit(doc, this.maxCodeInsightBytes());
-    this.overInsightLimit = overLimit;
-    if (!this.large && overLimit && (!this.openedOverLimit || !prevOverLimit)) {
-      this.setLarge(true);
-    } else if (this.large && !overLimit && (prevOverLimit || !this.openedLarge)) {
-      this.setLarge(false);
-    }
-  }
-
-  private setLarge(large: boolean) {
-    if (this.closed || large === this.large || this.meta.banner === "binary" || this.meta.banner === "tooLarge") return;
-    this.large = large;
-    const banner: Banner = large
-      ? this.virtual
-        ? this.meta.banner
-        : "codeInsightDisabled"
-      : this.meta.banner === "codeInsightDisabled"
-        ? this.meta.readOnly && !this.virtual && !isLibraryPath(this.path)
-          ? "readOnly"
-          : null
-        : this.meta.banner;
-    if (large) {
-      clearTimeout(this.refreshTimer);
-      this.desc = null;
-      this.language = null;
-      this.highlights = null;
-      if (!this.closed && this.paths.size) useOutline.setState(this.perPath([]));
-      this.setMeta({ banner });
-      for (const s of this.slots) {
-        s.reconfigure([
-          compartments.language.reconfigure([]),
-          setSyntaxHighlights.of({ kinds: [], data: [] }),
-          setBackendFolds.of([]),
-          setMethodLines.of([]),
-        ]);
-        s.syncContributions(true);
-      }
-      return;
-    }
-    const uiMode = this.ownUiMode ?? this.info?.uiMode ?? null;
-    this.desc = findLanguageDescription(uiMode, this.path);
-    this.language = loadedSupport(this.desc);
-    this.setMeta({ banner });
-    for (const s of this.slots) {
-      s.reconfigure([compartments.language.reconfigure(this.language ?? [])]);
-      s.syncContributions(true);
-    }
-    if (this.desc && !this.language) void this.loadLanguage();
-    this.scheduleRefresh(0);
-  }
-
   setHeavy() {
     const len = this.sync.localText.length;
     for (const s of this.slots)
@@ -897,9 +758,8 @@ export class DocModel {
   }
 
   private async refresh() {
-    if (this.closed || this.large) return;
+    if (this.closed) return;
     await this.sync.whenIdle();
-    if (this.closed || this.large) return;
     const counter = this.changeCounter;
     const backend = this.manager.backend;
     const [folds, outline, highlights] = await Promise.allSettled([
@@ -909,7 +769,7 @@ export class DocModel {
       // Compact folds render the original statement with the Go syntax mode.
       this.meta.language === "go" && !this.initialFolds ? this.loadLanguage() : null,
     ]);
-    if (this.closed || this.large) return;
+    if (this.closed) return;
     if (counter !== this.changeCounter) {
       this.scheduleRefresh();
       return;
@@ -924,37 +784,12 @@ export class DocModel {
     if (highlights.status === "fulfilled" && highlights.value) {
       this.highlights = { counter, value: highlights.value };
       for (const s of this.slots) s.reconfigure([setSyntaxHighlights.of(highlights.value)]);
-      if (highlights.value.data.length) this.highlightRetries = 0;
-      // A plugin language whose syntax provider did not answer yet (the plugin is not
-      // installed/usable, e.g. behind a cold start or a remote sync): the empty answer
-      // must not stick until the next edit, so re-ask a few times.
-      else if (!this.desc) this.scheduleHighlightsRetry();
     }
     if (outline.status === "fulfilled") {
       useOutline.setState(this.perPath(outline.value));
       const lines = methodLines(outline.value);
       for (const s of this.slots) s.reconfigure([setMethodLines.of(lines)]);
     }
-  }
-
-  /** Re-asks the backend for highlights when a plugin syntax provider missed the last ask. */
-  private scheduleHighlightsRetry() {
-    if (this.closed || this.highlightRetries >= HIGHLIGHTS_RETRY_MAX) return;
-    this.highlightRetries++;
-    clearTimeout(this.highlightsRetryTimer);
-    this.highlightsRetryTimer = setTimeout(() => void this.recheckHighlights(), HIGHLIGHTS_RETRY_DELAY);
-  }
-
-  /** Only the highlights ask, outside the debounced refresh: a provider that is installing answers late. */
-  private async recheckHighlights() {
-    if (this.closed) return;
-    const counter = this.changeCounter;
-    const value = await this.manager.backend.highlights(this.doc).catch(() => null);
-    if (this.closed || counter !== this.changeCounter || !value) return;
-    this.highlights = { counter, value };
-    for (const s of this.slots) s.reconfigure([setSyntaxHighlights.of(value)]);
-    if (value.data.length) this.highlightRetries = 0;
-    else this.scheduleHighlightsRetry();
   }
 
   /** Code Folding › "Fold by default". */
@@ -996,21 +831,11 @@ export class DocModel {
 
   // --- saving -----------------------------------------------------------------
 
-  /**
-   * `keepDiskChanges`: like autosave, leave a file changed on disk since this buffer was edited alone,
-   * and resolve `false` instead of writing it.
-   */
-  save(reason: "explicit", opts: { keepDiskChanges: true }): Promise<boolean>;
-  save(reason: "explicit" | "auto" | "exact"): Promise<void>;
-  save(reason: "explicit" | "auto" | "exact", opts?: { keepDiskChanges?: boolean }): Promise<boolean | void> {
-    const run = async (): Promise<boolean | void> => {
+  save(reason: "explicit" | "auto" | "exact"): Promise<void> {
+    const run = async () => {
       // `dirty` can lag behind the buffer: a dropped backend event or a reused model. Only a buffer
       // with nothing left to send is a real no-op — otherwise Ctrl+S would silently write nothing.
       if (this.closed || this.meta.readOnly || (!this.meta.dirty && this.sync.idle)) return;
-      if (usePhoneRecovery.getState().current) {
-        if (reason === "auto") return;
-        throw new Error(tx("Server disconnected"));
-      }
       const slot = this.primarySlot();
       if (reason === "explicit") {
         for (const p of _saveParticipants()) {
@@ -1056,16 +881,12 @@ export class DocModel {
         await this.manager.saveAs(this);
         return;
       }
-      if (usePhoneRecovery.getState().current) {
-        if (reason === "auto") return;
-        throw new Error(tx("Server disconnected"));
-      }
       const backend = this.manager.backend;
       const version = this.sync.serverVersion;
       const observedDirty = this.backendDirty;
       // Autosave never overwrites external changes made after the buffer was edited.
-      if ((reason === "auto" || opts?.keepDiskChanges) && backend.autosave) {
-        if (!(await backend.autosave(this.doc))) return false;
+      if (reason === "auto" && backend.autosave) {
+        if (!(await backend.autosave(this.doc))) return;
       } else await backend.save(this.doc);
       // The reply does not identify what was saved. It only confirms the version
       // we sent if the buffer and the observed backend dirty state haven't moved on.
@@ -1073,12 +894,8 @@ export class DocModel {
         this.markClean(version);
       _emitEditorEvent({ type: "docSaved", doc: this.doc, path: this.path });
     };
-    const saved = this.saving.then(run, run);
-    this.saving = saved.then(
-      () => {},
-      () => {},
-    );
-    return saved.then((written) => written !== false);
+    this.saving = this.saving.then(run, run);
+    return this.saving;
   }
 
   /** Save As turned this untitled buffer into the file `info` points at. */
@@ -1133,7 +950,6 @@ export class DocModel {
   dispose() {
     this.closed = true;
     clearTimeout(this.refreshTimer);
-    clearTimeout(this.highlightsRetryTimer);
     this.sync.dispose();
   }
 }
@@ -1191,12 +1007,6 @@ export class DocumentManager {
 
   start() {
     this.disposers.push(
-      onPhoneReconnect({
-        pause: () => {
-          for (const model of this.byId.values()) model.sync.pause();
-        },
-        resume: (signal) => this.resumeDocuments(signal),
-      }),
       this.workspaceHistory.start(),
       this.backend.onPatched((e) => this.deliver(e.doc, e.version, (m) => m.sync.remote(e))),
       this.backend.onLanguage?.((e) => this.modelsOf(e.doc).forEach((m) => m.setLanguage(e.language, e.uiMode))) ??
@@ -1220,48 +1030,6 @@ export class DocumentManager {
       }),
     );
     void loadLanguageInfos(this.backend);
-  }
-
-  /** The desktop may retain a shared document or mint a new id after a host restart. */
-  async resumeDocuments(signal: AbortSignal) {
-    const models = [...this.byId.values()];
-    const events: OpeningEvent[] = [];
-    this.openingEvents.add(events);
-    try {
-      const snapshots = await Promise.all(
-        models.map(async (model) => {
-          const info = await this.backend.snapshot(model.doc).catch(() => null);
-          if (signal.aborted || model.closed) return null;
-          if (info?.path === model.path) return info;
-          return isUntitledUri(model.path)
-            ? this.backend.openUntitled(model.path)
-            : model.virtual
-              ? this.backend.openVirtual(model.path)
-              : this.backend.open(model.path);
-        }),
-      );
-      if (signal.aborted) return;
-      for (const [i, model] of models.entries()) {
-        const info = snapshots[i];
-        if (model.closed || !info) continue;
-        if (
-          info.path !== model.path ||
-          !model.sync.canResume(info, model.getMeta().dirty) ||
-          (info.readOnly && !model.sync.idle)
-        )
-          throw new Error("Cannot safely resume document");
-      }
-      for (const model of models) if (!model.closed) this.byId.delete(model.doc);
-      for (const [i, model] of models.entries()) {
-        const info = snapshots[i];
-        if (model.closed || !info) continue;
-        this.byId.set(info.id, model);
-        model.resume(info);
-        for (const e of events) if (e.doc === info.id && e.version >= info.version) e.apply(model);
-      }
-    } finally {
-      this.openingEvents.delete(events);
-    }
   }
 
   stop() {
@@ -1512,23 +1280,14 @@ export class DocumentManager {
     }
   }
 
-  /**
-   * Saves dirty documents; failures are notified, and an explicit Save All also rejects with them.
-   * With `refused`, an explicit save leaves a file changed on disk since it was edited alone and adds
-   * its document there.
-   */
-  async saveAll(reason: "explicit" | "auto", skipUntitled = false, refused?: Set<DocModel>) {
+  /** Saves dirty documents; failures are notified, and an explicit Save All also rejects with them. */
+  async saveAll(reason: "explicit" | "auto", skipUntitled = false) {
     const errors: unknown[] = [];
     await Promise.all(
       [...this.byId.values()]
         .filter((m) => !(skipUntitled && isUntitledUri(m.path)))
         .map((m) =>
-          (reason === "explicit" && refused
-            ? m.save(reason, { keepDiskChanges: true }).then((written) => {
-                if (!written) refused.add(m);
-              })
-            : m.save(reason)
-          ).catch((e) => {
+          m.save(reason).catch((e) => {
             // The notification shows the message only; the log keeps the stack for reports.
             logError(`saving ${m.path} failed`, e);
             errors.push(e);

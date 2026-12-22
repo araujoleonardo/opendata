@@ -49,7 +49,7 @@ for (const theme of ["light", "dark"] as const) {
           dynamic: false,
         },
       ];
-      handlers.scaffold_free_name = () => "untitled";
+      handlers.fs_free_name = () => "untitled";
       handlers.scaffold_target_taken = () => false;
       handlers.scaffold_requirements = () => [];
       handlers.scaffold_create = ({ req }) => {

@@ -6,7 +6,6 @@ import { ipcPath } from "@/platform/paths";
 import { usePlatform } from "@/platform/platformInfo";
 import { isWebMode } from "@/platform/webBridge";
 import type { LinePasteMode } from "@/platform/editorSettings";
-import { isRemoteWindow } from "@/platform/remote";
 import { isLinewiseClipboardText } from "../clipboardHistory";
 import { IMAGE_FILE, isMarkdown, pasteMarkdownImages, relativeImagePath } from "./markdownImages";
 
@@ -27,9 +26,7 @@ function fileName(path: string): string {
 
 function clipboardFileFormatter(view: EditorView): ((paths: string[]) => string) | undefined {
   const path = view.state.facet(clipboardDocumentPath);
-  // A remote document path and the clipboard's client paths live on different hosts, so only
-  // the clipboard's own text can be trusted there.
-  if (!path || isRemoteWindow()) return undefined;
+  if (!path) return undefined;
   if (isMarkdown(path)) {
     return (paths) => paths.map((target) => `[](${relativeImagePath(path, target)})`).join("\n");
   }
@@ -57,18 +54,6 @@ function pasteAbove(view: EditorView, text: string, userEvent: string) {
   const insert = state.toText(text + state.lineBreak);
   const changes = state.changes(starts.map((from) => ({ from, insert })));
   view.dispatch({ changes, selection: state.selection.map(changes, 1), userEvent, scrollIntoView: true });
-}
-
-/**
- * Whether copied lines are pasted over whole lines, as Copy without a selection leaves its lines
- * selected: the line break in the selection is replaced too, so each pasted line needs its own.
- */
-export function replacesWholeLines(state: EditorState, text: string): boolean {
-  const atLineStart = (pos: number) => state.doc.lineAt(pos).from === pos;
-  return (
-    isLinewiseClipboardText(text) &&
-    state.selection.ranges.every((range) => !range.empty && atLineStart(range.from) && atLineStart(range.to))
-  );
 }
 
 export function dispatchPaste(view: EditorView, text: string, userEvent = "input.paste") {
@@ -108,13 +93,11 @@ export function dispatchPaste(view: EditorView, text: string, userEvent = "input
       return;
     }
   }
-  const wholeLines = replacesWholeLines(state, text);
-  const perCaret = pasteLinesPerCaret(text, ranges.length, linewise && mode === "trim");
-  const lines = wholeLines ? (perCaret ?? [text]).map((line) => line + state.lineBreak) : perCaret;
+  const lines = pasteLinesPerCaret(text, ranges.length, linewise && mode === "trim");
   if (lines) {
     let i = 0;
     const spec = view.state.changeByRange((range) => {
-      const insert = state.toText(lines[i++]!);
+      const insert = lines[i++]!;
       return {
         changes: { from: range.from, to: range.to, insert },
         range: EditorSelection.cursor(range.from + insert.length),

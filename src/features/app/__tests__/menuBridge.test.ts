@@ -3,10 +3,9 @@ import { registerAction } from "@/platform/actions";
 import { _resetI18nForTests, setLocale } from "@/platform/i18n";
 import { useKeymap } from "@/platform/keymap";
 import * as ipc from "@/platform/ipc";
-import { setMachineRoute } from "@/platform/tauriCore";
 import { resetDistractionFree, setDistractionFree } from "@/workbench/distractionFree";
 import { useFullscreen } from "@/workbench/zenMode";
-import { registerMenuSlotItem, registerStatusItem, registerToolWindow } from "@/workbench/contributions";
+import { registerStatusItem, registerToolWindow } from "@/workbench/contributions";
 import { setOtherVcsRoots } from "@/platform/gitEnabled";
 import { useProject } from "@/platform/project";
 import { _reloadLayouts, saveLayout } from "@/workbench/toolwindows/layouts";
@@ -27,39 +26,6 @@ vi.mock("@tauri-apps/api/webviewWindow", () => ({
 }));
 
 describe("menu state from the frontend", () => {
-  it("preserves the plugin's Tools submenu order and uses the localized actions", () => {
-    const slot = "pluginTools/plugin.notes.menu";
-    const offs = ["Write", "Find"].flatMap((title) => {
-      const action = `plugin.notes.${title.toLowerCase()}`;
-      return [
-        registerAction({ id: action, title, run: () => {} }),
-        registerMenuSlotItem(slot, { action, label: action }),
-      ];
-    });
-    try {
-      expect(dynamicMenuItems()[slot]?.map((i) => i.label)).toEqual(["Write", "Find"]);
-    } finally {
-      offs.forEach((off) => off());
-    }
-  });
-
-  it("does not configure the native window menu on a phone paired with the desktop", async () => {
-    vi.useFakeTimers();
-    vi.spyOn(ipc, "isTauri").mockReturnValue(true);
-    const configure = vi.spyOn(ipc.commands, "menuConfigure").mockResolvedValue();
-    setMachineRoute(() => null);
-    const dispose = installMenuBridge();
-    try {
-      await vi.advanceTimersByTimeAsync(120);
-      expect(configure).not.toHaveBeenCalled();
-    } finally {
-      dispose();
-      setMachineRoute(null);
-      vi.useRealTimers();
-      vi.restoreAllMocks();
-    }
-  });
-
   it("refreshes the focused window's enablement even if context changes during the debounce", async () => {
     vi.useFakeTimers();
     vi.spyOn(ipc, "isTauri").mockReturnValue(true);
@@ -67,10 +33,21 @@ describe("menu state from the frontend", () => {
     vi.spyOn(ipc.commands, "appBuildInfo").mockRejectedValue(new Error("No build info in tests"));
     vi.spyOn(ipc.commands, "menuConfigure").mockResolvedValue();
     vi.spyOn(ipc.commands, "menuModel").mockResolvedValue([
-      { kind: "action", id: "test.menuFocus", label: "Test", hint: null, arg: null, checked: null },
+      {
+        kind: "action",
+        id: "test.menuFocus",
+        label: "Test",
+        hint: null,
+        arg: null,
+        checked: null,
+      },
     ]);
     const pushDisabled = vi.spyOn(ipc.commands, "menuSetDisabled").mockResolvedValue();
-    const offAction = registerAction({ id: "test.menuFocus", title: "Test", run: () => {} });
+    const offAction = registerAction({
+      id: "test.menuFocus",
+      title: "Test",
+      run: () => {},
+    });
     const dispose = installMenuBridge();
     try {
       await vi.advanceTimersByTimeAsync(120);
@@ -98,10 +75,22 @@ describe("menu state from the frontend", () => {
     vi.spyOn(ipc.commands, "appBuildInfo").mockRejectedValue(new Error("No build info in tests"));
     vi.spyOn(ipc.commands, "menuConfigure").mockResolvedValue();
     vi.spyOn(ipc.commands, "menuModel").mockResolvedValue([
-      { kind: "action", id: "test.menuBlur", label: "Test", hint: null, arg: null, checked: null },
+      {
+        kind: "action",
+        id: "test.menuBlur",
+        label: "Test",
+        hint: null,
+        arg: null,
+        checked: null,
+      },
     ]);
     const pushDisabled = vi.spyOn(ipc.commands, "menuSetDisabled").mockResolvedValue();
-    const offAction = registerAction({ id: "test.menuBlur", title: "Test", when: "testMenuBlurEditor", run: () => {} });
+    const offAction = registerAction({
+      id: "test.menuBlur",
+      title: "Test",
+      when: "testMenuBlurEditor",
+      run: () => {},
+    });
     setContext("testMenuBlurEditor", true);
     const dispose = installMenuBridge();
     try {
@@ -173,8 +162,20 @@ describe("menu state from the frontend", () => {
     localStorage.clear();
     _reloadLayouts();
     const offs = [
-      registerToolWindow({ id: "zeta", title: "Terminal", icon: "terminal", anchor: "bottom", component: () => null }),
-      registerToolWindow({ id: "alpha", title: "Problems", icon: "problems", anchor: "bottom", component: () => null }),
+      registerToolWindow({
+        id: "zeta",
+        title: "Terminal",
+        icon: "terminal",
+        anchor: "bottom",
+        component: () => null,
+      }),
+      registerToolWindow({
+        id: "alpha",
+        title: "Problems",
+        icon: "problems",
+        anchor: "bottom",
+        component: () => null,
+      }),
     ];
     saveLayout("Focus");
     saveLayout("Review");
@@ -184,8 +185,18 @@ describe("menu state from the frontend", () => {
       ["toolwindow.zeta", "Terminal"],
     ]);
     expect(dyn.toolWindowLayouts).toEqual([
-      { action: "layout.restore", arg: "Focus", label: "Focus", checked: false },
-      { action: "layout.restore", arg: "Review", label: "Review", checked: true },
+      {
+        action: "layout.restore",
+        arg: "Focus",
+        label: "Focus",
+        checked: false,
+      },
+      {
+        action: "layout.restore",
+        arg: "Review",
+        label: "Review",
+        checked: true,
+      },
     ]);
     expect(buildMenuConfig("macos").dynamic).toEqual(dyn);
     offs.forEach((d) => d());
@@ -196,7 +207,12 @@ describe("menu state from the frontend", () => {
   it("disables the registered actions that cannot run now", () => {
     const offs = [
       registerAction({ id: "test.menu.always", title: "A", run: () => {} }),
-      registerAction({ id: "test.menu.whenEditor", title: "B", when: "testMenuEditor", run: () => {} }),
+      registerAction({
+        id: "test.menu.whenEditor",
+        title: "B",
+        when: "testMenuEditor",
+        run: () => {},
+      }),
     ];
     const ids = menuActionIds([
       {
@@ -204,11 +220,32 @@ describe("menu state from the frontend", () => {
         id: "x",
         label: "X",
         children: [
-          { kind: "action", id: "test.menu.whenEditor", label: "B", hint: null, arg: null, checked: null },
-          { kind: "action", id: "test.menu.always", label: "A", hint: null, arg: null, checked: null },
+          {
+            kind: "action",
+            id: "test.menu.whenEditor",
+            label: "B",
+            hint: null,
+            arg: null,
+            checked: null,
+          },
+          {
+            kind: "action",
+            id: "test.menu.always",
+            label: "A",
+            hint: null,
+            arg: null,
+            checked: null,
+          },
         ],
       },
-      { kind: "action", id: "not.registered", label: "C", hint: null, arg: null, checked: null },
+      {
+        kind: "action",
+        id: "not.registered",
+        label: "C",
+        hint: null,
+        arg: null,
+        checked: null,
+      },
     ]);
     expect([...ids].sort()).toEqual(["not.registered", "test.menu.always", "test.menu.whenEditor"]);
     // Unregistered ids stay enabled: the action may register later (lazy features).
@@ -262,36 +299,6 @@ describe("menu state from the frontend", () => {
       vi.restoreAllMocks();
     }
   });
-
-  it("skips duplicate menuConfigure IPC when the config is unchanged, but still pushes on focus", async () => {
-    vi.useFakeTimers();
-    vi.spyOn(ipc, "isTauri").mockReturnValue(true);
-    vi.spyOn(document, "hasFocus").mockReturnValue(true);
-    vi.spyOn(ipc.commands, "appBuildInfo").mockRejectedValue(new Error("No build info in tests"));
-    const configure = vi.spyOn(ipc.commands, "menuConfigure").mockResolvedValue();
-    vi.spyOn(ipc.commands, "menuModel").mockResolvedValue([]);
-    vi.spyOn(ipc.commands, "menuSetDisabled").mockResolvedValue();
-    const dispose = installMenuBridge();
-    try {
-      await vi.advanceTimersByTimeAsync(120);
-      expect(configure).toHaveBeenCalledTimes(1);
-      configure.mockClear();
-
-      // A store update that produces the exact same MenuConfig does not resend IPC.
-      useKeymap.setState({ overrides: {} });
-      await vi.advanceTimersByTimeAsync(60);
-      expect(configure).not.toHaveBeenCalled();
-
-      // Window focus still forces a push for the shared macOS menu bar.
-      window.dispatchEvent(new Event("focus"));
-      await vi.advanceTimersByTimeAsync(60);
-      expect(configure).toHaveBeenCalledTimes(1);
-    } finally {
-      dispose();
-      vi.useRealTimers();
-      vi.restoreAllMocks();
-    }
-  });
 });
 
 afterEach(() => {
@@ -321,7 +328,12 @@ describe("menu event routing", () => {
 
   it("does not run disabled actions", async () => {
     const run = vi.fn();
-    const off = registerAction({ id: "test.gatedMenu", title: "T", when: "neverTrueKey", run });
+    const off = registerAction({
+      id: "test.gatedMenu",
+      title: "T",
+      when: "neverTrueKey",
+      run,
+    });
     await expect(routeMenuEvent({ action: "test.gatedMenu" })).resolves.toBe(false);
     expect(run).not.toHaveBeenCalled();
     off();
@@ -344,14 +356,14 @@ describe("menu config", () => {
   });
 
   it("sends localised labels with platform-specific variants", async () => {
-    expect(buildMenuConfig("macos").labels["menu.app.quit"]).toBe("Quit OpenIDEA");
+    expect(buildMenuConfig("macos").labels["menu.app.quit"]).toBe("Quit OpenData");
     expect(buildMenuConfig("windows").labels["menu.app.quit"]).toBe("Exit");
     expect(buildMenuConfig("windows").labels["menu.help.showLog"]).toBe("Show Log in Explorer");
-    await setLocale("zh");
-    const zh = buildMenuConfig("macos");
-    expect(zh.locale).toBe("zh");
-    expect(zh.labels["menu.file"]).toBe("文件");
-    expect(zh.labels["menu.file.save"]).toBe("全部保存");
+    await setLocale("pt");
+    const pt = buildMenuConfig("macos");
+    expect(pt.locale).toBe("pt");
+    expect(pt.labels["menu.file"]).toBe("Arquivo");
+    expect(pt.labels["menu.file.save"]).toBe("Salvar tudo");
   });
 
   it("gives keys a native menu can show as they are", () => {
@@ -440,11 +452,11 @@ describe("window-scoped menu labels", () => {
       setContext("editorPath", "untitled:Untitled-1.java");
       expect(buildMenuConfig("macos").labels["menu.build.compileFile"]).toBe("Recompile");
 
-      await setLocale("zh");
+      await setLocale("pt");
       setContext("editorPath", null);
-      expect(buildMenuConfig("macos").labels["menu.build.compileFile"]).toBe("重新编译");
+      expect(buildMenuConfig("macos").labels["menu.build.compileFile"]).toBe("Recompilar");
       setContext("editorPath", "/p/src/Main.java");
-      expect(buildMenuConfig("macos").labels["menu.build.compileFile"]).toBe("重新编译 'Main.java'");
+      expect(buildMenuConfig("macos").labels["menu.build.compileFile"]).toBe("Recompilar 'Main.java'");
     } finally {
       clearContext("editorPath");
     }
@@ -455,8 +467,18 @@ describe("View › Appearance check marks", () => {
   it("sends the toggle actions that are on", () => {
     let on = true;
     const offs = [
-      registerAction({ id: "test.menu.toggleOn", title: "On", toggled: () => on, run: () => {} }),
-      registerAction({ id: "test.menu.toggleOff", title: "Off", toggled: () => false, run: () => {} }),
+      registerAction({
+        id: "test.menu.toggleOn",
+        title: "On",
+        toggled: () => on,
+        run: () => {},
+      }),
+      registerAction({
+        id: "test.menu.toggleOff",
+        title: "Off",
+        toggled: () => false,
+        run: () => {},
+      }),
     ];
     const checked = () => buildMenuConfig("macos").checked!.filter((id) => id.startsWith("test.menu."));
     expect(checked()).toEqual(["test.menu.toggleOn"]);
@@ -467,7 +489,14 @@ describe("View › Appearance check marks", () => {
 
   it("lists titled status bar widgets in bar order with their visibility", () => {
     const widget = (id: string, align: "left" | "right", priority: number, title?: string, defaultVisible?: boolean) =>
-      registerStatusItem({ id, align, priority, title, defaultVisible, component: () => null });
+      registerStatusItem({
+        id,
+        align,
+        priority,
+        title,
+        defaultVisible,
+        component: () => null,
+      });
     const offs = [
       widget("w.encoding", "right", 2, "File Encoding"),
       widget("w.caret", "right", 1, "Line:Column Number"),
@@ -475,12 +504,36 @@ describe("View › Appearance check marks", () => {
       widget("w.memory", "right", 3, "Memory Indicator", false),
       widget("plugin.demo.w", "left", 1, "Demo Widget"),
     ];
-    useProject.setState({ settings: { appearance: { statusBarWidgets: { "w.caret": false } } } as never });
+    useProject.setState({
+      settings: {
+        appearance: { statusBarWidgets: { "w.caret": false } },
+      } as never,
+    });
     expect(dynamicMenuItems().statusBarWidgets).toEqual([
-      { action: "view.toggleStatusBarWidget", arg: "plugin.demo.w", label: "Demo Widget", checked: true },
-      { action: "view.toggleStatusBarWidget", arg: "w.caret", label: "Line:Column Number", checked: false },
-      { action: "view.toggleStatusBarWidget", arg: "w.encoding", label: "File Encoding", checked: true },
-      { action: "view.toggleStatusBarWidget", arg: "w.memory", label: "Memory Indicator", checked: false },
+      {
+        action: "view.toggleStatusBarWidget",
+        arg: "plugin.demo.w",
+        label: "Demo Widget",
+        checked: true,
+      },
+      {
+        action: "view.toggleStatusBarWidget",
+        arg: "w.caret",
+        label: "Line:Column Number",
+        checked: false,
+      },
+      {
+        action: "view.toggleStatusBarWidget",
+        arg: "w.encoding",
+        label: "File Encoding",
+        checked: true,
+      },
+      {
+        action: "view.toggleStatusBarWidget",
+        arg: "w.memory",
+        label: "Memory Indicator",
+        checked: false,
+      },
     ]);
     useProject.setState({ settings: null });
     offs.forEach((d) => d());
@@ -496,7 +549,13 @@ describe("View › Appearance check marks", () => {
         lightEdit: true,
         component: () => null,
       }),
-      registerStatusItem({ id: "w.branch", align: "right", priority: 2, title: "Git Branch", component: () => null }),
+      registerStatusItem({
+        id: "w.branch",
+        align: "right",
+        priority: 2,
+        title: "Git Branch",
+        component: () => null,
+      }),
     ];
     useProject.setState({ project: null, lightEdit: true });
     expect(dynamicMenuItems().statusBarWidgets!.map((i) => i.arg)).toEqual(["w.caret"]);

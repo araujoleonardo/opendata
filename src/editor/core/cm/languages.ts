@@ -11,8 +11,6 @@ import {
   LanguageDescription,
   LanguageSupport,
   StreamLanguage,
-  continuedIndent,
-  DocInput,
   delimitedIndent,
   type Language,
   indentNodeProp,
@@ -20,7 +18,6 @@ import {
   language as languageFacet,
   syntaxTree,
   type StreamParser,
-  type TreeIndentContext,
 } from "@codemirror/language";
 import { NodeProp, type SyntaxNode } from "@lezer/common";
 import { styleTags, tags as t } from "@lezer/highlight";
@@ -29,11 +26,8 @@ import type { DocBackend, LanguageInfo } from "../backend";
 import type { BracketSyntax } from "./rainbowBrackets";
 import { _languageMode, editorsFor } from "@/editor/api";
 import { wildcardMatch } from "@/platform/fileTypes";
-import { CSS_TAGS } from "./cssTags";
 import { JS_TAGS } from "./jsTags";
-import { literalBounds } from "./javaLiterals";
-import { jsonBraces, jsonBrackets, jsonColon, jsonComma, jsonPropertyKey, rustMacro, rustSelf } from "./highlight";
-import { jsonEscapes } from "./jsonEscapes";
+import { rustMacro, rustSelf } from "./highlight";
 import { docCommentTags } from "./docCommentTags";
 import { COMMENT_HOSTS, withCommentInjections } from "./commentHosts";
 import type { FencedCodeMode } from "./markdown";
@@ -146,7 +140,7 @@ export function languagesForPath(path: string): readonly LanguageInfo[] | undefi
   return [...found];
 }
 
-const supports = new Map<LanguageDescription, Promise<LanguageSupport | null>>();
+const supports = new Map<string, Promise<LanguageSupport | null>>();
 
 /** Frontend modes that extend or replace the bundled parsers. */
 const OWN_MODES = [
@@ -346,11 +340,11 @@ const OWN_MODES = [
     alias: ["xhtml"],
     extensions: ["html", "htm", "handlebars", "hbs"],
     load: async () => {
-      const [{ html }, { HTML_SCRIPT_TYPES, HTML_STYLE_ATTRIBUTE }] = await Promise.all([
+      const [{ html }, { HTML_SCRIPT_TYPES }] = await Promise.all([
         import("@codemirror/lang-html"),
         import("./htmlScripts"),
       ]);
-      return html({ nestedLanguages: HTML_SCRIPT_TYPES, nestedAttributes: HTML_STYLE_ATTRIBUTE });
+      return html({ nestedLanguages: HTML_SCRIPT_TYPES });
     },
   }),
   // Overrides the language-data Vue mode so `<style lang="scss">` highlights.
@@ -359,8 +353,21 @@ const OWN_MODES = [
     extensions: ["vue"],
     load: () => import("./vue").then((m) => m.vueLanguage()),
   }),
-  // Keep filename detection without the oversized buffers that overflowed on dense YAML (#10822).
-  languageData.find((l) => l.name === "YAML")!,
+  LanguageDescription.of({
+    name: "YAML",
+    alias: ["yml"],
+    extensions: ["yaml", "yml"],
+    load: async () => {
+      const support = await languageData.find((l) => l.name === "YAML")!.load();
+      // @lezer/yaml can give a mapping that follows comment lines an inverted range when it
+      // lands on a tree buffer boundary (1024 entries by default); highlighting then skips
+      // the whole mapping. Larger buffers keep ordinary YAML files in one.
+      return new LanguageSupport(
+        (support.language as LRLanguage).configure({ bufferLength: 1 << 16 }),
+        support.support,
+      );
+    },
+  }),
   LanguageDescription.of({
     name: "TOML",
     load: async () => new LanguageSupport(StreamLanguage.define((await import("./toml")).tomlParser)),
@@ -482,22 +489,13 @@ export async function languageDescriptionFor(
   firstLine?: string,
   backend: DocBackend | null = infosBackend,
 ): Promise<LanguageDescription | null> {
-  return (await languageAndModeFor(path, firstLine, backend)).desc;
-}
-
-/** `languageDescriptionFor` with the backend language id it went by (`null` when not detected). */
-export async function languageAndModeFor(
-  path: string,
-  firstLine?: string,
-  backend: DocBackend | null = infosBackend,
-): Promise<{ language: string | null; desc: LanguageDescription | null }> {
   const open = editorsFor(path)[0]?.ctx;
-  if (open) return { language: open.language, desc: findLanguageDescription(open.uiMode, path) };
+  if (open) return findLanguageDescription(open.uiMode, path);
   const detected = await backend?.languageOf?.(path, firstLine).catch(() => null);
   const uiMode = detected
     ? (detected.uiMode ?? languageInfo(detected.language)?.uiMode ?? null)
     : (uiModeForPath(path) ?? null);
-  return { language: detected?.language ?? null, desc: findLanguageDescription(uiMode, path) };
+  return findLanguageDescription(uiMode, path);
 }
 
 /** Supports `patchSupport` produced; `desc.support` is the unpatched one when its `load()` ran elsewhere. */
@@ -550,20 +548,30 @@ function patchedMode(desc: LanguageDescription): FencedCodeMode {
 
 /** Loads (once) the CodeMirror language for `desc`. */
 export function loadSupport(desc: LanguageDescription): Promise<LanguageSupport | null> {
-  let p = supports.get(desc);
+  let p = supports.get(desc.name);
   if (!p) {
     p = desc
       .load()
       .then((support) => patchSupport(desc, support))
       .catch((e) => {
         console.warn(`failed to load language ${desc.name}`, e);
-        supports.delete(desc);
+        supports.delete(desc.name);
         return null;
       });
-    supports.set(desc, p);
+    supports.set(desc.name, p);
   }
   return p;
 }
+
+/**
+ * PyCharm CSS colours: selectors fall back to HTML tag name, property names to
+ * HTML attribute name, values and units to HTML attribute value.
+ */
+const CSS_TAGS: Parameters<typeof styleTags>[0] = {
+  "FeatureName PropertyName": t.attributeName,
+  "ValueName FontName Unit": t.attributeValue,
+  "ClassName IdName PseudoClassName ColorLiteral CallTag": t.tagName,
+};
 
 // @lezer/java tags annotations as plain identifiers, `this` as `self` (Python's `self` colour) and
 // primitive types as built-in types; IntelliJ colours `this` and `int`, `boolean`… as keywords.
@@ -591,13 +599,6 @@ const EXTRA_TAGS: Record<string, Parameters<typeof styleTags>[0]> = {
   JSX: JS_TAGS,
   TSX: JS_TAGS,
   Java: JAVA_TAGS,
-  JSON: {
-    "{ }": jsonBraces,
-    "[ ]": jsonBrackets,
-    ":": jsonColon,
-    ",": jsonComma,
-    PropertyName: jsonPropertyKey,
-  },
   // CLion colours `this` as a keyword, RustRover `self`.
   "C++": { this: t.keyword },
   Rust: {
@@ -628,50 +629,6 @@ const EXTRA_TAGS: Record<string, Parameters<typeof styleTags>[0]> = {
 
 const bracedIndent = delimitedIndent({ closing: "}" });
 
-/** Whitespace and comments only: what may sit between an annotation and the code it annotates. */
-const AFTER_ANNOTATION = /^(?:\s|\/\/[^\n]*(?:\n|$)|\/\*(?:[^*]|\*(?!\/))*\*\/)*$/;
-
-const memberContinuation = continuedIndent({ except: /^\s*\{/ });
-
-/** Whether `cx.pos` is inside a text block's content, closed or not. */
-function inTextBlock(cx: TreeIndentContext): boolean {
-  // The outer tree: a `// language=` injection mounted over the block hides TextBlock from resolveInner.
-  for (let n: SyntaxNode | null = cx.node.resolve(cx.pos, -1); n && n !== cx.node; n = n.parent) {
-    if (n.name === "TextBlock") {
-      const text = literalBounds(n, new DocInput(cx.state.doc));
-      return text.from <= cx.pos && cx.pos <= text.to;
-    }
-    // `"""` with no line break after it yet parses as `""` and an error quote.
-    if (n.type.isError && cx.state.sliceDoc(n.from - 2, n.from + 1) === '"""') return true;
-  }
-  return false;
-}
-
-/** Where `node`'s own code ends: recovered errors and comments trailing it don't count. */
-function codeEnd(node: SyntaxNode): number {
-  for (let child = node.lastChild; child; child = child.prevSibling)
-    if (!child.type.isError && child.name !== "LineComment" && child.name !== "BlockComment")
-      return child.firstChild ? codeEnd(child) : child.to;
-  return node.from;
-}
-
-/** A member's annotations are part of its declaration; the line after one starts the member, not a continuation. */
-function javaMemberIndent(cx: TreeIndentContext): number | null {
-  // A text block's lines are its content: the stock rules leave them alone.
-  if (inTextBlock(cx)) return cx.continue();
-  // Error recovery can leave a declaration missing its `;` in charge of the lines after it.
-  const code = cx.textAfter.search(/\S/);
-  if (code >= 0 && cx.pos + code >= codeEnd(cx.node)) return cx.continue();
-  for (let mod = cx.node.getChild("Modifiers")?.firstChild; mod; mod = mod.nextSibling)
-    if (
-      (mod.name === "Annotation" || mod.name === "MarkerAnnotation") &&
-      mod.to <= cx.pos &&
-      AFTER_ANNOTATION.test(cx.state.sliceDoc(mod.to, cx.pos))
-    )
-      return cx.baseIndent;
-  return memberContinuation(cx);
-}
-
 /**
  * JSX tags pair up as HTML's do: Enter between `<div>` and `</div>` puts the caret on an
  * indented line of its own with the closing tag below, and the tags match each other.
@@ -685,9 +642,6 @@ const JSX_TAG_PAIRS = [
 const EXTRA_PROPS: Record<string, NonNullable<Parameters<LRLanguage["configure"]>[0]["props"]>> = {
   JSX: JSX_TAG_PAIRS,
   TSX: JSX_TAG_PAIRS,
-  // The stock grammar continues only statements: a member's unfinished initializer stayed at the
-  // member's column, where a local variable's goes one level deeper.
-  Java: [indentNodeProp.add({ "FieldDeclaration ConstantDeclaration": javaMemberIndent })],
   // clang-format's built-in styles (NamespaceIndentation: None, no extern block indent) keep the
   // contents of `namespace x { … }` and `extern "C" { … }` at the level of the braces' line.
   "C++": [
@@ -697,15 +651,6 @@ const EXTRA_PROPS: Record<string, NonNullable<Parameters<LRLanguage["configure"]
         cx.node.parent?.name === "NamespaceDefinition" || cx.node.parent?.name === "LinkageSpecification"
           ? cx.baseIndent
           : bracedIndent(cx),
-    }),
-  ],
-  // The stock grammar indents nothing inside `[ … ]`, `array( … )` and call arguments, so a
-  // multi-line array falls back to its statement's continuation indent.
-  PHP: [
-    indentNodeProp.add({
-      ArrayExpression: delimitedIndent({ closing: "]" }),
-      ValueList: delimitedIndent({ closing: ")" }),
-      ArgList: delimitedIndent({ closing: ")" }),
     }),
   ],
 };
@@ -726,7 +671,7 @@ const annotationIndent = indentService.of((cx, pos) => {
   for (let node: SyntaxNode | null = tree.resolveInner(pos, -1); node; node = node.parent) {
     if (node.name !== "Annotation" && node.name !== "MarkerAnnotation") continue;
     // The break must follow the whole annotation, with at most whitespace or a comment between.
-    if (node.to > pos || !AFTER_ANNOTATION.test(state.sliceDoc(node.to, pos))) return undefined;
+    if (node.to > pos || !/^(?:\s|\/\/[^\n]*|\/\*[\s\S]*?\*\/)*$/.test(state.sliceDoc(node.to, pos))) return undefined;
     if (!JAVA_ANNOTATION.test(state.sliceDoc(node.from, node.to))) return undefined;
     const line = state.doc.lineAt(node.from);
     return cx.countColumn(line.text, line.text.search(/\S|$/));
@@ -820,7 +765,6 @@ const EXTRA_SUPPORT: Record<string, Extension[]> = {
   C: [caseBodyIndent],
   "C++": [...cppAccessSpecifierIndent, caseBodyIndent],
   PHP: [caseBodyIndent],
-  JSON: [jsonEscapes],
   Kotlin: [kotlinContinuation],
 };
 
@@ -957,7 +901,7 @@ export function fallbackIndent(language?: string): Extension {
     for (let n = curLine.number - 1; n >= 1; n--) {
       const prev = cx.state.doc.line(n);
       if (!/\S/.test(prev.text)) continue;
-      const base = cx.lineIndent(prev.from);
+      const base = cx.countColumn(prev.text, prev.text.search(/\S|$/));
       const code = stripComment(prev.text);
       if (closingBracket) return /[{([]$/.test(code) ? base : Math.max(0, base - cx.unit);
       if (opensBlock(code, language)) return base + cx.unit;

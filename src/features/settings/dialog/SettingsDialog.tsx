@@ -6,14 +6,10 @@
  * window (`SettingsWindow`, desktop) or inside `SettingsDialog`, the in-page
  * fallback for the browser build and tests.
  */
-import { PhoneStack } from "@/ui/PhoneStack";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 import { executeAction } from "@/platform/actions";
 import { useProject } from "@/platform/project";
-import { isThemeChoiceId } from "@/platform/themes";
-import { previewTheme } from "@/workbench/theme";
-import { useFormFactor } from "@/platform/formFactor";
 import {
   SettingsFormContext,
   SettingsPageFocusContext,
@@ -26,9 +22,6 @@ import {
   DialogButtons,
   EmptyState,
   Icon,
-  useSheetNav,
-  SheetNavContext,
-  type SheetNav,
   IconButton,
   SearchField,
   showContextMenu,
@@ -92,11 +85,12 @@ const GROUP_DESCRIPTIONS: Record<string, string> = {
   "Appearance & Behavior":
     "Customize IDE appearance and behavior: change themes and font size, configure system settings and notifications.",
   Editor: "Configure code editing: completion, folding, tabs, fonts, colors, code style and inspections.",
+  Database: "Configure SQL query execution, data editor and viewer, CSV formats, SQL dialects and resolution scopes.",
   "Build, Execution, Deployment": "Configure build tools, run configurations, debugger and deployment.",
   "Languages & Frameworks": "Configure language servers, interpreters, SDKs and framework support.",
   Python: "Configure the project interpreter and its packages, every interpreter the IDE knows, and Ruff.",
   Agents: "Install coding agents and configure how they launch, chat and connect to the IDE.",
-  MCP: "Configure external MCP servers for agents and OpenIDEA's built-in IDE MCP server.",
+  MCP: "Configure external MCP servers for agents and OpenData's built-in IDE MCP server.",
   Tools: "Configure external tools, terminal, database and other integrations.",
   "Version Control": "Configure the settings related to version control used in your project",
 };
@@ -287,16 +281,6 @@ export function SettingsLayout() {
   const pages = useSettingsPages((s) => s.pages);
   const { pageId, query, staged, stagedSecrets, stagedExternal, saving, pagesLoading } = useSettingsDialog();
   const treeRef = useRef<TreeHandle>(null);
-  const phone = useFormFactor((s) => s.formFactor === "phone");
-  const [showPage, setShowPage] = useState(false);
-
-  // The phone stack unmounts Appearance on Back. Its preview belongs to the draft.
-  const draftTheme = staged["global|appearance.theme"]?.value;
-  useEffect(() => {
-    if (!phone || !isThemeChoiceId(draftTheme)) return;
-    previewTheme(draftTheme);
-    return () => previewTheme(null);
-  }, [phone, draftTheme]);
 
   const tree = useMemo(() => buildPageTree(pages.values()), [pages]);
   const filtered = useMemo(() => filterPageTree(tree, query, pageLabels), [tree, query]);
@@ -306,17 +290,6 @@ export function SettingsLayout() {
   const expanded = useMemo(() => new Set(visible.filter((n) => n.children.length).map((n) => n.key)), [visible]);
 
   const current = all.find((n) => n.key === pageId) ?? all.find((n) => n.page);
-  const pageTitle = current?.page ? current.title : undefined;
-  const sheetNav = useMemo(
-    () =>
-      phone && showPage && pageTitle
-        ? { back: () => setShowPage(false), backLabel: "Settings", title: tx(pageTitle) }
-        : null,
-    [phone, showPage, pageTitle],
-  );
-  // A list inside a page can temporarily own the same Back button and edge swipe.
-  const [detailNav, setDetailNav] = useState<SheetNav | null>(null);
-  useSheetNav(detailNav ?? sheetNav);
   const dirtyPages = useMemo(() => {
     const pages = new Set(Object.values(staged).map((c) => c.page));
     if (Object.keys(stagedSecrets).length) pages.add(SSH_SETTINGS_PAGE);
@@ -389,7 +362,6 @@ export function SettingsLayout() {
           onSelectionChange={(_sel, node) => {
             if (!node) return;
             selectPage(node.key);
-            if (phone && node.page) setShowPage(true);
           }}
           onContextMenu={(node, _selected, event) => {
             if (!node) return;
@@ -430,23 +402,6 @@ export function SettingsLayout() {
     />
   );
 
-  // A phone shows the page list, then one page; the dialog's header leads back to the list.
-  if (phone) {
-    const detail =
-      showPage && current?.page ? (
-        <SheetNavContext.Provider value={setDetailNav}>
-          <div className={styles.phonePage} data-showing-detail={detailNav ? "" : undefined}>
-            {page}
-          </div>
-        </SheetNavContext.Provider>
-      ) : null;
-    return (
-      <PhoneStack detail={detail}>
-        <div className={styles.phoneList}>{navigation}</div>
-      </PhoneStack>
-    );
-  }
-
   return (
     <SplitGroup id="settings" orientation="horizontal" storageKey="openidea.settings.layout" className={styles.layout}>
       <SplitPanel id="navigation" defaultSize="22.5%" minSize="160px" maxSize="40%" className={styles.sidebar}>
@@ -467,20 +422,14 @@ function useSettingsButtons(): DialogButton[] {
   const ok = async () => {
     if (await applySettings()) closeSettings();
   };
-  // On a phone ✓ applies and closes: no separate Apply.
-  const phone = useFormFactor((s) => s.formFactor === "phone");
   return [
     { label: "OK", role: "default", disabled: saving, onClick: () => void ok() },
     { label: "Cancel", role: "cancel", onClick: closeSettings },
-    ...(phone
-      ? []
-      : [
-          {
-            label: "Apply",
-            disabled: (!pending && !Object.keys(stagedSecrets).length && !Object.keys(stagedExternal).length) || saving,
-            onClick: () => void applySettings(),
-          },
-        ]),
+    {
+      label: "Apply",
+      disabled: (!pending && !Object.keys(stagedSecrets).length && !Object.keys(stagedExternal).length) || saving,
+      onClick: () => void applySettings(),
+    },
   ];
 }
 

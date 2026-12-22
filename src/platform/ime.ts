@@ -36,11 +36,7 @@ export function installImeKeyGuard(target: Window = window, { windowsEditorCommi
       !e.isComposing &&
       e.target instanceof Element &&
       e.target.closest('.cm-content[contenteditable="true"]');
-    // The Esc that cancels a composition in an editor-based text field is the input method's
-    // alone: Vim, the field's blur and a dialog's cancel would otherwise take it too.
-    const cancelInField =
-      e.key === "Escape" && e.target instanceof Element && e.target.closest("[data-editor-text-field]");
-    if (isPlainTextField(e.target) || commitInEditor || cancelInField) e.stopImmediatePropagation();
+    if (isPlainTextField(e.target) || commitInEditor) e.stopImmediatePropagation();
   };
   target.addEventListener("keydown", onKeyDown, true);
   return () => target.removeEventListener("keydown", onKeyDown, true);

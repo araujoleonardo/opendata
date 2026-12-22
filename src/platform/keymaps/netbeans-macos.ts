@@ -3,7 +3,7 @@
  * Source: JetBrains `NetBeans Keymap` plugin (com.intellij.plugins.netbeanskeymap),
  * `keymaps/NetBeans 6.5.xml`. The plugin ships a single keymap; overrides are
  * applied on top of the macOS IntelliJ defaults, leaving actions without an
- * OpenIDEA counterpart at the IntelliJ default.
+ * OpenData counterpart at the IntelliJ default.
  *
  * Ctrl+Y is intentionally not bound here: NetBeans uses it for Redo, which
  * CodeMirror handles when the keystroke reaches the editor. Delete Line moves
@@ -66,7 +66,6 @@ export const netbeansMacos: Record<string, string[]> = {
   // Clear IntelliJ defaults that conflict with NetBeans bindings above.
   "code.overrideMethods": [],
   "code.implementMethods": [],
-  "debug.jumpToTypeSource": [],
   "navigate.toggleBookmark1": [],
   "navigate.toggleBookmark2": [],
   "navigate.toggleBookmark3": [],
@@ -76,7 +75,6 @@ export const netbeansMacos: Record<string, string[]> = {
   "navigate.gotoBookmark3": [],
   "code.expressionTypeInfo": [],
   "localHistory.recentChanges": [],
-  "localHistory.showSelectionHistory": [],
   "python.console.executeSelection": [],
   "toolwindow.closeContent": ["Meta+W"],
   "debug.attachToProcess": [],

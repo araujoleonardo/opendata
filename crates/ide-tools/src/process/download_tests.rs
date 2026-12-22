@@ -94,7 +94,6 @@ fn http() -> Option<Http> {
         eprintln!("skipping download test: curl is not installed");
         return None;
     };
-    let retry = retry_reports_failures(&curl);
     Some(Http {
         curl,
         gh: None,
@@ -102,7 +101,6 @@ fn http() -> Option<Http> {
         https_only: false,
         follow_redirects: true,
         revoke_best_effort: false,
-        retry,
         accept: None,
         compressed: false,
     })

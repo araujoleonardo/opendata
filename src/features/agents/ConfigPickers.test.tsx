@@ -229,7 +229,15 @@ describe("configPickerOptions", () => {
 });
 
 it("localizes the OpenIDEA approval summary and help when tucked into a Mode popup", async () => {
-  await setLocale("zh");
+  await setLocale("pt");
+  useI18n.setState((s) => ({
+    texts: {
+      ...s.texts,
+      "Ask for approval": "Pedir aprovação",
+      "Bypass approvals": "Ignorar aprovações",
+      "Tool approvals for this conversation": "Aprovações de ferramentas para esta conversa",
+    },
+  }));
   try {
     const mode = {
       ...config([value("ask", "Agent Ask"), value("code", "Agent Code")], "mode"),
@@ -245,11 +253,13 @@ it("localizes the OpenIDEA approval summary and help when tucked into a Mode pop
       current: "ask",
     };
     render(<ConfigPickers config={[mode, approval]} onChange={vi.fn()} />);
-    const button = screen.getByRole("button", { name: "模式" });
-    expect.soft(button).toHaveAttribute("title", "模式: Agent Ask · 审批: 每次询问");
+    const button = screen.getByRole("button", { name: "Modo" });
+    expect.soft(button).toHaveAttribute("title", "Modo: Agent Ask · Aprovações: Pedir aprovação");
     fireEvent.click(button);
-    expect(screen.getByRole("switch", { name: "跳过审批" })).toBeVisible();
-    expect.soft(screen.getByText("跳过审批")).toHaveAttribute("title", "此对话的工具审批");
+    expect(screen.getByRole("switch", { name: "Ignorar aprovações" })).toBeVisible();
+    expect
+      .soft(screen.getByText("Ignorar aprovações"))
+      .toHaveAttribute("title", "Aprovações de ferramentas para esta conversa");
   } finally {
     await setLocale("en");
   }

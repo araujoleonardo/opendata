@@ -1,8 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useFormFactor } from "@/platform/formFactor";
-import { SheetNavContext, type SheetNav } from "@/ui";
 import { emitLocalIdeEvent } from "@/platform/ipc";
 import {
   provideNotificationService,
@@ -77,8 +75,6 @@ describe("tool updates (#7365)", () => {
 
     // Installing the update drops it, from the stored copy too.
     await refreshTools();
-    expect(useToolUpdates.getState().canInstall["rust-analyzer"]).toBe(true);
-    expect(useToolUpdates.getState().canInstall["solargraph"]).toBe(false);
     await installTool("rust-analyzer");
     expect(useToolUpdates.getState().latest).toEqual({});
     expect(JSON.parse(localStorage.getItem("openidea.tools.updates.v1")!).updates).toEqual([]);
@@ -650,35 +646,6 @@ describe("LanguageServersPage", () => {
     return screen.getByLabelText(`${name} tools`);
   };
 
-  it("opens one language on a phone and returns to the filtered list", async () => {
-    const user = userEvent.setup();
-    const previous = useFormFactor.getState();
-    useFormFactor.setState({ formFactor: "phone", touch: true });
-    const setNav = vi.fn<(nav: SheetNav | null) => void>();
-    try {
-      render(
-        <SheetNavContext.Provider value={setNav}>
-          <TestSettingsForm>
-            <LanguageServersPage />
-          </TestSettingsForm>
-        </SheetNavContext.Provider>,
-      );
-      await user.type(screen.getByRole("textbox", { name: "Filter languages" }), "gopls");
-      await waitFor(() => expect(language("Go")).not.toBeNull());
-      expect(screen.queryByLabelText("Go tools")).toBeNull();
-      await open(user, "Go");
-      expect(screen.queryByRole("list", { name: "Languages" })).toBeNull();
-      const nav = setNav.mock.calls.at(-1)?.[0];
-      expect(nav?.title).toBe("Go");
-      act(() => nav!.back());
-      expect(screen.queryByLabelText("Go tools")).toBeNull();
-      expect(screen.getByRole("textbox", { name: "Filter languages" })).toHaveValue("gopls");
-      await waitFor(() => expect(language("Go")).toHaveFocus());
-    } finally {
-      useFormFactor.setState(previous);
-    }
-  });
-
   it("shows a language's tools and installs from the details", async () => {
     const user = userEvent.setup();
     renderPage();
@@ -945,29 +912,6 @@ describe("language server capability warning", () => {
     try {
       emitLocalIdeEvent(event);
       await waitFor(() => expect(notes).toHaveLength(1));
-      expect(notes[0]!.actions!.map((a) => a.label)).toEqual(["Language Servers…"]);
-    } finally {
-      off();
-    }
-  });
-
-  it("deduplicates warnings without installTool by message", async () => {
-    const off = installServerWarningPrompts();
-    const first = {
-      type: "languageServerWarning" as const,
-      name: "vtsls",
-      message:
-        "Found node_modules in an ancestor directory outside this project (/Users/demo/node_modules). TypeScript's language server indexes ancestor node_modules, which can cause high memory usage and unrelated auto-imports. Move or remove it if it is not needed, then restart the language server.",
-      installTool: "",
-    };
-    const second = { ...first, message: first.message.replace("/Users/demo", "/opt/demo") };
-    try {
-      emitLocalIdeEvent(first);
-      emitLocalIdeEvent(first);
-      emitLocalIdeEvent(second);
-      await waitFor(() => expect(notes).toHaveLength(2));
-      expect(notes[0]!.body).toContain("/Users/demo/node_modules");
-      expect(notes[1]!.body).toContain("/opt/demo/node_modules");
       expect(notes[0]!.actions!.map((a) => a.label)).toEqual(["Language Servers…"]);
     } finally {
       off();

@@ -1,7 +1,7 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
-const { list, add, branches, move, remove, open, confirm, windowOpenRemote } = vi.hoisted(() => ({
+const { list, add, branches, move, remove, open, confirm } = vi.hoisted(() => ({
   list: vi.fn(),
   add: vi.fn(),
   branches: vi.fn(),
@@ -9,7 +9,6 @@ const { list, add, branches, move, remove, open, confirm, windowOpenRemote } = v
   remove: vi.fn(),
   open: vi.fn(),
   confirm: vi.fn(),
-  windowOpenRemote: vi.fn(),
 }));
 vi.mock("@/platform/ipc", async (original) => {
   const real = await original<typeof import("@/platform/ipc")>();
@@ -22,7 +21,6 @@ vi.mock("@/platform/ipc", async (original) => {
       vcsBranches: branches,
       vcsMoveWorktree: move,
       vcsRemoveWorktree: remove,
-      windowOpenRemote,
     },
   };
 });
@@ -40,7 +38,6 @@ import { showNewWorktree } from "../NewWorktreeDialog";
 import { VcsDialogHost } from "../dialogs";
 import { useVcs } from "../store";
 import { useProject } from "@/platform/project";
-import { useRemote } from "@/platform/remote";
 import { registerAction } from "@/platform/actions";
 import { commands } from "@/platform/ipc";
 import { registerWorktreeReviewProvider, type WorktreeReview } from "@/workbench/contributions";
@@ -50,8 +47,6 @@ const worktrees = [
   { path: "/work/app", branch: "main", head: "12345678", main: true, locked: false, prunable: false },
   { path: "/work/app-feature", branch: "feature", head: "12345678", main: false, locked: false, prunable: false },
 ];
-const ssh = { kind: "ssh", config: "test-linux" } as const;
-const wsl = { kind: "wsl", distro: "Ubuntu" } as const;
 const ok = <T,>(data: T) => ({ status: "ok" as const, data });
 const fail = (message: string) => ({ status: "error", error: { kind: "invalidInput", message, detail: null } });
 
@@ -255,29 +250,7 @@ it("keeps the error and selected worktree after force removal fails", async () =
   expect(screen.getByRole("treeitem", { name: /feature/ })).toHaveAttribute("aria-selected", "true");
 });
 
-afterEach(() => useRemote.setState({ session: null }));
-
-it.each([
-  ["toolbar", ssh],
-  ["double click", ssh],
-  ["toolbar", wsl],
-] as const)("opens a remote worktree via %s with the current target", async (entry, target) => {
-  useRemote.setState({
-    session: { target, root: "/work/app-feature", host: "demo-linux", os: "linux", commands: [] },
-  });
-  windowOpenRemote.mockReset().mockResolvedValue(ok({ kind: "opened", label: "git-main" }));
-  render(<WorktreesPanel />);
-  const row = await screen.findByRole("treeitem", { name: /main/ });
-  fireEvent.mouseDown(row);
-  if (entry === "toolbar") fireEvent.click(screen.getByRole("button", { name: "Open in New Window" }));
-  else fireEvent.doubleClick(row);
-  await waitFor(() => expect(windowOpenRemote).toHaveBeenCalledExactlyOnceWith(target, "/work/app", true, false));
-  expect(useProject.getState().project?.root).toBe("/work/app-feature");
-});
-
 it.each(["toolbar", "double click"])("preserves the local project open via %s", async (entry) => {
-  useRemote.setState({ session: null });
-  windowOpenRemote.mockReset();
   const run = vi.fn();
   const dispose = registerAction({ id: "file.openProjectPath", title: "Open Project Path", run });
   try {
@@ -293,42 +266,7 @@ it.each(["toolbar", "double click"])("preserves the local project open via %s", 
         ),
       ),
     );
-    expect(windowOpenRemote).not.toHaveBeenCalled();
   } finally {
     dispose();
   }
-});
-
-it("removes the selected worktree with the Delete key only while the tree has focus", async () => {
-  const { useKeymap } = await import("@/platform/keymap");
-  const { usePlatform } = await import("@/platform/platformInfo");
-  const keymap = useKeymap.getState();
-  const platform = usePlatform.getState();
-  usePlatform.setState({ os: "windows" });
-  useKeymap.setState({ preset: "intellij-windows", overrides: {} });
-  try {
-    useProject.setState({ project: { root: "/work/app" } as never });
-    useVcs.setState({ root: "/work/app", roots: ["/work/app"] });
-    remove.mockResolvedValue(ok(null));
-    render(<WorktreesPanel />);
-    fireEvent.mouseDown(await screen.findByText("feature"));
-    fireEvent.keyDown(screen.getByRole("button", { name: "Remove Worktree" }), { key: "Delete", code: "Delete" });
-    const tree = screen.getByRole("tree", { name: "Worktrees" });
-    fireEvent.keyDown(tree, { key: "Backspace", code: "Backspace" });
-    expect(confirm).not.toHaveBeenCalled();
-    await act(async () => fireEvent.keyDown(tree, { key: "Delete", code: "Delete" }));
-    expect(confirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: "Remove Worktree" }));
-    expect(remove).toHaveBeenCalledExactlyOnceWith("/work/app", "/work/app-feature", false);
-  } finally {
-    useKeymap.setState(keymap, true);
-    usePlatform.setState(platform, true);
-  }
-});
-
-it("keeps the Delete key from removing the main worktree", async () => {
-  useProject.setState({ project: { root: "/work" } as never });
-  render(<WorktreesPanel />);
-  fireEvent.mouseDown(await screen.findByText("main"));
-  fireEvent.keyDown(screen.getByRole("tree", { name: "Worktrees" }), { key: "Delete", code: "Delete" });
-  expect(confirm).not.toHaveBeenCalled();
 });

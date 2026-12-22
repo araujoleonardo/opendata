@@ -47,7 +47,7 @@ import {
 import { DOC_MIN_HEIGHT, DOC_MIN_WIDTH, loadDocSize, saveDocSize, useDocWindow } from "./docs";
 import { DocView, DomContent } from "./DocView";
 import { renderCode } from "./markdown";
-import { describeSummary, type WorkspaceEditFileSummary } from "./workspaceEdit";
+import { describeSummary } from "./workspaceEdit";
 import { searchInComments, setSearchInComments } from "./renameOptions";
 import { useUsagesStatus } from "./navigation";
 import { useFileColors } from "@/workbench/fileColors";
@@ -440,26 +440,23 @@ function ListPopup({ popup }: { popup: Extract<LspPopup, { kind: "list" }> }) {
       style={popupSize}
     >
       <div className={styles.listMain} data-testid="list-popup" aria-busy={popup.busy || undefined}>
-        {/* A plugin's untitled gutter menu has no header until there is something to show. */}
-        {(popup.title || popup.busy || query || popup.pin) && (
-          <div className={styles.listHeader}>
-            <span className={styles.listTitle}>{popup.title}</span>
-            {popup.busy && <Spinner size={12} />}
-            {query && <span className={styles.query}>{query}</span>}
-            {popup.pin && (
-              <IconButton
-                icon="pin"
-                size="small"
-                title={popup.pin.label}
-                onClick={() => {
-                  const run = popup.pin!.run;
-                  closePopup();
-                  run();
-                }}
-              />
-            )}
-          </div>
-        )}
+        <div className={styles.listHeader}>
+          <span className={styles.listTitle}>{popup.title}</span>
+          {popup.busy && <Spinner size={12} />}
+          {query && <span className={styles.query}>{query}</span>}
+          {popup.pin && (
+            <IconButton
+              icon="pin"
+              size="small"
+              title={popup.pin.label}
+              onClick={() => {
+                const run = popup.pin!.run;
+                closePopup();
+                run();
+              }}
+            />
+          )}
+        </div>
         <div ref={bodyRef} onKeyDown={onKeyDown} className={styles.listBody} style={{ height }}>
           <List
             items={rows}
@@ -894,39 +891,12 @@ function savePreviewSize(size: { w: number; h: number }) {
   }
 }
 
-/** A preview row's file icon, name and directory: the label of its checkbox, or a plain row. */
-function PreviewFileLabel({ root, entry }: { root: string; entry: WorkspaceEditFileSummary }) {
-  const name = basename(entry.path);
-  const directory = relativeDir(root, entry.path);
-  return (
-    <>
-      <Icon name={fileIconName(name, entry.path)} size={14} className={styles.itemIcon} />
-      <span className={styles.previewFile} title={relativePath(root, entry.path)}>
-        <span className={styles.previewName}>{name}</span>
-        {directory && (
-          <span className={styles.previewDirectory}>
-            <bdi>{directory}</bdi>
-          </span>
-        )}
-      </span>
-    </>
-  );
-}
-
 function PreviewDialog({ popup }: { popup: Extract<LspPopup, { kind: "preview" }> }) {
   const rename = popup.renameThemeClasses !== undefined;
   const root = useProject((s) => s.project?.root ?? "");
   const { summary } = popup;
   const [initialSize] = useState(loadPreviewSize);
   const [excluded, setExcluded] = useState<ReadonlySet<number>>(new Set<number>());
-  // Files the user unchecked: a refactoring may touch a file they don't want changed.
-  const [excludedFiles, setExcludedFiles] = useState<ReadonlySet<string>>(new Set<string>());
-  const toggleFile = (path: string, on: boolean) => {
-    const next = new Set(excludedFiles);
-    if (on) next.delete(path);
-    else next.add(path);
-    setExcludedFiles(next);
-  };
   return (
     <Dialog
       open
@@ -948,7 +918,7 @@ function PreviewDialog({ popup }: { popup: Extract<LspPopup, { kind: "preview" }
           autoFocus: true,
           onClick: () => {
             closePopup();
-            popup.onConfirm(excluded, excludedFiles);
+            popup.onConfirm(excluded);
           },
         },
         { label: "Cancel", role: "cancel" },
@@ -988,23 +958,18 @@ function PreviewDialog({ popup }: { popup: Extract<LspPopup, { kind: "preview" }
         <ul data-testid="refactor-preview" className={styles.previewList} aria-label={tx("Changes")}>
           {summary.entries.map((e) => {
             const name = basename(e.path);
-            // Only a file whose share is text edits can be left out; a create/delete is all-or-nothing.
-            const optional = e.operation === undefined;
+            const directory = relativeDir(root, e.path);
             return (
               <li key={e.path} className={styles.previewRow}>
-                {optional ? (
-                  <Checkbox
-                    className={styles.previewFileCheck}
-                    checked={!excludedFiles.has(e.path)}
-                    onChange={(on) => toggleFile(e.path, on)}
-                    aria-label={tx`Include ${name}`}
-                    label={<PreviewFileLabel root={root} entry={e} />}
-                  />
-                ) : (
-                  <span className={styles.previewFileCheck}>
-                    <PreviewFileLabel root={root} entry={e} />
-                  </span>
-                )}
+                <Icon name={fileIconName(name, e.path)} size={14} className={styles.itemIcon} />
+                <span className={styles.previewFile} title={relativePath(root, e.path)}>
+                  <span className={styles.previewName}>{name}</span>
+                  {directory && (
+                    <span className={styles.previewDirectory}>
+                      <bdi>{directory}</bdi>
+                    </span>
+                  )}
+                </span>
                 {e.operation === "rename" && e.to && (
                   <span className={styles.previewOp} title={relativePath(root, e.to)}>
                     → {basename(e.to)}
@@ -1143,14 +1108,7 @@ function ReformatDialog({ popup }: { popup: Extract<LspPopup, { kind: "reformat"
 }
 
 function ImportsOnPasteDialog({ popup }: { popup: Extract<LspPopup, { kind: "importsOnPaste" }> }) {
-  const [selected, setSelected] = useState(() => popup.imports.flatMap((item, i) => (item.choice === null ? [i] : [])));
-  const toggle = (i: number, checked: boolean) => {
-    const { choice } = popup.imports[i]!;
-    setSelected((current) => {
-      const others = current.filter((n) => n !== i && (choice === null || popup.imports[n]!.choice !== choice));
-      return checked ? [...others, i] : current.filter((n) => n !== i);
-    });
-  };
+  const [selected, setSelected] = useState(() => popup.imports.map((_item, i) => i));
   return (
     <Dialog
       open
@@ -1172,12 +1130,14 @@ function ImportsOnPasteDialog({ popup }: { popup: Extract<LspPopup, { kind: "imp
           <T>Select imports to add to the pasted code:</T>
         </div>
         <div className={styles.pasteImportList}>
-          {popup.imports.map(({ title }, i) => (
+          {popup.imports.map((label, i) => (
             <Checkbox
-              key={title}
-              label={title}
+              key={label}
+              label={label}
               checked={selected.includes(i)}
-              onChange={(checked) => toggle(i, checked)}
+              onChange={(checked) =>
+                setSelected((current) => (checked ? [...current, i] : current.filter((n) => n !== i)))
+              }
             />
           ))}
         </div>

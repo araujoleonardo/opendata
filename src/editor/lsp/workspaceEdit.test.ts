@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { Text } from "@codemirror/state";
 import { _resetI18nForTests, setLocale } from "@/platform/i18n";
-import { describeSummary, editPreviewLines, needsPreview, summarizeWorkspaceEdit, withoutFiles } from "./workspaceEdit";
+import { describeSummary, editPreviewLines, needsPreview, summarizeWorkspaceEdit } from "./workspaceEdit";
 
 const edit = (line: number) => ({ range: { start: { line, col: 0 }, end: { line, col: 3 } }, new_text: "new" });
 
@@ -42,7 +42,7 @@ describe("summarizeWorkspaceEdit", () => {
   });
 
   it("translates the count line", async () => {
-    await setLocale("zh");
+    await setLocale("pt");
     const s = summarizeWorkspaceEdit({
       files: [
         { kind: "edit", path: "/p/a.py", edits: [edit(0), edit(1)] },
@@ -51,11 +51,11 @@ describe("summarizeWorkspaceEdit", () => {
         { kind: "edit", path: "/p/d.py", edits: [edit(2)] },
       ],
     });
-    expect(describeSummary(s)).toBe("3 个文件中的 5 处匹配项");
+    expect(describeSummary(s)).toBe("5 ocorrências em 3 arquivos");
     const count = (occurrences: number, files: number) => describeSummary({ ...s, occurrences, files });
-    expect(count(1, 1)).toBe("1 个文件中的 1 处匹配项");
-    expect(count(1, 2)).toBe("2 个文件中的 1 处匹配项");
-    expect(count(4, 1)).toBe("1 个文件中的 4 处匹配项");
+    expect(count(1, 1)).toBe("1 ocorrência em 1 arquivo");
+    expect(count(1, 2)).toBe("1 ocorrência em 2 arquivos");
+    expect(count(4, 1)).toBe("4 ocorrências em 1 arquivo");
   });
 
   it("applies single-file renames directly", () => {
@@ -66,24 +66,6 @@ describe("summarizeWorkspaceEdit", () => {
   it("handles empty edits", () => {
     const s = summarizeWorkspaceEdit({ files: [] });
     expect(s).toMatchObject({ files: 0, occurrences: 0 });
-  });
-});
-
-describe("withoutFiles", () => {
-  it("drops the unchecked files and their rename operations only", () => {
-    const source = {
-      files: [
-        { kind: "edit" as const, path: "/p/a.py", edits: [edit(0)] },
-        { kind: "edit" as const, path: "/p/nb.ipynb", edits: [edit(1)] },
-        { kind: "rename" as const, from: "/p/x.py", to: "/p/y.py" },
-      ],
-    };
-    const kept = withoutFiles(source, new Set(["/p/nb.ipynb"]));
-    expect(kept.files.map((f) => (f.kind === "rename" ? f.from : f.path))).toEqual(["/p/a.py", "/p/x.py"]);
-    // Nothing unchecked: the same edit comes back untouched.
-    expect(withoutFiles(source, new Set())).toBe(source);
-    // A rename is dropped with its own source path.
-    expect(withoutFiles(source, new Set(["/p/x.py"])).files).toHaveLength(2);
   });
 });
 

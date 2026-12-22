@@ -509,6 +509,10 @@
   margin-left: 6px;
   overflow: hidden;
 }
+.headerContentFill {
+  flex: 1;
+  margin-inline-start: var(--space-2);
+}
 .headerContentOnly {
   margin-left: 0;
 }

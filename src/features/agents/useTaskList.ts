@@ -24,9 +24,8 @@ function membersByCoordinator(tasks: Iterable<AgentTask>) {
 }
 
 /** Common task sections for the desktop tree and the phone list. */
-export function useTaskList(query: string, phoneBranch?: string | null) {
+export function useTaskList(query: string) {
   const taskRecords = useListedTasks();
-  const providers = useAgents((s) => (phoneBranch === undefined ? undefined : s.providers));
   const swarms = useSwarms((s) => s.swarms);
   const tasks = useMemo(() => swarmListTasks(taskRecords, swarms), [taskRecords, swarms]);
   const unread = useAgents((s) => s.unread);
@@ -37,21 +36,11 @@ export function useTaskList(query: string, phoneBranch?: string | null) {
     if (!query.trim()) return null;
     const found = new Map<string, number[]>();
     for (const task of tasks.values()) {
-      const hit = matchTask(
-        task,
-        query,
-        providers
-          ? [
-              task.provider,
-              providers.find((p) => p.id === task.provider)?.name ?? null,
-              task.isolation === "local" && !task.remote ? (phoneBranch ?? null) : null,
-            ]
-          : undefined,
-      );
+      const hit = matchTask(task, query);
       if (hit) found.set(task.id, hit);
     }
     return found;
-  }, [tasks, query, providers, phoneBranch]);
+  }, [tasks, query]);
   const latestAutomated = useMemo(() => latestAutomatedTaskIds(tasks.values()), [tasks]);
   // Swarm members list under their coordinator, not on their own.
   const swarmMembers = useMemo(() => membersByCoordinator(tasks.values()), [tasks]);

@@ -69,7 +69,7 @@ pub fn save(file: &Path, state: &ChangelistState) -> IdeResult<()> {
     let json = serde_json::to_vec_pretty(&state).map_err(|e| ide_core::IdeError::internal(e.to_string()))?;
     let tmp = file.with_extension("json.tmp");
     std::fs::write(&tmp, json)?;
-    ide_core::replace::rename_over(&tmp, file)?;
+    std::fs::rename(&tmp, file)?;
     Ok(())
 }
 

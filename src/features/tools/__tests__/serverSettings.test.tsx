@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { setLocale } from "@/platform/i18n";
+import { setLocale, useI18n } from "@/platform/i18n";
 import { useProject } from "@/platform/project";
 import { provideNotificationService } from "@/workbench/contributions";
 import { MemoryToolsBackend, sampleTools, setToolsBackend } from "../backend";
@@ -128,10 +128,13 @@ describe("Language Servers page settings", () => {
     expect(screen.getByRole("textbox", { name: "Path" })).toBeInTheDocument();
     expect(screen.getByText(hint)).toBeInTheDocument();
     try {
-      await act(() => setLocale("zh"));
-      expect(
-        screen.getByText("在设置 › 语言和框架 › 语言服务器中选择 arkts，然后在可执行文件 › 路径中填写服务器的路径。"),
-      ).toBeInTheDocument();
+      const ptHint =
+        "Em Configurações › Linguagens e frameworks › Servidores de linguagem, selecione arkts e defina Executável › Caminho para o seu servidor.";
+      await act(async () => {
+        await setLocale("pt");
+        useI18n.setState((s) => ({ texts: { ...s.texts, [hint]: ptHint } }));
+      });
+      expect(screen.getByText(ptHint)).toBeInTheDocument();
     } finally {
       await act(() => setLocale("en"));
     }
@@ -230,11 +233,23 @@ describe("Language Servers page settings", () => {
     expect(radio).toHaveAccessibleDescription("No server in this group will run");
     expect(within(details("PHPantom")).getByText(hint)).toBeInTheDocument();
     try {
-      await act(() => setLocale("zh"));
-      expect(radio).toHaveAccessibleDescription("本组不会启动任何语言服务器");
-      expect(group.getByText("本组不会启动任何语言服务器")).toHaveAttribute(
+      await act(() => setLocale("pt"));
+      const ptTexts = useI18n.getState().texts;
+      act(() => useI18n.setState({ locale: "en" }));
+      act(() =>
+        useI18n.setState({
+          locale: "pt",
+          texts: {
+            ...ptTexts,
+            "No server in this group will run": "Nenhum servidor neste grupo será executado",
+            [hint]: "Instale o PHPantom em Configurações › Linguagens e frameworks › Servidores de linguagem",
+          },
+        }),
+      );
+      expect(radio).toHaveAccessibleDescription("Nenhum servidor neste grupo será executado");
+      expect(group.getByText("Nenhum servidor neste grupo será executado")).toHaveAttribute(
         "title",
-        "在设置 › 语言和框架 › 语言服务器中安装 PHPantom",
+        "Instale o PHPantom em Configurações › Linguagens e frameworks › Servidores de linguagem",
       );
     } finally {
       await act(() => setLocale("en"));

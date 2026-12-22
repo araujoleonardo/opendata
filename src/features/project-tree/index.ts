@@ -1,11 +1,9 @@
 /** Project view: the "project" tool window, its file operations and actions. */
 import type { ProjectInfo } from "@/bindings";
 import { onEditorEvent, openEditorPaths } from "@/editor/api";
-import { useContextKeys } from "@/platform/context";
 import { call, commands, isTauri, onIdeEvent } from "@/platform/ipc";
 import { tx } from "@/platform/i18n";
 import { userScopes } from "@/platform/scopes";
-import { useBuildModel } from "@/platform/buildModel";
 import {
   effectiveContentRoots,
   effectiveRoots,
@@ -16,7 +14,6 @@ import { registerNativeFolderMenu } from "./nativeFolders";
 import { projectSession } from "@/platform/projectSession";
 import { useProject } from "@/platform/project";
 import { initProjectRoots, useProjectRoots } from "@/platform/projectRoots";
-import { onFilesMoved } from "@/platform/fileOps";
 import { folderIconName } from "@/ui";
 import {
   localChangedPaths,
@@ -31,16 +28,12 @@ import {
   registerUndoHandler,
   setProjectViewLead,
   useLocalChanges,
-  useProjectViewLead,
   useProjectViewRoots,
 } from "@/workbench/contributions";
 import { registerPluginPaneActions, registerProjectActions } from "./actions";
 import { clearLibraryProbeCache } from "./addLibrary";
 import { projectItemMenuItems } from "./itemMenu";
 import { AddLibraryDialogHost } from "./AddLibraryDialog";
-import { mavenExternalRoots } from "./mavenRoots";
-import { moveMarkedFolders } from "./markDirectory";
-import { gradleModuleGroups } from "./moduleGroups";
 import { FileRefactorDialogHost } from "./FileRefactorDialogs";
 import { NewPopupHost } from "./NewPopup";
 import { RefactoringPreviewHost } from "./RefactoringPreview";
@@ -54,7 +47,6 @@ import { initProjectTypes } from "./projectTypes";
 import {
   applyFsChange,
   dropOutlines,
-  expandSolutionRoots,
   expandedFolderPaths,
   initProjectTree,
   leadSelection,
@@ -62,14 +54,10 @@ import {
   reloadArchiveDirs,
   reloadLoadedDirs,
   reloadUnavailableRoots,
-  selectionIsPassive,
   setChangedFiles,
   setOpenFiles,
   setScopeFiles,
   setViewMode,
-  showSolutionOnFirstOpen,
-  solutionAvailable,
-  solutionViewAvailable,
   startProjectViewPanes,
   useProjectTree,
 } from "./store";
@@ -94,9 +82,9 @@ export function activate(): () => void {
       );
     else if (p) {
       useProjectTree.setState({ name: p.name, unity: p.unity ?? null, unreal: p.unreal ?? null });
-      if (p.unity && !s.unity && (s.mode === "project" || s.mode === "solution")) setViewMode("unity");
+      if (p.unity && !s.unity && s.mode === "project") setViewMode("unity");
       if (!p.unity && s.mode === "unity") setViewMode("project");
-      if (p.unreal && !s.unreal && (s.mode === "project" || s.mode === "solution")) setViewMode("unreal");
+      if (p.unreal && !s.unreal && s.mode === "project") setViewMode("unreal");
       if (!p.unreal && s.mode === "unreal") setViewMode("project");
     }
   };
@@ -203,20 +191,7 @@ export function activate(): () => void {
     const { project, settings } = useProject.getState();
     const own = project && (!project.workspace || project.workspace.projects[0] === project.root);
     const paths = own ? effectiveContentRoots(validateProjectStructure(settings?.projectStructure)) : [];
-    // The Build tool window's model (one load per build change), not a load of our own.
-    const build = useBuildModel.getState();
-    const gradleBuilds = build.root === project?.root ? (build.model?.gradle ?? []) : [];
-    const groups =
-      own && project
-        ? gradleBuilds.flatMap((g) =>
-            gradleModuleGroups(g.projects, g.projects.find((p) => p.path === ":")?.name ?? "", project.root, g.dir),
-          )
-        : [];
-    const mavenRoots =
-      own && project && build.root === project.root
-        ? mavenExternalRoots(build.model?.maven?.projects ?? [], project.root)
-        : [];
-    const key = JSON.stringify([paths, groups, mavenRoots]);
+    const key = JSON.stringify(paths);
     if (key === shownRoots) return;
     shownRoots = key;
     contentRoots.forEach((d) => d());
@@ -230,49 +205,16 @@ export function activate(): () => void {
         order: -100 + i,
       }),
     );
-    mavenRoots.forEach((root, i) =>
-      contentRoots.push(
-        registerProjectViewRoot({
-          id: root.id,
-          label: root.label,
-          detail: root.detail,
-          icon: folderIconName("module"),
-          path: root.path,
-          order: -50 + i,
-        }),
-      ),
-    );
-    groups.forEach((g, i) =>
-      contentRoots.push(registerProjectViewRoot({ ...g, id: g.id!, order: -200 + i, beforeProject: true })),
-    );
   };
   syncContentRoots();
-  const unsubGradleRoots = useBuildModel.subscribe((s, prev) => {
-    if (s.model !== prev.model || s.root !== prev.root) syncContentRoots();
-  });
   const unsubContentRoots = useProject.subscribe((s, prev) => {
     if (s.settings !== prev.settings || s.project !== prev.project) syncContentRoots();
   });
 
-  // Contributed roots (Scratches, Solution) are part of the derived model: re-render.
-  const unsubExtraRoots = useProjectViewRoots.subscribe(() => {
-    useProjectTree.setState((s) => ({ listings: new Map(s.listings) }));
-    expandSolutionRoots();
-    const state = useProjectTree.getState();
-    // Scratches/Consoles can register before the .NET scan answers; only leave a remembered
-    // Solution pane once `dotnet` is known and the pane is unavailable.
-    if (state.mode === "solution" && state.dotnet !== null && !solutionViewAvailable()) setViewMode("project");
-  });
-
-  // The Solution pane: shown on the first open of a .NET project, left for "Project" when the
-  // project has no solution or project file (any more).
-  const unsubSolution = useProjectTree.subscribe((s, prev) => {
-    if (s.dotnet === prev.dotnet || s.dotnet === null) return;
-    if (solutionAvailable(s)) {
-      if (prev.dotnet === null) showSolutionOnFirstOpen();
-    } else if (s.mode === "solution" && !solutionViewAvailable(s.unity, undefined, s.dotnet, s.unreal))
-      setViewMode("project");
-  });
+  // Contributed roots (Scratches) are part of the derived model: re-render.
+  const unsubExtraRoots = useProjectViewRoots.subscribe(() =>
+    useProjectTree.setState((s) => ({ listings: new Map(s.listings) })),
+  );
 
   // Open Files / All Changed Files panes: editor tabs and VCS changes, via the editor API and decorations.
   let openTimer: ReturnType<typeof setTimeout> | undefined;
@@ -345,12 +287,7 @@ export function activate(): () => void {
   const publishLead = () => setProjectViewLead(leadSelection());
   publishLead();
   const unsubLead = useProjectTree.subscribe((s, prev) => {
-    if (s.selected !== prev.selected || s.lead !== prev.lead || s.selectedSegments !== prev.selectedSegments) {
-      if (!selectionIsPassive || useProjectViewLead.getState().lead !== null) publishLead();
-    }
-  });
-  const unsubFocus = useContextKeys.subscribe((ctx, prev) => {
-    if (ctx.projectViewFocus && !prev.projectViewFocus) publishLead();
+    if (s.selected !== prev.selected || s.lead !== prev.lead) publishLead();
   });
 
   const onWindowFocus = () => {
@@ -381,15 +318,12 @@ export function activate(): () => void {
     unsubScopeFs,
     () => {
       unsubLead();
-      unsubFocus();
       setProjectViewLead(null);
     },
     unsubProject,
     unsubExtraRoots,
-    unsubSolution,
     unsubExcludes,
     unsubContentRoots,
-    unsubGradleRoots,
     () => contentRoots.forEach((d) => d()),
     disposeRoots,
     unsubRoots,
@@ -441,7 +375,6 @@ export function activate(): () => void {
     }),
     onIdeEvent("excludedDirsChanged", (e) => void reloadLoadedDirs(e.dirs)),
     onIdeEvent("projectRootsChanged", () => void reloadArchiveDirs()),
-    onFilesMoved(moveMarkedFolders),
   ];
   return () => {
     disposers.reverse().forEach((d) => d());

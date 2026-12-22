@@ -311,8 +311,8 @@ describe("validateSettings", () => {
   });
 
   it("keeps valid values, including dark-hc", () => {
-    const v = validateSettings({ appearance: { theme: "dark-hc", accent: "#C9A080", locale: "zh" } });
-    expect(v.appearance).toMatchObject({ theme: "dark-hc", accent: "#c9a080", locale: "zh" });
+    const v = validateSettings({ appearance: { theme: "dark-hc", accent: "#C9A080", locale: "pt" } });
+    expect(v.appearance).toMatchObject({ theme: "dark-hc", accent: "#c9a080", locale: "pt" });
     for (const locale of SUPPORTED_LOCALES)
       expect(validateSettings({ appearance: { locale } }).appearance.locale).toBe(locale);
   });

@@ -61,21 +61,7 @@ async function measureDrag(page: Page) {
   return { range: first.range, samples, medianMs: samples.toSorted((a, b) => a - b)[1]! };
 }
 
-/** Measures again while over `limit`: a scheduling burst passes, a real slowdown stays over it. */
-async function measureDragWithin(page: Page, limit: number) {
-  let best = await measureDrag(page);
-  for (let attempt = 0; attempt < 2 && best.medianMs >= limit; attempt++) {
-    const next = await measureDrag(page);
-    expect(next.range).toEqual(best.range);
-    if (next.medianMs < best.medianMs) best = next;
-  }
-  return best;
-}
-
-test("dragging in a large file after visiting Markdown and hiding an Agent search", async ({
-  page,
-  browserName,
-}, info) => {
+test("dragging in a large file after visiting Markdown and hiding an Agent search", async ({ page }, info) => {
   test.slow();
   await page.goto("/");
   await page.getByRole("tree", { name: "Project" }).waitFor();
@@ -114,12 +100,7 @@ test("dragging in a large file after visiting Markdown and hiding an Agent searc
   const hits = () => page.evaluate(() => CSS.highlights.get("agent-find")?.size ?? 0);
   await expect.poll(hits).toBeGreaterThan(0);
   const count = await hits();
-  // Frame times are compared in WebKit, whose custom highlights made unrelated text expensive to repaint.
-  // Chromium on shared runners drops whole 16.7 ms frames too often for a ratio to mean anything.
-  const timed = browserName === "webkit";
-  const visibleLimit = baseline.medianMs * 1.75 + 5;
-  const hiddenLimit = baseline.medianMs * 1.6 + 4;
-  const visible = timed ? await measureDragWithin(page, visibleLimit) : await measureDrag(page);
+  const visible = await measureDrag(page);
   expect(visible.range).toEqual(baseline.range);
   expect(await hits()).toBe(count);
 
@@ -128,17 +109,15 @@ test("dragging in a large file after visiting Markdown and hiding an Agent searc
     (await import(module)).toolWindowService().hide("agents");
   });
   await expect.poll(() => page.evaluate(() => CSS.highlights.size)).toBe(0);
-  const hidden = timed ? await measureDragWithin(page, hiddenLimit) : await measureDrag(page);
+  const hidden = await measureDrag(page);
   expect(hidden.range).toEqual(baseline.range);
   await info.attach("drag-frame-medians.json", {
     body: JSON.stringify({ fresh: baseline, visible, hidden }),
     contentType: "application/json",
   });
   // Compare repeated drags on the same runner so a scheduling burst cannot determine an entire scenario.
-  if (timed) {
-    expect(visible.medianMs).toBeLessThan(visibleLimit);
-    expect(hidden.medianMs).toBeLessThan(hiddenLimit);
-  }
+  expect(visible.medianMs).toBeLessThan(baseline.medianMs * 1.75 + 5);
+  expect(hidden.medianMs).toBeLessThan(baseline.medianMs * 1.6 + 4);
   await page.evaluate(async () => {
     const module = "/src/workbench/contributions.ts";
     (await import(module)).toolWindowService().show("agents", false);

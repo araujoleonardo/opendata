@@ -297,7 +297,6 @@ describe("planJetBrainsImport", () => {
       }).replace(/<\/?application>/g, "") +
       component("CodeInsightSettings", {
         AUTOINSERT_PAIR_QUOTE: "false",
-        REFORMAT_BLOCK_ON_RBRACE: "false",
         REFORMAT_ON_PASTE: "2",
         SMART_BACKSPACE: "1",
         PARAMETER_INFO_DELAY: "500",
@@ -313,7 +312,6 @@ describe("planJetBrainsImport", () => {
       "editor.appearance.lineNumbers": false,
       "editor.appearance.caretBlinkPeriod": 700,
       "editor.smartKeys.pairQuotes": false,
-      "editor.smartKeys.reformatBlockOnTypingBrace": false,
       "editor.completion.parameterInfoDelay": 500,
       "editor.smartKeys.reformatOnPaste": "indentBlock",
       "editor.smartKeys.backspaceUnindent": "nearest",
@@ -446,7 +444,7 @@ describe("planJetBrainsImport", () => {
       "languages.java.gradle.jvm": "/opt/jdk-17",
       "languages.java.gradle.userHome": "/data/gradle",
     });
-    expect(plan.rows).toContainEqual({ label: "Build and run using", value: "OpenIDEA" });
+    expect(plan.rows).toContainEqual({ label: "Build and run using", value: "OpenData" });
     expect(plan.rows).toContainEqual({ label: "Gradle JVM", value: "17" });
 
     const wrapper = {

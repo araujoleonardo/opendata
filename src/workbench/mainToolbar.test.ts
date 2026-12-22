@@ -31,6 +31,21 @@ describe("main toolbar layout", () => {
     expect(defaultToolbar([]).left).toEqual(["project", VCS_WIDGET]);
   });
 
+  it("adds database shortcuts to the database default and retains the saved toolbar", () => {
+    const database = editableToolbar(null, items, true);
+    expect(database.right).toEqual([
+      "action:db.newDataSource",
+      "action:db.openConsole",
+      "action:navigate.recentSqlFiles",
+      "build.project",
+      SEARCH_ENTRY,
+    ]);
+    expect(database.hidden).toEqual(["run.widget"]);
+    expect(resolveToolbar(database, items, true).right).toEqual(database.right);
+    const saved = defaultToolbar(items);
+    expect(resolveToolbar(saved, items, true).right).toEqual(saved.right);
+  });
+
   it("keeps the saved order and places widgets registered since next to their default neighbours", () => {
     const saved = { left: ["project"], right: [SEARCH_ENTRY, "run.widget"], hidden: [VCS_WIDGET] };
     expect(resolveToolbar(saved, items)).toEqual({

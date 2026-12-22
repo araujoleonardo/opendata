@@ -17,7 +17,6 @@ import {
   strokeOf,
 } from "@/platform/keymap";
 import { useProject } from "@/platform/project";
-import { enableRemote } from "@/platform/remote";
 import { isPopupOpen } from "@/ui";
 import { NEW_PROJECTS_PAGE, settingsActions } from "./actions";
 import { loadBuiltinPages, preloadBuiltinRegistry, unloadBuiltinPages } from "./dialog/LazySettingsDialog";
@@ -36,12 +35,7 @@ import {
   useSettingsDialog,
 } from "./model/staging";
 import { trackRuntimeSettings } from "./runtime";
-import {
-  installActionProxies,
-  installEditorProxy,
-  installNotificationForwarder,
-  installTaskForwarder,
-} from "./window/bridge";
+import { installActionProxies, installEditorProxy } from "./window/bridge";
 
 /** Same event as `windows::LAUNCH_EVENT`: a pending launch (page) is waiting. */
 const LAUNCH_EVENT = "openidea://launch";
@@ -154,7 +148,6 @@ export function activateSettingsWindow(parent: string): () => void {
     openSettings(undefined, { globalBase: useSettingsDialog.getState().globalBase });
     try {
       const [init] = await Promise.all([commands.windowTakeSettingsInit(), preloadBuiltinRegistry().catch(() => null)]);
-      if (init.remote) enableRemote(init.remote);
       const globalBase = validateSettings(init.globalSettings);
       if (init.project) {
         useProject.setState({ project: init.project, settings: init.project.settings });
@@ -172,32 +165,13 @@ export function activateSettingsWindow(parent: string): () => void {
       );
       relaunchSettings(launch);
       rebaseSettings(globalBase);
-      if (init.remote) {
-        // Reconcile remote-host settings asynchronously without blocking first paint on SSH.
-        // `rebaseSettings` updates only `base` / `globalBase` and leaves any staged edits intact.
-        const remoteGlobalPromise = init.remote.commands.includes("settings_get_global")
-          ? commands.settingsGetGlobal().catch(() => null)
-          : Promise.resolve(null);
-        void Promise.all([commands.projectCurrent(), remoteGlobalPromise])
-          .then(([fresh, remoteGlobal]) => {
-            if (!useSettingsDialog.getState().open) return;
-            const nextGlobal = remoteGlobal ? validateSettings(remoteGlobal) : globalBase;
-            if (fresh) {
-              useProject.setState({ project: fresh, settings: fresh.settings });
-            }
-            if (fresh || remoteGlobal) {
-              rebaseSettings(nextGlobal);
-            }
-          })
-          .catch(() => {});
-      }
     } finally {
       useSettingsDialog.setState({ pagesLoading: false });
     }
   })();
   bootstrap.catch((e) => logError("settings window startup failed", e));
   const disposers = [
-    trackRuntimeSettings({ registerQuickLists: false }),
+    trackRuntimeSettings(),
     trackIconThemePages(),
     unloadBuiltinPages,
     registerActions(settingsActions((page, newProjects) => relaunchSettings({ page, newProjects: !!newProjects }))),
@@ -211,8 +185,6 @@ export function activateSettingsWindow(parent: string): () => void {
     installHistoryShortcuts(),
     installActionProxies(parent),
     installEditorProxy(parent),
-    installNotificationForwarder(parent),
-    installTaskForwarder(parent),
     listenLaunch(bootstrap),
     installWindowKeys(),
     useSettingsDialog.subscribe((s, prev) => {

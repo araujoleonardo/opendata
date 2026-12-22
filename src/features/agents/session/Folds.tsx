@@ -32,7 +32,7 @@ export function Fold({
   /** Starts open; the reader can still fold it. */
   defaultOpen?: boolean;
   summary: ReactElement;
-  children: ReactNode | (() => ReactNode);
+  children: ReactNode;
 }) {
   const always = useContext(FoldedContent);
   const remembered = useContext(OpenFolds);
@@ -71,7 +71,7 @@ export function Fold({
       }}
     >
       {summary}
-      {(expanded || open || always) && (typeof children === "function" ? children() : children)}
+      {(expanded || open || always) && children}
     </details>
   );
 }

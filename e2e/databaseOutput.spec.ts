@@ -16,7 +16,7 @@ test("follows the active SQL console and preserves the selected client when anot
       const storePath = "/src/features/database/store.ts";
       const { useProject } = await import(/* @vite-ignore */ projectPath);
       const { bindConsole, useDatabase } = await import(/* @vite-ignore */ storePath);
-      useProject.setState({ settings: {} });
+      useProject.setState({ settings: { database: { outputDestination: "services" } } });
       useDatabase.setState({
         loaded: true,
         sources: [
@@ -34,9 +34,6 @@ test("follows the active SQL console and preserves the selected client when anot
       Object.assign(window.__ipc.handlers, {
         settings_get: () => useProject.getState().settings,
         settings_get_global: () => useProject.getState().settings,
-        settings_set: ({ value }: { value: string }) => ({
-          database: { outputDestination: JSON.parse(value) },
-        }),
         db_explain: () => [{ parent: null, operation: "Constant row", params: "", properties: [] }],
         db_connected: () => ["inventory", "retail"],
         db_statements: ({ text }: { text: string }) => [{ from: 0, to: text.length, text }],
@@ -175,24 +172,7 @@ test("follows the active SQL console and preserves the selected client when anot
   await page.keyboard.press("Meta+Shift+BracketLeft");
   await expect(panel.getByRole("gridcell", { name: "Beta row", exact: true })).toBeVisible();
 
-  await page.keyboard.press("Meta+,");
-  const settings = page.getByRole("dialog", { name: "Settings", exact: true });
-  await settings.getByRole("textbox", { name: "Search settings" }).fill("Show query results in");
-  await settings.getByRole("treeitem", { name: "Database", exact: true }).click();
-  const destination = settings.getByRole("button", { name: "Show query results in", exact: true });
-  await expect(destination).toHaveText("Database Output");
-  await destination.click();
-  await page.getByRole("option", { name: "Services", exact: true }).click();
-  await settings.getByRole("button", { name: "OK", exact: true }).click();
-  expect(await ipcCalls(page, "settings_set")).toContainEqual({
-    scope: "global",
-    key: "database.outputDestination",
-    value: '"services"',
-  });
-  const services = page.locator('section[aria-label="Services"]');
-  await expect(services).toBeVisible();
-  await expect(services.getByRole("tab", { name: "Query Plan" })).toBeVisible();
-  await expect(panel).not.toBeVisible();
+  await expect(page.locator('section[aria-label="Services"]')).toHaveCount(0);
   expect(await ipcCalls(page, "db_execute")).toHaveLength(4);
 });
 

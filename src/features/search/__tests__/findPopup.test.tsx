@@ -4,7 +4,6 @@ import type { FileMatches, SearchQuery, SearchSummary } from "@/platform/ipc";
 import { useProject } from "@/platform/project";
 import type { ProjectInfo } from "@/bindings";
 import { useProjectRoots } from "@/platform/projectRoots";
-import { useFormFactor } from "@/platform/formFactor";
 import type { ReplaceRequest } from "../find/replaceFlow";
 
 const replaced: ReplaceRequest[] = [];
@@ -122,7 +121,6 @@ afterEach(() => {
   act(() => {
     hideFindPopup();
     useProject.setState({ project: null });
-    useFormFactor.setState({ formFactor: "desktop", touch: false });
   });
 });
 
@@ -246,76 +244,6 @@ describe("Find in Files popup", () => {
     fireEvent.keyDown(field(), { key: "Enter" });
     expect(useFindPopup.getState().open).toBe(true);
     expect(screen.getByRole("button", { name: "Open in Find Window" })).toBeInTheDocument();
-    fireEvent.keyDown(field(), { key: "Escape" });
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    act(() => showFindPopup(false, { query: "order" }));
-    expect(screen.getByRole("dialog")).not.toHaveAttribute("aria-modal");
-  });
-
-  it.each([false, true])("allows editor focus only while pinned (replace=%s)", async (replace) => {
-    render(
-      <>
-        <div className="cm-editor">
-          <input aria-label="Workbench input" />
-        </div>
-        <FindInFilesOverlay />
-      </>,
-    );
-    const workbench = screen.getByLabelText("Workbench input");
-    workbench.focus();
-    act(() => showFindPopup(replace, { query: "order" }));
-    await settle();
-    const dialog = screen.getByRole("dialog");
-    const pin = screen.getByRole("button", { name: "Pin Window" });
-    expect(dialog).toHaveAttribute("aria-modal", "true");
-    fireEvent.click(pin);
-    expect(dialog).not.toHaveAttribute("aria-modal");
-    workbench.focus();
-    expect(workbench).toHaveFocus();
-    expect(dialog).toBeInTheDocument();
-    fireEvent.click(pin);
-    expect(dialog).toHaveAttribute("aria-modal", "true");
-    workbench.focus();
-    expect(field()).toHaveFocus();
-    fireEvent.pointerDown(dialog.parentElement!);
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    act(() => showFindPopup(replace, { query: "order" }));
-    fireEvent.keyDown(field(), { key: "Escape" });
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  });
-
-  it("closes when focus leaves it for an editor, not when a closing menu refocuses the editor", async () => {
-    render(
-      <>
-        <button type="button">Menu item</button>
-        <div className="cm-editor">
-          <input aria-label="Editor input" />
-        </div>
-        <FindInFilesOverlay />
-      </>,
-    );
-    act(() => showFindPopup(false, { query: "order" }));
-    await settle();
-    const editor = screen.getByLabelText("Editor input");
-    fireEvent.focusIn(editor, { relatedTarget: screen.getByRole("button", { name: "Menu item" }) });
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
-    fireEvent.focusIn(editor, { relatedTarget: field() });
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  });
-
-  it("ignores a saved pin on phones", async () => {
-    useFindPopup.setState({ pinned: true });
-    useFormFactor.setState({ formFactor: "phone", touch: true });
-    render(<FindInFilesOverlay />);
-    act(() => showFindPopup(false, { query: "order" }));
-    await settle();
-    expect(screen.getByRole("dialog")).toHaveAttribute("aria-modal", "true");
-    expect(screen.queryByRole("button", { name: "Pin Window" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getAllByRole("option")[0]!, { detail: 1 });
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    act(() => showFindPopup(false, { query: "order" }));
-    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("find-next keys move the selection and ⌥↓ lists recent searches", async () => {
@@ -392,38 +320,6 @@ describe("Find in Files popup", () => {
     expect(screen.getByRole("button", { name: "Open in Find Window" })).toBeEnabled();
   });
 
-  it.each(["Match Case", "Words", "Regex"])("clicking %s keeps focus in the search field", async (name) => {
-    render(<FindInFilesOverlay />);
-    act(() => showFindPopup(false, { query: "order" }));
-    await settle();
-    field().focus();
-    const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
-    screen.getByRole("button", { name }).dispatchEvent(down);
-    expect(down.defaultPrevented).toBe(true);
-  });
-
-  it("clicking the file mask checkbox returns focus to the search field", async () => {
-    render(<FindInFilesOverlay />);
-    act(() => showFindPopup(false, { query: "order" }));
-    await settle();
-    const checkbox = screen.getByRole("checkbox", { name: "File mask:" });
-    checkbox.focus();
-    fireEvent.click(checkbox, { detail: 1 });
-    expect(checkbox).toBeChecked();
-    expect(field()).toHaveFocus();
-  });
-
-  it("toggling the file mask with Space keeps focus on the checkbox", async () => {
-    render(<FindInFilesOverlay />);
-    act(() => showFindPopup(false, { query: "order" }));
-    await settle();
-    const checkbox = screen.getByRole("checkbox", { name: "File mask:" });
-    checkbox.focus();
-    fireEvent.click(checkbox, { detail: 0 });
-    expect(checkbox).toBeChecked();
-    expect(checkbox).toHaveFocus();
-  });
-
   it("clicking a scope tab keeps focus in the search field", async () => {
     render(<FindInFilesOverlay />);
     act(() => showFindPopup(false, { query: "order" }));
@@ -433,49 +329,6 @@ describe("Find in Files popup", () => {
     expect(down.defaultPrevented).toBe(true);
     fireEvent.click(screen.getByRole("tab", { name: "Module" }));
     expect(useFindPopup.getState().scopeTab).toBe("module");
-  });
-
-  it.each([
-    ["file mask checkbox", () => screen.getByRole("checkbox", { name: "File mask:" })],
-    ["file mask input", () => screen.getByLabelText("File mask")],
-    ["search field", field],
-  ] as const)("clicking a result with focus on the %s lets ↓ select the next result", async (_, control) => {
-    render(<FindInFilesOverlay />);
-    act(() => showFindPopup(false, { query: "order" }));
-    await settle();
-    const rows = within(screen.getByRole("listbox", { name: "Matches" })).getAllByRole("option");
-    control().focus();
-    expect(control()).toHaveFocus();
-    fireEvent.mouseDown(rows[1]!);
-    fireEvent.click(rows[1]!, { detail: 1 });
-    expect(selectedRows()[0]).toBe(rows[1]);
-    expect.soft(field()).toHaveFocus();
-    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
-    expect(rows[2]).toHaveAttribute("aria-selected", "true");
-  });
-
-  it("clicking empty space in the results returns focus to the search field", async () => {
-    render(<FindInFilesOverlay />);
-    act(() => showFindPopup(false, { query: "order" }));
-    await settle();
-    screen.getByLabelText("File mask").focus();
-    const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
-    screen.getByRole("listbox", { name: "Matches" }).dispatchEvent(down);
-    expect.soft(down.defaultPrevented).toBe(true);
-    expect(field()).toHaveFocus();
-  });
-
-  it("clicking a result returns focus to the replacement field if it was last focused", async () => {
-    render(<FindInFilesOverlay />);
-    act(() => showFindPopup(true, { query: "order" }));
-    await settle();
-    const replace = screen.getByLabelText("Replace with");
-    replace.focus();
-    screen.getByRole("checkbox", { name: "File mask:" }).focus();
-    const row = within(screen.getByRole("listbox", { name: "Matches" })).getAllByRole("option")[1]!;
-    fireEvent.mouseDown(row);
-    fireEvent.click(row, { detail: 1 });
-    expect(replace).toHaveFocus();
   });
 
   it("closing remembers the search text", async () => {
@@ -843,12 +696,12 @@ describe("Find in Files module picker", () => {
     useProject.setState({ project: null });
   });
 
-  it("shows module names as written in Chinese and translates only the unnamed project", async () => {
+  it("shows module names as written in Portuguese and translates only the unnamed project", async () => {
     const { _resetI18nForTests, setLocale, tx } = await import("@/platform/i18n");
-    await setLocale("zh");
+    await setLocale("pt");
     try {
-      // Precondition: the zh catalog translates these words, so a translated label would differ.
-      expect(tx("dev")).not.toBe("dev");
+      // Precondition: the pt catalog translates these words, so a translated label would differ.
+      expect(tx("test")).not.toBe("test");
       expect(tx("Project")).not.toBe("Project");
       useFindPopup.setState({ scopeTab: "module", module: "" });
       render(<FindInFilesOverlay />);
@@ -867,9 +720,9 @@ describe("Find in Files module picker", () => {
             workspace: { version: 1, name: "Workspace", projects: ["/ws/dev", "/ws/test"] },
           } as ProjectInfo,
         });
-        useFindPopup.setState({ module: "/ws/dev" });
+        useFindPopup.setState({ module: "/ws/test" });
       });
-      expect(picker).toHaveTextContent(/^dev$/);
+      expect(picker).toHaveTextContent(/^test$/);
       fireEvent.click(picker);
       expect(
         within(screen.getByRole("listbox", { name: tx("Module") }))

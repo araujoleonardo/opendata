@@ -4,11 +4,17 @@
 //! `this.$refs.child` goes to its `ref="child"`, and a member read from a component's ref
 //! goes to that member in the component's options.
 
-use crate::jdtls::configuration::syntax;
 use crate::types::GotoKind;
 use crate::{DocSnap, LspManager, goto_method};
 use ide_core::{DocId, LanguageId, Location, Pos};
+use ide_language::Syntax;
 use std::path::{Component, Path, PathBuf};
+use std::sync::OnceLock;
+
+fn syntax() -> &'static Syntax {
+    static SYNTAX: OnceLock<Syntax> = OnceLock::new();
+    SYNTAX.get_or_init(Syntax::new)
+}
 
 impl LspManager {
     pub(crate) async fn vue_ref_navigation(&self, doc: DocId, snap: &DocSnap, pos: Pos) -> Option<Vec<Location>> {

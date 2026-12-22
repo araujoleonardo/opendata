@@ -5,7 +5,6 @@
  */
 
 import { FontPicker } from "../components/FontPicker";
-import { useSettingFocus } from "../components/settingFocus";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import clsx from "clsx";
 import { quotePath } from "@/platform/commandLine";
@@ -19,7 +18,7 @@ import {
 } from "@/platform/workflowSettings";
 import { Button, Checkbox, IconButton, Input, Menu, type SelectOption, T } from "@/ui";
 import { FormGroup, NumberInput, Row, SearchLabel, Section, Select, SettingSelect, Toggle } from "../components/Form";
-import { useLabelMatch, usePageContext, useSetting, useSettingsFormFor } from "../components/context";
+import { useLabelMatch, useSetting } from "../components/context";
 import { selectPage, setQuery } from "../model/staging";
 import { MirrorPrefixRow } from "./DownloadSources";
 import { ReadAloudVoice } from "./ReadAloudVoice";
@@ -29,9 +28,7 @@ import styles from "./Workflow.module.css";
 import terminalStyles from "./TerminalSettings.module.css";
 import { tx } from "@/platform/i18n";
 import { DEFAULT_WORKFLOW, TERMINAL_MAX_FPS_OPTIONS } from "@/platform/workflowSettings";
-import { AGENT_IDLE_RELEASE_LIMITS } from "@/platform/agentSettings";
 import { DEFAULT_SETTINGS } from "../model/schema";
-import { updateWebSettings, useWebSettings } from "@/features/web/settings";
 
 export const TOOLS_GROUP = "Tools";
 
@@ -305,7 +302,6 @@ function TerminalOptions() {
 }
 
 function TerminalFont() {
-  const sectionRef = useRef<HTMLDivElement>(null);
   const [useEditor, setUseEditor] = useSetting<boolean>("terminal.useEditorFont");
   const [family, setFamily] = useSetting<string>("terminal.fontFamily");
   const [size, setSize] = useSetting<number>("terminal.fontSize");
@@ -321,15 +317,8 @@ function TerminalFont() {
   const monoMatched = useLabelMatch("Show only monospaced fonts");
   const [monoSetting, setMonoOnly] = useSetting<boolean>("editor.onlyMonospacedFonts");
   const monoOnly = monoSetting !== false;
-
-  useSettingFocus("font", sectionRef, (root) =>
-    useEditor
-      ? root.querySelector<HTMLElement>('input[type="checkbox"]:not(:disabled)')
-      : root.querySelector<HTMLElement>("[data-terminal-font-size] input:not(:disabled)"),
-  );
-
   return (
-    <div ref={sectionRef}>
+    <>
       <div className={clsx(styles.inlineRow, matched && styles.matched)}>
         <Checkbox checked={useEditor} onChange={setUseEditor} label={<SearchLabel text="Use editor font" />} />
         <span className={styles.note}>
@@ -371,19 +360,17 @@ function TerminalFont() {
         </Row>
       </div>
       <div className={terminalStyles.metrics}>
-        <div data-terminal-font-size="">
-          <Row label="Size" disabled={useEditor}>
-            <NumberInput
-              value={useEditor ? editorSize : size}
-              onChange={setSize}
-              {...L.terminalFontSize}
-              step={1}
-              unit="px"
-              disabled={useEditor}
-              aria-label="Terminal font size"
-            />
-          </Row>
-        </div>
+        <Row label="Size" disabled={useEditor}>
+          <NumberInput
+            value={useEditor ? editorSize : size}
+            onChange={setSize}
+            {...L.terminalFontSize}
+            step={1}
+            unit="px"
+            disabled={useEditor}
+            aria-label="Terminal font size"
+          />
+        </Row>
         <Row label="Line height">
           <NumberInput
             value={lineHeight}
@@ -403,7 +390,7 @@ function TerminalFont() {
           />
         </Row>
       </div>
-    </div>
+    </>
   );
 }
 
@@ -411,7 +398,6 @@ function TerminalFont() {
 // Agents › Chat
 
 function ChatTextFont() {
-  const rootRef = useRef<HTMLDivElement>(null);
   const [useUi, setUseUi] = useSetting<boolean>("agents.chatUseUiFont");
   const [family, setFamily] = useSetting<string>("agents.chatFontFamily");
   const [fallback, setFallback] = useSetting<string>("agents.chatFontFallback");
@@ -429,19 +415,8 @@ function ChatTextFont() {
         size: DEFAULT_SETTINGS.appearance.uiFontSize,
       };
   const matched = useLabelMatch("Use interface font");
-
-  useSettingFocus(
-    "font",
-    rootRef,
-    (root) =>
-      useUi
-        ? root.querySelector<HTMLElement>('input[type="checkbox"]')
-        : root.querySelector<HTMLElement>('input[aria-label="Chat font size"]'),
-    (root) => root.closest("section") ?? root,
-  );
-
   return (
-    <div ref={rootRef}>
+    <>
       <div className={clsx(styles.inlineRow, matched && styles.matched)}>
         <Checkbox checked={useUi} onChange={setUseUi} label={<SearchLabel text="Use interface font" />} />
         <span className={styles.note}>
@@ -484,7 +459,7 @@ function ChatTextFont() {
           />
         </Row>
       </div>
-    </div>
+    </>
   );
 }
 
@@ -507,7 +482,7 @@ function ChatCodeFont() {
         <Row label="Font" stacked disabled={useDefault}>
           <span className={terminalStyles.fontPicker}>
             <FontPicker
-              value={useDefault ? DEFAULT_SETTINGS.agents.codeFontFamily : family}
+              value={family}
               onChange={setFamily}
               monoOnly={monoOnly}
               disabled={useDefault}
@@ -526,7 +501,7 @@ function ChatCodeFont() {
         </Row>
         <Row label="Fallback font" stacked hint="Used for characters the main font lacks." disabled={useDefault}>
           <FontPicker
-            value={useDefault ? DEFAULT_SETTINGS.agents.codeFontFallback : fallback}
+            value={fallback}
             onChange={setFallback}
             allowEmpty
             disabled={useDefault}
@@ -537,7 +512,7 @@ function ChatCodeFont() {
       <div className={terminalStyles.metrics}>
         <Row label="Size" disabled={useDefault}>
           <NumberInput
-            value={useDefault ? DEFAULT_SETTINGS.agents.codeFontSize : size}
+            value={size}
             onChange={setSize}
             {...L.agentCodeFontSize}
             step={1}
@@ -677,31 +652,19 @@ function ToolField({
   className?: string;
 }) {
   const id = useId();
-  const input = useRef<HTMLInputElement>(null);
-  const insert = (macro: string) => {
-    const field = input.current;
-    const from = field?.selectionStart ?? value.length;
-    const to = field?.selectionEnd ?? from;
-    onChange(value.slice(0, from) + macro + value.slice(to));
-    requestAnimationFrame(() => {
-      field?.focus();
-      const arg = macro.indexOf("(");
-      const end = from + macro.length;
-      field?.setSelectionRange(arg < 0 ? end : from + arg + 1, arg < 0 ? end : end - 2);
-    });
-  };
   return (
     <Row label={label} htmlFor={id} className={className}>
       <span className={styles.toolField}>
         <Input
-          ref={input}
           id={id}
           mono={macros}
           value={value}
           placeholder={placeholder}
           onChange={(e) => onChange(e.target.value)}
         />
-        {macros && <MacroButton onInsert={insert} />}
+        {macros && (
+          <MacroButton onInsert={(m) => onChange(value ? `${value}${value.endsWith(" ") ? "" : " "}${m}` : m)} />
+        )}
       </span>
     </Row>
   );
@@ -864,61 +827,16 @@ function ExternalToolsEditor() {
   );
 }
 
-const dictationOptions: OptionSpec[] = import.meta.env.VITE_OPENIDEA_PHONE
-  ? []
-  : [
-      {
-        kind: "toggle",
-        key: "agents.dictationButton",
-        label: "Show the dictation button in the prompt",
-        hint: "Starts the system's dictation on macOS and Windows. Its language and shortcut are set in the system's keyboard settings.",
-      },
-    ];
-
-function BrowserPopupOption() {
-  const page = usePageContext();
-  const form = useSettingsFormFor(page.pageId, page.scope);
-  const saved = useWebSettings((s) => s.showBrowserPopup);
-  const popup = form.useExternal("showBrowserPopup", saved, async (value) => {
-    updateWebSettings({ showBrowserPopup: value });
-    return value;
-  });
-  return <Toggle label="Show browser popup in the editor" checked={popup.value} onChange={popup.set} />;
-}
+const dictationOptions: OptionSpec[] = [
+  {
+    kind: "toggle",
+    key: "agents.dictationButton",
+    label: "Show the dictation button in the prompt",
+    hint: "Starts the system's dictation on macOS and Windows. Its language and shortcut are set in the system's keyboard settings.",
+  },
+];
 
 export const TOOLS_PAGES: PageSpec[] = [
-  {
-    id: "tools.database",
-    title: "Database",
-    group: TOOLS_GROUP,
-    order: 603,
-    sections: [
-      {
-        title: "Query Output",
-        options: [
-          {
-            kind: "select",
-            key: "database.outputDestination",
-            label: "Show query results in",
-            options: [
-              { value: "databaseOutput", label: "Database Output" },
-              { value: "services", label: "Services" },
-            ],
-          },
-        ],
-      },
-      {
-        title: "Data Editor and Viewer",
-        options: [
-          {
-            kind: "toggle",
-            key: "database.alternateRowColors",
-            label: "Alternate row colors",
-          },
-        ],
-      },
-    ],
-  },
   {
     id: "tools.terminal",
     title: "Terminal",
@@ -932,12 +850,6 @@ export const TOOLS_PAGES: PageSpec[] = [
         options: [
           { kind: "custom", label: "Start directory", component: StartDirectoryRow },
           { kind: "custom", label: "Environment variables", keywords: ["env"], component: EnvRow },
-          {
-            kind: "toggle",
-            key: "terminal.useProjectSdks",
-            label: "Use project SDKs in new terminals",
-            hint: "Adds selected SDK directories to the start of PATH unless you set PATH above. Python virtualenv activation is configured separately.",
-          },
         ],
       },
       {
@@ -1058,24 +970,17 @@ export const TOOLS_PAGES: PageSpec[] = [
       "tokens",
       "meter",
       "send",
-      "open file",
-      "active file",
-      "editor context",
       "reasoning",
       "resume",
       "interrupted",
       "recovery",
-      "idle",
-      "timeout",
-      "release",
-      "cache",
-      "prompt cache",
       "network",
       "offline",
       "width",
       "font",
       "voice",
-      ...(import.meta.env.VITE_OPENIDEA_PHONE ? [] : ["dictation", "microphone"]),
+      "dictation",
+      "microphone",
       "read aloud",
       "speech",
       "text to speech",
@@ -1100,15 +1005,6 @@ export const TOOLS_PAGES: PageSpec[] = [
             hint: "Tasks waiting for tool permission or sharing a local checkout always ask before resuming.",
           },
           {
-            kind: "number",
-            key: "agents.idleReleaseMinutes",
-            label: "Stop idle resumable agents after",
-            ...AGENT_IDLE_RELEASE_LIMITS,
-            integer: true,
-            unit: "min",
-            hint: "Resumable agents restart automatically on your next message. 0 keeps them running until archived, the window closes, or OpenIDEA quits.",
-          },
-          {
             kind: "toggle",
             key: "agents.confirmTerminateOnClose",
             label: "Confirm before closing window with running agent tasks",
@@ -1125,12 +1021,6 @@ export const TOOLS_PAGES: PageSpec[] = [
             label: "While the agent works, sending",
             options: WHILE_RUNNING_OPTIONS,
             hint: "For the other choice, press ⌘↵ (or ⌘⇧↵ when sending with ⌘↵).",
-          },
-          {
-            kind: "toggle",
-            key: "agents.attachOpenFile",
-            label: "Attach the open editor file",
-            hint: "Shows the active editor file in the composer and sends its path with the prompt. Remove the chip to omit it for a message.",
           },
         ],
       },
@@ -1185,12 +1075,6 @@ export const TOOLS_PAGES: PageSpec[] = [
             key: "agents.fitWindowWidth",
             label: "Fit conversation to the window width",
           },
-          {
-            kind: "toggle",
-            key: "agents.optimizePromptButton",
-            label: "Show the Optimize Prompt button",
-            hint: "Sits left of Send in the message box.",
-          },
         ],
       },
       {
@@ -1208,17 +1092,6 @@ export const TOOLS_PAGES: PageSpec[] = [
             key: "agents.showCost",
             label: "Session cost",
             hint: "As the agent reports it, at API pricing.",
-          },
-        ],
-      },
-      {
-        title: "Claude Code",
-        options: [
-          {
-            kind: "toggle",
-            key: "agents.showClaudeStatusLine",
-            label: "Show Claude Code status line",
-            hint: "Runs the statusLine command from your Claude Code settings. Nothing runs in untrusted projects.",
           },
         ],
       },
@@ -1312,57 +1185,6 @@ export const TOOLS_PAGES: PageSpec[] = [
             key: "toolDownloads.configuredRegistriesOnly",
             label: "Use only the configured package registries",
             hint: "For a company registry such as Nexus or Artifactory: installing tools and agents never retries against the public npm registry when the configured one refuses or misses a package, and the IDE fetches nothing from Maven Central, npm, PyPI or crates.io itself (the JUnit launcher, dependency version completion).",
-          },
-        ],
-      },
-    ],
-  },
-  {
-    id: "tools.mobilePairing",
-    title: "Mobile Pairing",
-    group: TOOLS_GROUP,
-    order: 591,
-    keywords: ["phone", "mobile", "pair", "pairing", "relay", "iroh", "qr", "ios", "android", "self-hosted"],
-    sections: [
-      {
-        title: "Pairing Relay",
-        options: [
-          {
-            kind: "text",
-            key: "mobile.relayUrls",
-            label: "Relay URLs",
-            placeholder: "https://relay.example:3340",
-            hint: "Relay servers that phones and this computer pair through, separated by commas. Defaults to the built-in relay (https://122.51.164.233); run your own relay to cut latency or when the built-in one is unreachable. The server and the phone read their own configuration. Takes effect after a restart.",
-          },
-        ],
-      },
-    ],
-  },
-  {
-    id: "tools.webBrowsers",
-    title: "Web Browsers and Preview",
-    group: TOOLS_GROUP,
-    order: 607,
-    keywords: [
-      "browser",
-      "browsers",
-      "popup",
-      "floating",
-      "preview",
-      "html",
-      "editor",
-      "toolbar",
-      "bar",
-      "open in browser",
-    ],
-    sections: [
-      {
-        options: [
-          {
-            kind: "custom",
-            label: "Show browser popup in the editor",
-            keywords: ["floating browser bar", "browser popup", "HTML editor", "preview button"],
-            component: BrowserPopupOption,
           },
         ],
       },

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { FileMatches, ReplaceEvent, ReplaceSummary, SearchQuery } from "@/platform/ipc";
 import { txTemplate, useI18n } from "@/platform/i18n";
-import zhTW from "@/platform/locales/text/zh-TW.json";
+import pt from "@/platform/locales/text/pt.json";
 import { preserveCase } from "@/platform/search";
 import { matchRows, previewReplacement } from "../find/session";
 import {
@@ -122,10 +122,10 @@ describe("replace flow model", () => {
     );
   });
 
-  it("translates only the unsaved summaries, and no other text (zh-TW catalog)", () => {
+  it("translates only the unsaved summaries, and no other text (pt catalog)", () => {
     const previous = useI18n.getState().texts;
     const added = (key: string) => key.includes("not saved: changed on disk");
-    const before = Object.fromEntries(Object.entries(zhTW).filter(([key]) => !added(key)));
+    const before = Object.fromEntries(Object.entries(pt).filter(([key]) => !added(key)));
     const summary = (over: Partial<ReplaceSummary>) =>
       summaryText({ files: 3, replacements: 3, failed: 0, unsaved: 0, cancelled: false, elapsedMs: 3, ...over });
     const unchanged = [
@@ -142,15 +142,15 @@ describe("replace flow model", () => {
         useI18n.setState({ texts });
         return txTemplate(text);
       };
-      for (const text of unchanged) expect(shown(zhTW, text), text).toBe(shown(before, text));
-      expect(shown(zhTW, summary({ unsaved: 1 }))).toBe(
-        "已取代 3 個檔案中的 3 處相符項目（1 個未儲存：已在磁碟上更改）",
+      for (const text of unchanged) expect(shown(pt, text), text).toBe(shown(before, text));
+      expect(shown(pt, summary({ unsaved: 1 }))).toBe(
+        "3 ocorrências substituídas em 3 arquivos (1 não salvos: alterados no disco)",
       );
-      expect(shown(zhTW, summary({ files: 1, replacements: 1, unsaved: 1 }))).toBe(
-        "已取代 1 個檔案中的 1 處相符項目（1 個未儲存：已在磁碟上更改）",
+      expect(shown(pt, summary({ files: 1, replacements: 1, unsaved: 1 }))).toBe(
+        "1 ocorrência substituída em 1 arquivo (1 não salvo: alterado no disco)",
       );
-      expect(shown(zhTW, summary({ files: 1, replacements: 4, failed: 2, unsaved: 1, cancelled: true }))).toBe(
-        "已停止，已取代 1 個檔案中的 4 處相符項目（2 個失敗，1 個未儲存：已在磁碟上更改）",
+      expect(shown(pt, summary({ files: 1, replacements: 4, failed: 2, unsaved: 1, cancelled: true }))).toBe(
+        "Interrompido após substituir 4 ocorrências em 1 arquivo (2 falharam, 1 não salvo: alterado no disco)",
       );
     } finally {
       useI18n.setState({ texts: previous });

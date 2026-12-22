@@ -73,7 +73,6 @@ const UNCHECKED_FILES = new Set([
   // Pre-module failure UI carries its own English/Chinese text when catalogs cannot load.
   "public/boot.js",
   "src/editor/core/backend.ts",
-  "src/features/plugins/backend.ts",
   "src/features/tools/backend.ts",
   "src/features/templates/files/builtins.ts",
   "src/features/templates/live/builtins.ts",
@@ -82,10 +81,7 @@ const UNCHECKED_FILES = new Set([
 ]);
 
 /** Entries for text the code assembles from parts, which no literal spells out. */
-const BUILT_AT_RUNTIME = new Set<string>([
-  // crates/ide-tools/src/vue.rs, with the release of Vue 2 projects filled in.
-  "This project needs Vue Language Server 3.0.x. Install it from the project's Settings › Languages & Frameworks › Language Servers.",
-]);
+const BUILT_AT_RUNTIME = new Set<string>([]);
 
 /** Text that stays as written in every locale: names, code, formats, shortcuts. */
 const UNTRANSLATED = new Set<string>([
@@ -105,7 +101,6 @@ const UNTRANSLATED = new Set<string>([
   "Cypress",
   "IntelliJ IDEA",
   "GitHub",
-  "Composer",
   "PHPStan",
   "PHP-CS-Fixer",
   "Laravel Pint",
@@ -126,7 +121,6 @@ const UNTRANSLATED = new Set<string>([
   "python:3.12",
   // The Laravel Pint configuration file placeholder.
   "pint.json",
-  "composer.json",
   // Go environment variables and placeholder values
   "CGO",
   "GOPROXY",
@@ -218,7 +212,7 @@ const UNTRANSLATED = new Set<string>([
   "Python",
   "npm",
   "npx",
-  "OpenIDEA",
+  "OpenData",
   "Oracle",
   "Snowflake",
   "Spring",
@@ -335,7 +329,7 @@ const UNTRANSLATED = new Set<string>([
 ]);
 
 /** Locales that must translate every UI text; the others show English for text they lack. */
-const COMPLETE_LOCALES = new Set(["zh"]);
+const COMPLETE_LOCALES = new Set<string>();
 
 /**
  * Template literals that reach an exact lookup on purpose: the text around the

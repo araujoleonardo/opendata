@@ -550,6 +550,7 @@ class BlameRefresher implements PluginValue {
 
 const blameTheme = EditorView.baseTheme({
   ".cm-vcs-blame": {
+    cursor: "pointer",
     borderRight: "1px solid var(--border)",
     fontFamily: "var(--font-ui)",
     fontSize: "var(--fs-ui)",

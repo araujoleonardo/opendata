@@ -1,4 +1,4 @@
-//! OpenIDEA desktop shell: wires the backend crates into Tauri.
+//! OpenData desktop shell: wires the backend crates into Tauri.
 //!
 //! This crate is glue only. `commands/<domain>.rs` holds the commands only the desktop runs; the
 //! Tauri adapters of project-host commands are derived from their `ide-host` declarations. No
@@ -6,16 +6,12 @@
 // `commands::catalogue!` recurses once per command, so the limit grows with the command count.
 #![recursion_limit = "1024"]
 
-mod app_icon;
 mod application_focus;
-mod built_in_server;
 mod cli;
 mod commands;
 #[cfg(debug_assertions)]
 mod dev;
 mod dictation;
-#[cfg(target_os = "macos")]
-mod dock_menu;
 mod events;
 mod jump_list;
 #[cfg(any(target_os = "linux", test))]
@@ -26,16 +22,10 @@ mod logging;
 #[cfg(target_os = "macos")]
 mod macos;
 mod menu;
-mod mobile;
 #[cfg(target_os = "macos")]
 mod page_swipe;
-mod plugin_web;
 #[cfg(target_os = "macos")]
 mod relaunch;
-mod remote_container;
-mod remote_dev;
-mod remote_iroh;
-mod remote_wsl;
 mod system_notifications;
 
 mod state;
@@ -44,7 +34,6 @@ mod theme_frame;
 mod titlebar;
 mod tray;
 mod updates;
-mod web_server;
 #[cfg(any(windows, test))]
 mod window_display;
 mod window_groups;
@@ -58,7 +47,6 @@ mod windows_error_mode;
 mod windows_webview_keys;
 #[cfg(windows)]
 mod windows_webview_recovery;
-mod xcode_icon;
 
 use parking_lot::Mutex;
 use state::AppState;
@@ -136,7 +124,6 @@ pub fn run() {
     match &local_data_dir {
         Ok(data) => {
             ide_tools::extend_process_path(data);
-            ide_dap::adapter::set_tools_root(ide_tools::tools_dir(data));
             ide_sdk::java::add_jdk_root(&ide_tools::jdk::jdks_dir(data));
         }
         Err(error) => tracing::error!("{error}"),
@@ -159,8 +146,7 @@ pub fn run() {
     let app = app
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_dialog::init())
-        .plugin(app_icon::init());
+        .plugin(tauri_plugin_dialog::init());
     #[cfg(windows)]
     let app = app.plugin(windows_webview_keys::init());
     #[cfg(windows)]
@@ -188,8 +174,6 @@ pub fn run() {
     let app = app
         // Inert until an endpoint is configured (see `commands::window::app_check_update`).
         .plugin(tauri_plugin_updater::Builder::new().build());
-    // Files of plugins' web views, for their sandboxed frames.
-    let app = app.register_asynchronous_uri_scheme_protocol(plugin_web::SCHEME, plugin_web::handle);
     // E2E automation bridge (Tauri MCP), debug builds only, localhost only.
     #[cfg(debug_assertions)]
     let app = app.plugin(tauri_plugin_mcp_bridge::Builder::new().bind_address("127.0.0.1").build());
@@ -206,19 +190,9 @@ pub fn run() {
     app.invoke_handler(move |request| {
         let webview = request.message.webview_ref();
         if let Some(state) = webview.try_state::<AppState>() {
-            let label = AppState::owner_window(webview.label());
             let command = request.message.command();
             let authorized = match commands::trust_of(command) {
-                Some(trust) => match state.remote_dev.get(label) {
-                    Some(connection) => connection.authorize(&state.host.trust, trust),
-                    None => {
-                        let args = match request.message.payload() {
-                            tauri::ipc::InvokeBody::Json(args) => args,
-                            tauri::ipc::InvokeBody::Raw(_) => &serde_json::Value::Null,
-                        };
-                        state.host.authorize_call(webview.label(), trust, args)
-                    }
-                },
+                Some(trust) => state.host.authorize(webview.label(), trust),
                 // Tauri's own commands (events, channels, windows, the plugins `lib.rs` adds).
                 None if command.starts_with("plugin:") => Ok(()),
                 None => Err(ide_core::IdeError::not_found(format!("no command {command}"))),
@@ -252,7 +226,7 @@ pub fn run() {
                 let handle = app.handle().clone();
                 app.dialog()
                     .message(error)
-                    .title("OpenIDEA")
+                    .title("OpenData")
                     .kind(tauri_plugin_dialog::MessageDialogKind::Error)
                     .show(move |_| handle.exit(1));
                 return Ok(());
@@ -270,12 +244,9 @@ pub fn run() {
         let menu_state = menu::MenuState::default();
         menu::install(app.handle(), &menu_state, &state.recent.list());
         app.manage(state);
-        mobile::start_if_paired(app.handle());
         {
             let state = app.state::<AppState>();
             state.host.mcp.apply(&state.host);
-            let port = state.host.global_settings.effective().debugger.built_in_server_port;
-            state.built_in_server.apply(app.handle().clone(), state.host.clone(), port);
         }
         #[cfg(windows)]
         if let Err(error) = windows::allow_external_launches(app.handle()) {
@@ -285,8 +256,6 @@ pub fn run() {
         system_notifications::init(app.handle());
         #[cfg(target_os = "macos")]
         macos::intercept_system_quit(app.handle());
-        #[cfg(target_os = "macos")]
-        dock_menu::install(app.handle());
         #[cfg(target_os = "macos")]
         if let Some(mtm) = objc2::MainThreadMarker::new() {
             macos::prepare_window_tabbing(mtm);
@@ -301,7 +270,6 @@ pub fn run() {
         app.on_menu_event(on_menu_event);
         windows::create_main_window(app.handle())?;
         windows::ready_for_cli(app.handle());
-        window_groups::spawn_hibernation_loop(app.handle().clone());
         jump_list::refresh(app.handle(), app.state::<AppState>().recent.list());
         Ok(())
     })
@@ -342,13 +310,10 @@ pub fn run() {
         }
         tauri::WindowEvent::Destroyed => {
             // Also release a view that failed during startup, before the parent could watch it.
-            if let Some(state) = window.try_state::<AppState>() {
-                if let Ok(project) = state.host.project(window.label()) {
-                    project.agents.unsubscribe(window.label());
-                }
-                // Any window can be the one a plugin is asking, an auxiliary one included:
-                // without this its prompt survives the window and the plugin waits forever.
-                state.plugins.forget_client(window.label());
+            if let Some(state) = window.try_state::<AppState>()
+                && let Ok(project) = state.host.project(window.label())
+            {
+                project.agents.unsubscribe(window.label());
             }
             window_zoom::forget(window.label());
             if let Some(menu_state) = window.try_state::<menu::MenuState>() {
@@ -365,29 +330,18 @@ pub fn run() {
                 windows::close_auxiliary_windows(window.app_handle(), window.label());
                 if let Some(state) = window.try_state::<AppState>() {
                     if let Some(w) = window.try_state::<WindowsState>() {
+                        let settings = ide_host::ops::project::settings_get(&state.host, window.label());
                         let keep_for_automations = state.host.automations.keeps_local_host_alive(&state.host);
-                        let keep_for_web = state.web_server.is_running();
-                        let keep_for_update = state.updates.is_installing();
                         // Only macOS apps live on without windows by `closeWithoutWelcome` (the Dock).
-                        // Read that flag alone: `settings_get` would also query the credential store.
-                        let keep_for_dock = cfg!(target_os = "macos")
-                            && match state.host.project(window.label()) {
-                                Ok(project) => project.settings.read_effective(|s| s.general.close_without_welcome),
-                                Err(_) => {
-                                    state.host.global_settings.read_effective(|s| s.general.close_without_welcome)
-                                }
-                            };
-                        w.keep_alive.store(
-                            keep_for_dock || keep_for_automations || keep_for_web || keep_for_update,
-                            std::sync::atomic::Ordering::SeqCst,
-                        );
+                        let keep_for_dock = cfg!(target_os = "macos") && settings.general.close_without_welcome;
+                        w.keep_alive.store(keep_for_dock || keep_for_automations, std::sync::atomic::Ordering::SeqCst);
                     }
                     let reason = match window.try_state::<WindowsState>() {
                         Some(w) if w.restart_requested() => ide_agent::AgentShutdownReason::Restart,
                         Some(w) if w.quitting() => ide_agent::AgentShutdownReason::Quit,
                         _ => ide_agent::AgentShutdownReason::WindowClose,
                     };
-                    crate::updates::forget_window(window.app_handle(), window.label());
+                    state.updates.forget_window(window.label());
                     state.close_project_with(window.label(), reason);
                 }
                 tray::sync(window.app_handle());
@@ -402,12 +356,11 @@ pub fn run() {
         _ => {}
     })
     .build(context)
-    .expect("error while running OpenIDEA")
+    .expect("error while running OpenData")
     .run(move |app, event| {
         match &event {
             tauri::RunEvent::ExitRequested { code: None, api, .. }
-                if (app.state::<WindowsState>().keep_alive.load(std::sync::atomic::Ordering::SeqCst)
-                    || app.state::<WindowsState>().is_waking_successor())
+                if app.state::<WindowsState>().keep_alive.load(std::sync::atomic::Ordering::SeqCst)
                     && !app.state::<WindowsState>().quitting() =>
             {
                 api.prevent_exit();
@@ -446,11 +399,10 @@ pub fn run() {
                     ide_agent::AgentShutdownReason::Quit
                 };
                 ide_db::stop_external_tunnels_on_exit();
-                state.web_server.stop_within(&state.host.runtime, std::time::Duration::from_secs(3));
                 state.host.stop_processes_on_exit();
                 state.host.mcp.stop(&state.host);
                 state.host.clear_workspace_edit_history_on_exit();
-                state.host.shutdown_notebooks_on_exit_with(reason);
+                state.host.shutdown_on_exit_with(reason);
             }
             logging::flush_before_exit();
             // Cleanup must finish before update/restart replaces this process.
@@ -567,7 +519,7 @@ fn run_headless_scheduler(identifier: &str) -> i32 {
     };
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("tokio runtime");
     runtime.block_on(async move {
-        let host = ide_host::Host::new(ide_host::HostConfig {
+        let host = Arc::new(ide_host::Host::new(ide_host::HostConfig {
             config_dir,
             data_dir,
             local_data_dir,
@@ -577,8 +529,7 @@ fn run_headless_scheduler(identifier: &str) -> i32 {
             owner: |w| w,
             runtime: tokio::runtime::Handle::current(),
             project_environment: false,
-        })
-        .shared();
+        }));
         host.mcp.apply(&host);
         host.automations.set_headless_worker_mode(true);
         host.automations.start(&host);
@@ -619,7 +570,7 @@ fn run_headless_scheduler(identifier: &str) -> i32 {
             }
         }
         host.automations.stop();
-        host.shutdown_notebooks_on_exit();
+        host.shutdown_on_exit();
         host.stop_processes_on_exit();
         host.mcp.stop(&host);
         0

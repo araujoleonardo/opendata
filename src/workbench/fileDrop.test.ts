@@ -2,8 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands } from "@/platform/ipc";
 import { dragOut } from "@/platform/dragOut";
 import { useProject } from "@/platform/project";
-import { useRemote } from "@/platform/remote";
-import type { RemoteSession } from "@/platform/ipc";
 import { handleFileDrop, registerFileDropHandler, type FileDropDeps } from "./fileDrop";
 
 function deps(dirs: string[] = []) {
@@ -36,12 +34,10 @@ describe("files dropped from the OS", () => {
   });
   afterEach(() => {
     useProject.setState({ project: null } as never);
-    useRemote.setState({ session: null });
     document.body.innerHTML = "";
   });
 
-  it("lets an editor consume image drops before opening files, including remote windows", async () => {
-    useRemote.setState({ session: { id: "remote" } as unknown as RemoteSession });
+  it("lets an editor consume image drops before opening files", async () => {
     const { d, calls } = deps();
     const handler = vi.fn(() => true);
     const unregister = registerFileDropHandler(handler);
@@ -121,13 +117,11 @@ describe("files dropped from the OS", () => {
     expect(calls).toEqual(["file /a.ts (focus)"]);
   });
 
-  it("leaves drops to the Welcome screen when no project is open, and ignores remote windows", () => {
+  it("leaves drops to the Welcome screen when no project is open", () => {
     const { d } = deps();
     useProject.setState({ project: null } as never);
     expect(handleFileDrop(["/a.ts"], 1, 1, d)).toBeNull();
     useProject.setState({ project: { root: "/p", name: "p" } } as never);
-    useRemote.setState({ session: {} as RemoteSession });
-    expect(handleFileDrop(["/a.ts"], 1, 1, d)).toBeNull();
     expect(handleFileDrop([], 1, 1, d)).toBeNull();
   });
 

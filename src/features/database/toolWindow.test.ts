@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { waitFor } from "@testing-library/react";
 import { useContributions } from "@/workbench/contributions";
 import { useProject } from "@/platform/project";
 import type { DataSource } from "@/platform/ipc";
@@ -34,28 +33,24 @@ describe("Database tool window", () => {
     useDatabase.setState({ sources: [], loaded: false });
   });
 
-  it("is on the stripe by default only while there are data sources", () => {
+  it("stays on the stripe before sources are loaded and when there are none", () => {
     dispose = activate();
-    expect(stripe()).toBe("onUse");
+    expect(stripe()).toBeUndefined();
     useDatabase.setState({ sources: [{ id: "pg" } as DataSource], loaded: true });
     expect(stripe()).toBeUndefined();
     useDatabase.setState({ sources: [] });
-    expect(stripe()).toBe("onUse");
+    expect(stripe()).toBeUndefined();
     dispose();
     dispose = () => {};
     expect(useContributions.getState().toolWindows.has(DB_TOOL_WINDOW)).toBe(false);
   });
 
-  it("asks for the sources quietly when a project opens, before the window loads them", async () => {
+  it("does not probe sources for stripe visibility when switching projects", () => {
     dispose = activate();
-    mocks.sources.mockResolvedValueOnce([{ id: "pg" }]);
+    mocks.sources.mockClear();
     useProject.setState({ project: { root: "/app" } as never });
-    await waitFor(() => expect(stripe()).toBeUndefined());
-
-    mocks.sources.mockRejectedValueOnce(new Error("no backend"));
     useProject.setState({ project: { root: "/other" } as never });
-    await waitFor(() => expect(mocks.sources).toHaveBeenCalledTimes(2));
-    expect(stripe()).toBe("onUse");
+    expect(mocks.sources).not.toHaveBeenCalled();
     expect(useDatabase.getState().loaded).toBe(false);
   });
 });

@@ -1,17 +1,14 @@
 import { readFileSync } from "node:fs";
 import { useMemo } from "react";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { executeAction } from "@/platform/actions";
-import { ContextMenuHost, hideContextMenu } from "@/ui";
 import { CLEAR_COLOR, _setSchemeSource, resolvedAttribute } from "@/platform/colorScheme";
 import { setLocale } from "@/platform/i18n";
 import { useProject } from "@/platform/project";
-import { usePlugins } from "@/features/plugins/store";
 import { addContributedScheme, pluginSchemeRef, useContributedSchemes } from "@/platform/themes";
 import { DEFAULT_SETTINGS } from "../model/schema";
-import { SCHEME_SUBPAGES, languagePageId } from "../pages/editor/colorSchemeMeta";
-import editorStyles from "../pages/editor/Editor.module.css";
+import { languagePageId } from "../pages/editor/colorSchemeMeta";
 import { openSettings, stage, stagedValue, useSettingsDialog } from "../model/staging";
 import { PageContext } from "../components/context";
 import { COLOR_SCHEME_PAGES } from "../pages/editor/colorScheme";
@@ -47,22 +44,11 @@ function SchemePage({ id }: { id: string }) {
     </PageContext.Provider>
   );
 }
-const schemePage = (id: string) =>
-  render(
-    <>
-      <SchemePage id={id} />
-      <ContextMenuHost />
-    </>,
-  );
-const chooseSchemeAction = async (label: string, locale = "en") => {
-  fireEvent.click(screen.getByRole("button", { name: locale === "en" ? "Show Scheme Actions" : "显示方案操作" }));
-  fireEvent.click(await screen.findByRole("menuitem", { name: label }));
-};
+const schemePage = (id: string) => render(<SchemePage id={id} />);
 
 beforeAll(() => preloadBuiltinPage("editor.colorScheme"));
 beforeEach(() => {
   vi.resetAllMocks();
-  hideContextMenu();
   mocks.open.mockResolvedValue("/schemes/forest.icls");
   mocks.save.mockResolvedValue("/schemes/export.icls");
   mocks.read.mockResolvedValue({
@@ -76,18 +62,6 @@ beforeEach(() => {
 
 describe("scheme actions", () => {
   beforeEach(() => schemePage("editor.colorScheme"));
-  it("offers the scheme actions from the gear menu", async () => {
-    fireEvent.click(screen.getByRole("button", { name: "Show Scheme Actions" }));
-    expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent)).toEqual([
-      "Import…",
-      "Export…",
-      "Restore",
-    ]);
-    expect(screen.getByRole("menuitem", { name: "Restore" })).toHaveAttribute("aria-disabled", "true");
-    expect(screen.queryByRole("menuitem", { name: "Delete…" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Import…" }));
-    await waitFor(() => expect(value("colorScheme")).toMatch(/^custom-/));
-  });
   it("imports and selects in global scope, exports and confirms deletion", async () => {
     await run("import");
     const id = value("colorScheme") as string;
@@ -242,7 +216,7 @@ describe("C/C++ scheme attributes", () => {
 describe("doc comment scheme attributes", () => {
   it.each([
     ["en", "Doc comment", "Tag", "Tag value", "Markup"],
-    ["zh", "文档注释", "标签", "标签值", "标记"],
+    ["pt", "Comentário de documentação", "Tag", "Valor da tag", "Marcação"],
   ])("groups, previews, edits and resets doc attributes in %s", async (locale, group, tag, valueName, markup) => {
     await act(async () => {
       await setLocale(locale);
@@ -250,7 +224,9 @@ describe("doc comment scheme attributes", () => {
     try {
       act(() => stage("editor.colorScheme", "global", "editor.colorScheme", "dark"));
       schemePage("editor.colorScheme.language-defaults");
-      const preview = screen.getByLabelText(locale === "en" ? "Color scheme preview" : "配色方案预览");
+      const preview = screen.getByLabelText(
+        locale === "en" ? "Color scheme preview" : "Visualização do esquema de cores",
+      );
       for (const [sample, label, id] of [
         ["@param", tag, "docCommentTag"],
         ["id", valueName, "docCommentTagValue"],
@@ -259,11 +235,15 @@ describe("doc comment scheme attributes", () => {
         act(() => fireEvent.click(within(preview).getByText(sample!)));
         expect(screen.getAllByRole("treeitem", { name: group })).toHaveLength(1);
         expect(screen.getByRole("treeitem", { name: label, selected: true })).toBeInTheDocument();
-        act(() => fireEvent.click(screen.getByRole("checkbox", { name: locale === "en" ? "Bold" : "粗体" })));
-        act(() => fireEvent.click(screen.getByRole("checkbox", { name: locale === "en" ? "Italic" : "斜体" })));
+        act(() => fireEvent.click(screen.getByRole("checkbox", { name: locale === "en" ? "Bold" : "Negrito" })));
+        act(() => fireEvent.click(screen.getByRole("checkbox", { name: locale === "en" ? "Italic" : "Itálico" })));
         expect(value("colorOverrides")).toMatchObject({ dark: { [id!]: { bold: true, italic: true } } });
       }
-      await chooseSchemeAction(locale === "en" ? "Restore" : "恢复", locale === "en" ? "en" : "zh");
+      act(() =>
+        fireEvent.click(
+          screen.getByRole("button", { name: locale === "en" ? "Restore Defaults" : "Restaurar padrões" }),
+        ),
+      );
       expect(value("colorOverrides")).toEqual({});
     } finally {
       await act(async () => {
@@ -274,16 +254,16 @@ describe("doc comment scheme attributes", () => {
 });
 
 describe("Go scheme attributes", () => {
-  it("translates the attribute tree and preview selection in Chinese", async () => {
+  it("translates the attribute tree and preview selection in Portuguese", async () => {
     await act(async () => {
-      await setLocale("zh");
+      await setLocale("pt");
     });
     try {
       schemePage("editor.colorScheme.go");
-      expect(screen.getByRole("treeitem", { name: "标识符" })).toBeInTheDocument();
-      const preview = screen.getByLabelText("配色方案预览");
+      expect(screen.getByRole("treeitem", { name: "Identificadores" })).toBeInTheDocument();
+      const preview = screen.getByLabelText("Visualização do esquema de cores");
       act(() => fireEvent.click(within(preview).getByText("fmt")));
-      expect(screen.getByRole("treeitem", { name: "包引用" })).toHaveAttribute("aria-selected", "true");
+      expect(screen.getByRole("treeitem", { name: "Referência de pacote" })).toHaveAttribute("aria-selected", "true");
     } finally {
       await act(async () => {
         await setLocale("en");
@@ -291,7 +271,7 @@ describe("Go scheme attributes", () => {
     }
   });
 
-  it("selects package references from the preview, inherits defaults and restores overrides", async () => {
+  it("selects package references from the preview, inherits defaults and restores overrides", () => {
     act(() => {
       stage("editor.colorScheme", "global", "editor.colorScheme", "dark");
       stage("editor.colorScheme", "global", "editor.colorOverrides", {
@@ -310,7 +290,7 @@ describe("Go scheme attributes", () => {
     });
     expect(preview.style.getPropertyValue("--syn-go-package-bold")).toBe("var(--fw-code-bold, 700)");
 
-    await chooseSchemeAction("Restore");
+    act(() => fireEvent.click(screen.getByRole("button", { name: "Restore Defaults" })));
     expect(value("colorOverrides")).toEqual({});
     expect(screen.getByRole("checkbox", { name: "Bold" })).not.toBeChecked();
   });
@@ -353,39 +333,6 @@ describe("scheme attribute state", () => {
     expect(value("colorOverrides")).toEqual({ dark: { staticSymbol: { italic: false } } });
   });
 
-  it("shows a followed plugin theme's comment style and saves clearing it (#7453)", () => {
-    _setSchemeSource(readFileSync("src/styles/tokens.css", "utf8"));
-    const theme = {
-      id: "one",
-      name: "Plugin One",
-      kind: "dark" as const,
-      tokens: { "--syn-comment": "#5c6370", "--syn-comment-style": "italic" },
-    };
-    try {
-      act(() => {
-        usePlugins.setState({ activeTheme: { pluginId: "p", theme } });
-        stage("editor.colorScheme", "global", "editor.colorScheme", "theme-default");
-      });
-      expect(screen.getByText("Follows the IDE theme: currently Plugin One.")).toBeInTheDocument();
-      const preview = screen.getByLabelText("Color scheme preview");
-      expect(preview.style.getPropertyValue("--syn-comment-style")).toBe("italic");
-      act(() => fireEvent.click(preview.querySelector('span[style*="--syn-comment-italic"]')!));
-      expect(screen.getByRole("textbox", { name: "Foreground hex" })).toHaveValue("#5c6370");
-      const italic = screen.getByRole("checkbox", { name: "Italic" });
-      expect(italic).toBeChecked();
-      act(() => fireEvent.click(italic));
-      expect(value("colorOverrides")).toEqual({ dark: { lineComment: { italic: false } } });
-      expect(preview.style.getPropertyValue("--syn-comment-style")).toBe("normal");
-
-      // An explicitly chosen scheme replaces the plugin theme's colours, in the editor and here.
-      act(() => stage("editor.colorScheme", "global", "editor.colorScheme", "dark"));
-      expect(preview.style.getPropertyValue("--syn-comment")).not.toBe("#5c6370");
-    } finally {
-      usePlugins.setState({ activeTheme: null });
-      _setSchemeSource("");
-    }
-  });
-
   it("selects a theme plugin's editor scheme and exports its colours", async () => {
     _setSchemeSource(readFileSync("src/styles/tokens.css", "utf8"));
     const id = pluginSchemeRef("mi.ayu", "ayu-dark");
@@ -404,9 +351,7 @@ describe("scheme attribute state", () => {
       const preview = screen.getByLabelText("Color scheme preview");
       expect(preview.style.getPropertyValue("--syn-keyword")).toBe("#ff8f40");
       // A theme ships it: it is not an imported scheme to delete.
-      fireEvent.click(screen.getByRole("button", { name: "Show Scheme Actions" }));
-      await screen.findByRole("menuitem", { name: "Export…" });
-      expect(screen.queryByRole("menuitem", { name: "Delete…" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Delete Scheme" })).toBeDisabled();
       await run("export");
       const exported = String(mocks.write.mock.calls.at(-1)?.[1] ?? "");
       // fsCreateFileBytes takes base64 bytes.
@@ -641,47 +586,6 @@ describe("Git colors", () => {
     expect(bold).toBeEnabled();
     act(() => fireEvent.click(bold));
     expect(value("colorOverrides")).toEqual({ dark: { gitLocalBranch: { bold: true } } });
-  });
-});
-
-describe("preview token hover outline", () => {
-  it("hugs the token text in every preview, leaving edge whitespace outside", () => {
-    // Samples keep spaces inside coloured segments ("import ", '    """', blame suffixes).
-    // The hover outline must wrap only the visible token, never those edge spaces.
-    const clickable = editorStyles.clickable!;
-    const tokenCore = editorStyles.tokenCore!;
-    let edgeWhitespace = 0;
-    const javaCores: string[] = [];
-    for (const page of SCHEME_SUBPAGES) {
-      // Diff & Merge paints editor diff lines through CodeMirror and has no hover outline.
-      if (page.id === "editor.colorScheme.diff-and-merge") continue;
-      const { container } = schemePage(page.id);
-      const preview = container.querySelector('[aria-label="Color scheme preview"]')!;
-      for (const token of preview.querySelectorAll(`.${clickable}`)) {
-        const full = token.textContent ?? "";
-        const core = full.trim();
-        const box = Array.from(token.children).find((el) => el.classList.contains(tokenCore));
-        if (!core) {
-          expect(box, `${page.title}: ${JSON.stringify(full)}`).toBeUndefined();
-          continue;
-        }
-        if (core !== full) edgeWhitespace++;
-        expect(box, `${page.title}: ${JSON.stringify(full)}`).toBeDefined();
-        expect(box!.textContent, page.title).toBe(core);
-        expect(box!.textContent, page.title).not.toMatch(/^\s|\s$/);
-        // Keywords and operators are separate lexical tokens: "public class" is two keywords and
-        // the space between them belongs to neither outline.
-        const style = token.getAttribute("style") ?? "";
-        if (/--syn-(keyword|punct)/.test(style)) {
-          expect(box!.textContent, `${page.title}: ${JSON.stringify(full)}`).not.toMatch(/\s/);
-        }
-        if (page.id === "editor.colorScheme.java") javaCores.push(box!.textContent ?? "");
-      }
-      cleanup();
-    }
-    expect(edgeWhitespace).toBeGreaterThan(0);
-    expect(javaCores).toEqual(expect.arrayContaining(["public", "class"]));
-    expect(javaCores).not.toContain("public class");
   });
 });
 

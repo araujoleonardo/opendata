@@ -5,7 +5,7 @@ description: "Connect to SQL databases, browse schemas, run queries in a console
 
 The **Database** tool window connects to SQLite, PostgreSQL, MySQL/MariaDB, Microsoft SQL Server, Oracle, ClickHouse and Snowflake, plus databases that speak one of their protocols. These presets use built-in drivers. You can also connect with a vendor JDBC driver installed locally.
 
-Open it from **Tools › Database** or **View › Tool Windows › Database**. The **Tools** menu also has **New Data Source…** and **Open Query Console**.
+The **Database** tool window opens by default. Reopen it from **Tools › Database** or **View › Tool Windows › Database**. The **Tools** menu also has **New Data Source…** and **Open Query Console**.
 
 ## Supported databases
 
@@ -26,7 +26,7 @@ Presets set the default port and, where needed, SSL (for example Redshift, Neon 
 
 ## DuckDB
 
-Choose **New › Data Source › DuckDB**. In **Manage Drivers…**, add the [official DuckDB JDBC JAR](https://duckdb.org/docs/stable/clients/java) and save the profile. OpenIDEA fills in the driver class and URL template. A Java 17 or newer runtime is required.
+Choose **New › Data Source › DuckDB**. In **Manage Drivers…**, add the [official DuckDB JDBC JAR](https://duckdb.org/docs/stable/clients/java) and save the profile. OpenData fills in the driver class and URL template. A Java 17 or newer runtime is required.
 
 Choose **File** to open an existing database or create a new file, **In memory** for a temporary database that lasts until disconnect, or **JDBC URL** to enter a DuckDB URL directly. To inspect an existing file without changing it, enable **Read-only** in **Options**. The official driver applies this setting when it opens the file.
 
@@ -34,25 +34,25 @@ Choose **File** to open an existing database or create a new file, **In memory**
 
 Choose **DuckLake** in the DuckDB connection dialog. Select **Catalog file** to browse to an existing catalog, or **DuckDB secret** to enter the name of a DuckDB secret of type `ducklake` configured on the database host. The secret must be available to new JDBC sessions on that host, including after reconnect. On first use, DuckDB installs and loads its official DuckLake extension. See the [DuckLake connection guide](https://ducklake.select/docs/stable/duckdb/usage/connecting) for catalog and storage options.
 
-OpenIDEA attaches the selected catalog read-only and leaves its metadata version unchanged. To enforce read-only access across the SQL console, give the database account and storage credentials read permissions only. Leave **Data directory** empty to use the storage location recorded in the catalog. If you moved the Parquet files, you can point to their existing directory on the database host.
+OpenData attaches the selected catalog read-only and leaves its metadata version unchanged. To enforce read-only access across the SQL console, give the database account and storage credentials read permissions only. Leave **Data directory** empty to use the storage location recorded in the catalog. If you moved the Parquet files, you can point to their existing directory on the database host.
 
-To initialize an empty local lake, choose **Create New DuckLake…** and confirm a new directory name. OpenIDEA creates `catalog.ducklake` there and selects it in the dialog. Use **Test Connection** to check access and **OK** to save the source.
+To initialize an empty local lake, choose **Create New DuckLake…** and confirm a new directory name. OpenData creates `catalog.ducklake` there and selects it in the dialog. Use **Test Connection** to check access and **OK** to save the source.
 
 ## JDBC drivers
 
 For presets with a built-in driver, **Driver** defaults to **Built-in** in the **General** tab. Use **Manage Drivers…** to view or add JDBC profiles for that data source type. Select the profile from **Driver** to use JDBC while keeping the source type and icon. **Go to Driver** opens the selected profile and its JAR list. Choose **New › Data Source › Custom JDBC** for databases without a preset, or open its **Manage Drivers…** to see all profiles and change their associated types.
 
-Add a named profile with the vendor's driver JAR, any dependency JARs, the fully qualified driver class, and an optional JDBC URL template. OpenIDEA reads the driver classes declared in the selected JARs. You can choose a different class or enter its full name manually. Use `{host}`, `{port}`, `{database}` or `{file}` in a template to get matching connection fields, or edit the JDBC URL directly. Only import drivers you trust. OpenIDEA loads their code in a separate process on Java 17 or newer. It uses the project JDK, then the Java language server JDK, then an installed one, skipping any that is too old. To choose a specific runtime, set **JDK home** on the data source's **Advanced** tab; in a remote window it is a path on the remote host. A path that is missing, is not a Java home, or is older than 17 is reported instead of replaced.
+Add a named profile with the vendor's driver JAR, any dependency JARs, the fully qualified driver class, and an optional JDBC URL template. OpenData reads the driver classes declared in the selected JARs. You can choose a different class or enter its full name manually. Use `{host}`, `{port}`, `{database}` or `{file}` in a template to get matching connection fields, or edit the JDBC URL directly. Only import drivers you trust. OpenData loads their code in a separate process using an installed Java 17 or newer runtime.
 
 When switching to JDBC, configure TLS and driver-specific settings in the JDBC URL or **Advanced** properties. If the built-in source used an SSH tunnel, configure an equivalent route for the JDBC connection. JDBC uses auto-commit. Review the built-in startup script, default schema, and time zone, and configure equivalent settings supported by your JDBC driver or database. For enforced read-only access, use a database account with read-only privileges. Enter a separate JDBC password when converting a Snowflake source that used key pair, token, or browser authentication and your JDBC driver needs a password.
 
-Select the profile, enter the vendor's JDBC URL, and use the **User**, **Password**, and **Advanced** fields for credentials and driver properties. The URL and Advanced properties are stored in the data source configuration. Put credentials in the password field to use the existing OS credential store. On Linux, saving a password requires a running Secret Service. You can also enter the password for the current session. The **Read-only** option asks the JDBC driver for a read-only connection. Use a database account with read-only privileges to enforce it. Cancelling a query keeps the session and its temporary tables when the driver stops the statement. If the driver does not respond within three seconds, OpenIDEA closes the session. A submitted statement can still finish on the server. **Test Connection** reports the database product and version. Schema, table and column browsing use JDBC metadata; the SQL console supports auto-commit queries and updates. Generic JDBC sources do not offer vendor-specific DDL, execution plans or table-grid writes. The DuckDB preset also supports **Explain Plan**.
+Select the profile, enter the vendor's JDBC URL, and use the **User**, **Password**, and **Advanced** fields for credentials and driver properties. The URL and Advanced properties are stored in the data source configuration. Put credentials in the password field to use the existing OS credential store. On Linux, saving a password requires a running Secret Service. You can also enter the password for the current session. The **Read-only** option asks the JDBC driver for a read-only connection. Use a database account with read-only privileges to enforce it. Cancelling a query keeps the session and its temporary tables when the driver stops the statement. If the driver does not respond within three seconds, OpenData closes the session. A submitted statement can still finish on the server. **Test Connection** reports the database product and version. Schema, table and column browsing use JDBC metadata; the SQL console supports auto-commit queries and updates. Generic JDBC sources do not offer vendor-specific DDL, execution plans or table-grid writes. The DuckDB preset also supports **Explain Plan**.
 
-Each SQL console uses its own JDBC connection. Use the same console for statements that need its temporary tables or session settings. Other consoles can run queries while it is busy. OpenIDEA keeps the connection until you close the console and its result tabs.
+Each SQL console uses its own JDBC connection. Use the same console for statements that need its temporary tables or session settings. Other consoles can run queries while it is busy. OpenData keeps the connection until you close the console and its result tabs.
 
 DuckDB consoles share the same database, including an in-memory database. Anonymous SQLite and H2 databases belong to one connection, so their consoles share that connection. For independent consoles on the same in-memory database, use a named URL such as `jdbc:sqlite:file:work?mode=memory&cache=shared` or `jdbc:h2:mem:work`.
 
-For a file-backed database, use an absolute path to choose its location. Relative paths start in the persistent `jdbc/files` folder inside OpenIDEA’s application data directory.
+For a file-backed database, use an absolute path to choose its location. Relative paths start in the persistent `jdbc/files` folder inside OpenData’s application data directory.
 
 Profiles are reused across projects. If a project file changes a connection's URL or properties outside the IDE, review the settings in the data source dialog and save them before reconnecting.
 
@@ -102,9 +102,9 @@ The data source dialog has a name, an optional **Color:** (tints the tree and co
 - Data source folders: `.openidea/data-source-folders.toml` in the project.
 - Global data sources: `data-sources.toml` in the IDE's data directory (see [Data directories](/en/reference/data-directories)).
 - You can edit these files by hand or have a coding agent edit them while the project is open: the Database tool window picks up the change, and connections of data sources whose settings changed or that were removed are closed.
-- Passwords are never written to these files. Saved passwords go to the OS credential store (Keychain, Windows Credential Manager or Secret Service). Unsaved ones are kept in memory for the session; OpenIDEA asks for them when it connects.
+- Passwords are never written to these files. Saved passwords go to the OS credential store (Keychain, Windows Credential Manager or Secret Service). Unsaved ones are kept in memory for the session; OpenData asks for them when it connects.
 
-A project that has a JetBrains `.idea/dataSources.xml` offers its data sources when it opens: **Import** adds the ones this project doesn't have yet as project data sources (user names from `.idea/dataSources.local.xml`, `$PROJECT_DIR$` paths resolved). Passwords stay in the JetBrains credential store, so OpenIDEA asks for each one at the first connection. **Ignore** stops offering those sources for this project.
+On Linux, **Save password** requires a persistent default collection in Secret Service. A session-only collection cannot keep passwords across restarts.
 
 ## Browse the database
 
@@ -179,7 +179,7 @@ The **Database** tree lists each attached catalog with its schemas, tables, and 
 
 Query results open in **Database Output** without taking focus from the editor. The window follows the active SQL console or file. Use the **SQL client** selector to inspect another client's output, results or query plans. The selector includes the data source when available. Choose **Open Client in Editor** to focus the selected file. Running or explaining a query in the active editor returns the window to that client.
 
-**Output** logs the client's statements and errors. Each result set gets a **Result N** tab (up to 12, pinned tabs excepted). To return to the **Database** tab in **Services**, change **Settings** → **Tools** → **Database** → **Show query results in**. Switching windows or clients keeps the results and pending grid edits.
+**Output** logs the client's statements and errors. Each result set gets a **Result N** tab (up to 12, pinned tabs excepted). For scripts run from the Database explorer, choose **Output** from the **SQL client** selector to see the execution log. Switching windows or clients keeps the results and pending grid edits.
 
 Running a console again replaces its previous results: its unpinned result tabs make way for the new run, which gets one tab per result set (**Result N**, or **Result N**, **Result N-2**, … when several selected statements return rows). A run with no result sets, such as an `UPDATE`, keeps the previous results. Results from other consoles stay.
 
@@ -202,13 +202,6 @@ Closing a selected result activates its left neighbor, or its right neighbor if 
 - **Search in results** and a per-column local filter on the loaded rows.
 - A side panel with **Record**, **Value** and **Aggregates** (count, distinct, nulls, sum, average, median, min, max).
 - JSON values get a JSON editor with **Reformat** and **Open in Window**. In a read-only grid, double-click a JSON cell or press `Enter` to view it.
-- **Alternate row colors** under **Settings** → **Tools** → **Database** shades every second row of every data grid, including query workspaces and CSV tables. **Alternate Row Colors** in Find Action toggles the same switch. It is off by default.
-- **Table Coloring Options** in the toolbar of a query result or a table shades cells by value, in every data grid, including query workspaces and CSV tables. It is off by default, and its choices are also in Find Action:
-  - **Table Color Mapping**: **Sequential** shades numeric cells in one color, strongest at the lowest value and faint at the highest. **Diverging** uses two colors, one growing toward the lowest value and one toward the highest, with none at the middle of the range.
-  - **Options**: **Whole Table** (the default) places a value in the range of all numeric columns, **Each Column Independently** in the range of its own column. A range covers the loaded rows (in a query workspace, the page shown), so a local filter or the search bar's **Filter rows** does not change the colors.
-  - **Color Boolean Columns** (on by default) also shades the true and false cells of boolean columns while a mapping is on.
-  - A selected cell, a search match and a cell with a pending change keep their own colors.
-- Every data grid shades each row that holds a selected cell, its row number included. With **Alternate row colors** on, that color differs from the stripes.
 
 ### Edit data
 
@@ -216,7 +209,6 @@ Closing a selected result activates its left neighbor, or its right neighbor if 
 
 - Double-click, `Enter` or `F2` edits a cell; `Shift+Enter` opens a larger editor. Pasting tab-separated text fills several cells.
 - **Add Row** (`⌘N` / `Alt+Insert`), **Delete Rows** (`Ctrl+Y` on Windows and Linux), **Set NULL** (`⌘⌫` / `Ctrl+Backspace`), **Set DEFAULT** (`⌘⇧⌫` / `Ctrl+Shift+Backspace`). `Space` toggles booleans.
-- **Add Row** and **Delete Rows** are also buttons on the toolbar. **Delete Rows** marks the selected rows; **Submit** deletes them.
 - **Reload Page** (`⌘R` / `Ctrl+F5`), **Previous Page** and **Next Page** (`⌘⌥↑` / `⌘⌥↓`, `Ctrl+Alt+Up` / `Ctrl+Alt+Down`). These, the copy commands and **Export Data** are actions: find them with **Find Action** and assign shortcuts in **Settings › Keymap**.
 - **Submit** (`⌘Enter` / `Ctrl+Enter`) sends all pending changes in one transaction; **Revert** (`⌘⌥Z` / `Ctrl+Alt+Z`) discards them.
 
@@ -250,17 +242,17 @@ The export button offers **Export Data…** and quick copies: **Copy as CSV**, *
 
 ## ClickHouse
 
-The built-in HTTP driver uses a named session by default (`use_http_session=true`). Route requests to one node or enable session affinity. If the session expires or another node reports code 372, OpenIDEA shows a reconnect error and never replays the statement.
+The built-in HTTP driver uses a named session by default (`use_http_session=true`). Route requests to one node or enable session affinity. If the session expires or another node reports code 372, OpenData shows a reconnect error and never replays the statement.
 
-The HTTP driver waits up to 600 seconds for response headers or the next part of a response body. To change this interval, set `http_read_timeout` in **Advanced** to a positive whole number of seconds. The interval restarts when body data arrives, so a streaming query can run longer. If the response times out, OpenIDEA reports that the query outcome is unknown and shows its `query_id`. Verify the outcome before retrying a write.
+The HTTP driver waits up to 600 seconds for response headers or the next part of a response body. To change this interval, set `http_read_timeout` in **Advanced** to a positive whole number of seconds. The interval restarts when body data arrives, so a streaming query can run longer. If the response times out, OpenData reports that the query outcome is unknown and shows its `query_id`. Verify the outcome before retrying a write.
 
 For endpoints that route each request to a different node, add **Advanced** property `use_http_session` with value `false`. Each request omits `session_id`, `session_check` and `session_timeout`, and sends the configured database (or **Default schema**), time zone and Advanced settings again. **Read-only** sends `readonly=1` on every request.
 
 In stateless mode, the driver rejects standalone session changes such as `SET max_threads = 2` before sending them. A console script stops there. Set a data source property for all requests or add a `SETTINGS` clause to a query that supports it. Choose the database on the data source. `USE` and temporary tables cannot carry state between requests. Startup scripts and explicit session properties (`session_id`, `session_check`, `session_timeout`) are rejected. SQL transactions and statement caching are unsupported in either mode.
 
-For strict read-only accounts behind a load balancer, set `use_http_session=false` and enable **Read-only**. If the initial connection check receives ClickHouse code 164 for a driver-managed result setting, OpenIDEA repeats the check without its result-limit and JSON number-format settings. Each request still sends `readonly=1`, and the grid still retains only the requested page. Configure server-side limits in the account's settings profile. With the server's default JSON settings, `NaN` and infinities may appear as `NULL`.
+For strict read-only accounts behind a load balancer, set `use_http_session=false` and enable **Read-only**. If the initial connection check receives ClickHouse code 164 for a driver-managed result setting, OpenData repeats the check without its result-limit and JSON number-format settings. Each request still sends `readonly=1`, and the grid still retains only the requested page. Configure server-side limits in the account's settings profile. With the server's default JSON settings, `NaN` and infinities may appear as `NULL`.
 
-Use consistent account profiles across replicas. If the first node accepts the driver's result settings and a later node rejects them, OpenIDEA reports the error on that request. Connect again after aligning the profiles.
+Use consistent account profiles across replicas. If the first node accepts the driver's result settings and a later node rejects them, OpenData reports the error on that request. Connect again after aligning the profiles.
 
 ## Oracle
 

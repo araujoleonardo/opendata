@@ -61,12 +61,9 @@ export function onLspRefresh(kind: LspRefreshKind, fn: () => void): () => void {
     if (e.status === "starting") starting.add(e.server);
     else if (e.status === "ready" && starting.delete(e.server)) fn();
   });
-  // A running server may serve the document from now on, or no longer.
-  const offTrust = onIdeEvent("fileTrustChanged", fn);
   return () => {
     offRefresh();
     offStatus();
-    offTrust();
   };
 }
 
@@ -130,13 +127,6 @@ export function anyServerBusy(): boolean {
   return spells.size > 0;
 }
 
-/** Whether one of the servers named `names` is mid-spell (starting or busy), like {@link anyServerBusy} for them only. */
-export function serverBusy(names: readonly string[]): boolean {
-  trackSpells();
-  for (const server of spells.keys()) if (names.includes(serverNames.get(server) ?? "")) return true;
-  return false;
-}
-
 /**
  * Calls `fn` when a server becomes ready after starting or after a long busy
  * spell (indexing), when earlier answers may have been incomplete. Short busy
@@ -171,12 +161,7 @@ export function onServerSettled(fn: () => void): () => void {
 
 export function installAvailabilityEvents(): () => void {
   trackSpells();
-  const offStatus = onIdeEvent("languageServer", (e) => {
+  return onIdeEvent("languageServer", (e) => {
     if (e.status === "ready") clearBackoffs();
   });
-  const offTrust = onIdeEvent("fileTrustChanged", clearBackoffs);
-  return () => {
-    offStatus();
-    offTrust();
-  };
 }

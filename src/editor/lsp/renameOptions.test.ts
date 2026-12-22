@@ -15,8 +15,6 @@ const cmd = {
   refactorPythonMentionEdits: vi.fn(() =>
     ok({ edit: withMentions, mentions: [{ path: "/p/a.py", range: at(1).range, line: "# a" }] }),
   ),
-  // A notebook rename adds nothing here: these tests are about a `.py` file's text matches.
-  refactorPythonNotebookRename: vi.fn((_request, _old, _new, edit) => ok(edit)),
   applyWorkspaceEdit: vi.fn(() => ok(null)),
 };
 

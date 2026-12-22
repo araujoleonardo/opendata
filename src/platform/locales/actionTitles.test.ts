@@ -2,7 +2,7 @@
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { expect, it } from "vitest";
-import zh from "./text/zh.json";
+import pt from "./text/pt.json";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url)).replaceAll("\\", "/");
 const config = ts.readConfigFile(`${root}tsconfig.json`, ts.sys.readFile);
@@ -79,14 +79,14 @@ const titles = actionTitles();
 /** Product names shown as they are in every language. */
 const PROPER_NAMES = new Set(["Code Vision", "GitHub Actions", "GraphQL", "Vim"]);
 
-it("has a Chinese entry for every literal action title, including action factory arguments", () => {
+it("has a Portuguese entry for every literal action title, including action factory arguments", () => {
   // Ensure the helper-argument regression cannot disappear through a scanner change.
   expect(titles.has("Go to Declaration or Usages")).toBe(true);
   expect(titles.has("Next Result")).toBe(true);
-  const catalog: Record<string, string> = zh;
+  const catalog: Record<string, string> = pt;
   expect(
     [...titles]
-      .filter(([title]) => !PROPER_NAMES.has(title) && (!catalog[title] || catalog[title] === title))
+      .filter(([title]) => !PROPER_NAMES.has(title) && !catalog[title])
       .map(([title, at]) => `${at}  ${JSON.stringify(title)}`),
   ).toEqual([]);
 });

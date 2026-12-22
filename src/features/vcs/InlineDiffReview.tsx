@@ -1,10 +1,9 @@
 import { useState, useSyncExternalStore } from "react";
-import type { ReviewThread as Thread } from "@/bindings";
 import { tx, useTx } from "@/platform/i18n";
 import { IconButton, type MenuItem } from "@/ui";
 import { CommentEditor, submitShortcut } from "@/workbench/review/CommentEditor";
 import { confirmDiscard } from "@/workbench/review/confirmDiscard";
-import type { DiffReviewSession, LineDraft } from "@/workbench/review/diffSession";
+import type { DiffReviewSession, LineDraft, ReviewThread as Thread } from "@/workbench/review/diffSession";
 import { inlineReview, ReviewInlays, toggleThreads } from "@/workbench/review/inlineReview";
 import { commentRange, type LineRange } from "@/workbench/review/reviewGutter";
 import { ReviewThread } from "@/workbench/review/ReviewThread";

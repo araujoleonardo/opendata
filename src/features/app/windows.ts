@@ -8,16 +8,14 @@
  * editor tabs only. One LightEdit window collects them all.
  */
 import { executeAction, type Action } from "@/platform/actions";
-import { useContextKeys } from "@/platform/context";
 import { t, tx } from "@/platform/i18n";
-import { call, commands, isCancelled, isTauri, onIdeEvent } from "@/platform/ipc";
+import { call, commands, isCancelled, isTauri } from "@/platform/ipc";
 import { ipcPath } from "@/platform/paths";
 import { isWebMode } from "@/platform/webBridge";
 import {
   basename,
   confirmLeaveProject,
   dirname,
-  markStartupLaunchedProject,
   openLightEdit,
   openLightEditUntitled,
   openProject,
@@ -25,15 +23,14 @@ import {
   useProject,
 } from "@/platform/project";
 import { confirmProjectTrust } from "@/platform/projectTrust";
+import { isRemoteLocation } from "@/platform/projectList";
 import { ask, confirm } from "@/workbench/messages";
-import { connectRemote, isRemoteWindow, parseRemoteLocation } from "@/platform/remote";
 import { holdSplash } from "@/platform/splash";
-import { editorService, maybeEditorService, notifications, useEditorDocuments } from "@/workbench/contributions";
-import { chooseProjectWindow, openRemoteProject, type ProjectWindowOverride } from "@/workbench/projectWindow";
+import { editorService, maybeEditorService, notifications } from "@/workbench/contributions";
+import { chooseProjectWindow, type ProjectWindowOverride } from "@/workbench/projectWindow";
 import { openTabColorPicker } from "@/workbench/TabColorPicker";
 import { cycleWindowTab, useWindowGroup } from "@/platform/windowGroups";
-import { editorSwitching, onEditorEvent } from "@/editor/api";
-import { hasUnsavedChanges } from "./closeGuard";
+import { editorSwitching } from "@/editor/api";
 import { showWorkspaceDialog } from "./WorkspaceDialog";
 import { sharedWindowActions } from "./sharedWindowActions";
 
@@ -61,20 +58,17 @@ function openFailed(path: string, e: unknown) {
 
 /** Opens project `path` in this window; true once it is this window's project. */
 async function openHere(path: string, failed = openFailed): Promise<boolean> {
-  if (!isRemoteWindow() && useProject.getState().project?.root === path) return true;
-  // A folder of a WSL distro runs there, not as a network folder; the window then drops untitled buffers.
-  const wsl = await commands.wslResolve(path).catch(() => null);
+  if (useProject.getState().project?.root === path) return true;
   try {
     // Asked before leaving, so Don't Open keeps the current project and its processes running.
-    if (!wsl) await confirmProjectTrust(path, "local");
+    await confirmProjectTrust(path, "local");
   } catch (e) {
     failed(path, e);
     return false;
   }
-  if (!(await confirmLeaveProject(!wsl))) return false;
+  if (!(await confirmLeaveProject(true))) return false;
   try {
-    if (wsl) await connectRemote(wsl.target, wsl.path);
-    else await openProject(path);
+    await openProject(path);
     return true;
   } catch (e) {
     maybeEditorService()?.cancelClose?.();
@@ -116,12 +110,12 @@ async function openFilesHere(files: readonly string[], positions: Positions = []
 /**
  * Opens loose `files`: in this window's local project; else a file inside a project open in
  * another window opens there and the rest in LightEdit (this window's session, the LightEdit
- * window, or this window turns into one; a remote project window gets a new one).
+ * window, or this window turns into one).
  */
 export async function openFiles(files: readonly string[]): Promise<void> {
   if (!files.length) return;
   const s = useProject.getState();
-  if (s.project && !isRemoteWindow()) return openInEditor(files);
+  if (s.project) return openInEditor(files);
   if (desktopOnly()) return;
   try {
     const here = await call(commands.windowOpenFiles([...files]));
@@ -153,33 +147,11 @@ export async function openPaths(
 /**
  * `window_open_project`. When that may create a window, the trust question is asked here
  * first (IntelliJ IDEA asks before the project frame opens): the new window would otherwise
- * show its Welcome screen under the question. A WSL folder opens as a remote project, whose
- * window asks about the distribution's folder itself.
+ * show its Welcome screen under the question.
  */
 async function openProjectWindow(path: string, newWindow: boolean, files: readonly string[] = [], inTab = false) {
-  if (newWindow && !(await commands.wslResolve(path).catch(() => null))) await confirmProjectTrust(path, "local");
+  if (newWindow) await confirmProjectTrust(path, "local");
   return call(commands.windowOpenProject(path, newWindow, [...files], inTab));
-}
-
-/** The phone has one window: a project opens in it, as a recent project does there. */
-async function openOnPhone(path: string, files: readonly string[]): Promise<void> {
-  if (useProject.getState().project?.root === path) return openInEditor(files);
-  const { openPhoneProject, switchPhoneProject } = await import("@/phone/project");
-  const switching = switchPhoneProject(path);
-  if (switching) {
-    if (await switching) await openInEditor(files);
-    return;
-  }
-  if (!(await confirmLeaveProject(false))) return;
-  try {
-    const next = await openPhoneProject(path);
-    useProject.setState({ project: next, settings: next.settings, lightEdit: false });
-  } catch (e) {
-    maybeEditorService()?.cancelClose?.();
-    openFailed(path, e);
-    return;
-  }
-  await openInEditor(files);
 }
 
 /**
@@ -193,7 +165,6 @@ export async function openProjectInWindow(
   files: readonly string[] = [],
   failed = openFailed,
 ) {
-  if (import.meta.env.VITE_OPENIDEA_PHONE) return openOnPhone(path, files);
   if (desktopOnly()) return;
   const s = useProject.getState();
   const inNew = newWindow || s.project !== null || s.lightEdit;
@@ -223,12 +194,11 @@ export async function openProjectWithPolicy(
   override?: ProjectWindowOverride | null,
   failed = openFailed,
 ): Promise<void> {
-  if (import.meta.env.VITE_OPENIDEA_PHONE) return openOnPhone(path, files);
   if (desktopOnly()) return;
   const { project: current, lightEdit } = useProject.getState();
   if (!current && !lightEdit) return openProjectInWindow(path, override === "new", files, failed);
-  if (!isRemoteWindow() && current?.root === path) return openInEditor(files);
-  if (!isRemoteWindow() && current?.workspace?.projects.includes(path)) {
+  if (current?.root === path) return openInEditor(files);
+  if (current?.workspace?.projects.includes(path)) {
     await executeAction("project.reveal", path);
     return openInEditor(files);
   }
@@ -332,13 +302,10 @@ async function openProjectTab(path: string, files: readonly string[], failed = o
   }
 }
 
-/**
- * LightEdit: opens the folder of `file` (default: the current one) as a project ("Open project in"
- * applies) and the file there.
- */
-export async function openLightEditFileAsProject(file?: unknown): Promise<void> {
+/** LightEdit: opens the current file's folder as a project ("Open project in" applies) and the file there. */
+export async function openLightEditFileAsProject(): Promise<void> {
   if (!useProject.getState().lightEdit) return;
-  const path = typeof file === "string" ? file : maybeEditorService()?.activePath();
+  const path = maybeEditorService()?.activePath();
   if (path) await openProjectWithPolicy(dirname(path), [path]);
 }
 
@@ -392,15 +359,8 @@ async function consumePendingLaunch(): Promise<void> {
       await openCliDiff(diff).catch((e) => openFailed(diff.right, e));
     }
     if (launch.project) {
-      // The launch opened this window's project: an explicit launch wins over the last
-      // session's windows (startupLaunchedProject, read by the window-group restore).
-      markStartupLaunchedProject();
       await openInEditor(files, positions);
     } else if (files.length) await openFilesHere(files, positions);
-    else if (launch.remote) {
-      const { target, path } = launch.remote;
-      await connectRemote(target, path).catch((e) => openFailed(path, e));
-    }
     if (launch.diff && !launch.diffBeforeFiles) await openCliDiff(launch.diff);
   } finally {
     await call(commands.windowCompleteLaunch());
@@ -581,12 +541,10 @@ export function windowActions(): Action[] {
         const label = typeof arg === "string" ? arg : tabs.find((tab) => tab.current)?.label;
         const tab = tabs.find((t) => t.label === label);
         if (!tab?.root) return;
-        const remote = parseRemoteLocation(tab.root);
-        const colorName = remote ? basename(remote.path) || tab.name : tab.name;
         const rect = document.querySelector(`[data-project-tab="${CSS.escape(tab.label)}"]`)?.getBoundingClientRect();
         openTabColorPicker({
           root: tab.root,
-          name: colorName,
+          name: tab.name,
           x: rect ? rect.left : window.innerWidth / 2 - 110,
           y: rect ? rect.bottom : 64,
         });
@@ -610,26 +568,6 @@ export function windowActions(): Action[] {
       whileProjectOpens: true,
       run: async ({ arg }) => {
         if (typeof arg === "string") await call(commands.windowGroupClose(arg));
-      },
-    },
-    {
-      id: "window.hibernateTab",
-      title: "Hibernate Project Tab",
-      hidden: true,
-      when: "windowGrouped",
-      whileProjectOpens: true,
-      run: async ({ arg }) => {
-        if (typeof arg !== "string") return;
-        try {
-          await call(commands.windowGroupHibernate(arg));
-        } catch (e) {
-          notifications().notify({
-            level: "error",
-            title: tx("Cannot hibernate tab"),
-            body: errorText(e),
-            userInitiated: true,
-          });
-        }
       },
     },
     {
@@ -736,7 +674,7 @@ export function windowActions(): Action[] {
       icon: "folder-open",
       keywords: ["light edit", "project", "folder"],
       when: "lightEdit",
-      run: ({ arg }) => openLightEditFileAsProject(arg),
+      run: openLightEditFileAsProject,
     },
     {
       // The recent lists pass `{ path, window }` when a modifier key picks the window.
@@ -747,14 +685,17 @@ export function windowActions(): Action[] {
       run: async (c) => {
         const recent = recentProjectArg(c.arg);
         if (!recent) return;
-        // Open Recent lists Remote Development projects by their location (`ssh://host/path`).
-        const remote = parseRemoteLocation(recent.path);
-        if (!remote) return openProjectWithPolicy(recent.path, [], recent.window);
-        try {
-          await openRemoteProject(remote.target, remote.path, undefined, recent.window);
-        } catch (e) {
-          openFailed(remote.path, e);
+        // Remote Development entries (`ssh://host/path`) stay listed but cannot open here.
+        if (isRemoteLocation(recent.path)) {
+          notifications().notify({
+            level: "warning",
+            title: tx`Cannot open ${basename(recent.path)}`,
+            body: "Remote Development is not available in this app. The project stays in Recent Projects.",
+            key: `app.open:${recent.path}`,
+          });
+          return;
         }
+        return openProjectWithPolicy(recent.path, [], recent.window);
       },
     },
     {
@@ -771,7 +712,6 @@ export function windowActions(): Action[] {
         const { onFailed } = arg;
         if (onFailed) return openProjectWithPolicy(arg.path, [], null, (_, error) => onFailed(error));
         if (typeof arg.newWindow !== "boolean") return;
-        if (import.meta.env.VITE_OPENIDEA_PHONE) return openOnPhone(arg.path, []);
         try {
           const outcome = await openProjectWindow(arg.path, arg.newWindow);
           if (outcome.kind === "current") await openHere(arg.path);
@@ -815,59 +755,6 @@ export function installLightEditAutoClose(closeWindow: () => Promise<void> = clo
     void closeWindow().catch((e) => console.warn("could not close the window", e));
   });
   return () => off?.();
-}
-
-/**
- * Tells the backend whether this window holds state a hibernated tab could not bring back: an
- * unfinished database session, a pull request draft, unsaved documents (custom ones included), an
- * unsaved Automation prompt, unsent Agent images, or an open dialog. Idle hibernation then leaves
- * its tab awake.
- * `window.hibernateTab` is refused by the backend instead.
- */
-const hasOpenDialog = () => document.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
-
-export function installHibernationGuard(): () => void {
-  if (!isTauri()) return () => {};
-  let reported: boolean | undefined;
-  const sync = () => {
-    const { databaseSessionState, pullRequestDraft } = useContextKeys.getState();
-    const blocked = Boolean(databaseSessionState || pullRequestDraft || hasOpenDialog() || hasUnsavedChanges());
-    if (blocked === reported) return;
-    reported = blocked;
-    void commands.windowGroupSetHibernationBlocked(blocked).catch(() => {});
-  };
-  const watched = [
-    "databaseSessionState",
-    "pullRequestDraft",
-    "unsavedAutomationPrompt",
-    "unsentAgentImages",
-    "unsavedReviewDrafts",
-    "unsavedGitHubReviewComment",
-    "popupOpen",
-  ] as const;
-  const offKeys = useContextKeys.subscribe((state, previous) => {
-    if (watched.some((key) => state[key] !== previous[key])) sync();
-  });
-  const offDocuments = useEditorDocuments.subscribe(sync);
-  const offEditorEvents = onEditorEvent((event) => {
-    if (
-      event.type === "docChanged" ||
-      event.type === "docSaved" ||
-      event.type === "docOpened" ||
-      event.type === "docClosed"
-    )
-      sync();
-  });
-  const offIdeEvents = onIdeEvent("docDirty", sync);
-  document.addEventListener("visibilitychange", sync);
-  sync();
-  return () => {
-    offKeys();
-    offDocuments();
-    offEditorEvents();
-    offIdeEvents();
-    document.removeEventListener("visibilitychange", sync);
-  };
 }
 
 export function installLaunchHandling(): () => void {

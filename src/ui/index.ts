@@ -1,13 +1,11 @@
 export * from "./icons";
 export * from "./Button";
 export * from "./FloatingToolbar";
-export * from "./FontZoomIndicator";
 export * from "./Kbd";
 export * from "./Mnemonic";
 export * from "./Tooltip";
 export * from "./Input";
 export * from "./Checkbox";
-export * from "./DependencyPicker";
 export * from "./ChoiceGroup";
 export * from "./Slider";
 export * from "./Select";
@@ -17,19 +15,17 @@ export * from "./Toolbar";
 export {
   CHANGES_DRAG,
   FILES_DRAG,
-  REMOTE_FILES_DRAG,
   dragRequiresAlt,
   beginDrag,
   dragSession,
   dropZoneAt,
+  isOutsideWindow,
   registerDropTarget,
   setDragRequiresAlt,
   startPointerDrag,
-  watchWindowLeave,
   type DragData,
   type DragSession,
   type DropEdge,
-  type WindowLeaveWatch,
 } from "./pointerDrag";
 export * from "./Tree";
 export * from "./List";
@@ -50,7 +46,7 @@ export { lazyComponent, lazyWhen, prefetchLazyComponents, type LazyComponent } f
 export { Given, T } from "./T";
 export { selectableText, copyMenuFor, copyText, textFieldMenuFor } from "./selectableText";
 export { selectReadingPane, useSelectionBoundary, useSelectionVisibility } from "./useSelectionBoundary";
-export { lockDragCursor, type DragCursor } from "./dragCursor";
+export { lockDragCursor } from "./dragCursor";
 export { useSanitizedField } from "./useSanitizedField";
 export { useFrozenWhileWindowResizes } from "./useFrozenWhileWindowResizes";
 export * from "./rowSelection";

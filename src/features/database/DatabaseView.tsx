@@ -7,7 +7,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
-import type { DbDatabases, DbTableDetails } from "@/platform/ipc";
+import { isTauri, type DbDatabases, type DbTableDetails } from "@/platform/ipc";
 import { executeAction } from "@/platform/actions";
 import { shortcutLabel } from "@/platform/keymap";
 import {
@@ -47,6 +47,7 @@ import {
   type Folder,
   type Group,
 } from "./nodes";
+import { catalogStatusSummary } from "./introspection";
 import {
   connect,
   detailsKey,
@@ -188,6 +189,7 @@ export function DatabaseView() {
       foldersLoaded: s.foldersLoaded,
       connected: s.connected,
       databases: s.databases,
+      catalogs: s.catalogs,
       schemas: s.schemas,
       tables: s.tables,
       tableSizes: s.tableSizes,
@@ -205,10 +207,10 @@ export function DatabaseView() {
   const treeHost = useRef<HTMLDivElement>(null);
   const [dropFolder, setDropFolder] = useState<string | null>(null);
   useEffect(() => {
-    if (!st.loaded) void loadSources();
+    if (!st.loaded && isTauri()) void loadSources();
   }, [st.loaded]);
   useEffect(() => {
-    if (!st.foldersLoaded) void loadSourceFolders();
+    if (!st.foldersLoaded && isTauri()) void loadSourceFolders();
   }, [st.foldersLoaded]);
   useEffect(() => {
     const host = treeHost.current;
@@ -626,10 +628,10 @@ export function DatabaseView() {
   };
 
   const tooltip = (n: Node): string | undefined => {
-    if (n.kind === "source") return n.source.comment || undefined;
-    if (n.kind === "column") {
-      const comment = st.showTableComments ? n.column.comment?.trim() : undefined;
-      return comment || undefined;
+    if (n.kind === "source") {
+      const id = n.source.id ?? "";
+      const catalog = catalogStatusSummary(st.catalogs[id])?.tooltip;
+      return [n.source.comment, catalog].filter(Boolean).join("\n") || undefined;
     }
     if (n.kind !== "table") return undefined;
     const comment = st.showTableComments ? n.table.comment?.trim() : undefined;
@@ -653,7 +655,7 @@ export function DatabaseView() {
       case "workspace":
         return t("Query Workspace");
       case "source":
-        return n.source.pluginOwner ? `${n.source.name} (${n.source.pluginOwner})` : (n.source.name ?? "");
+        return n.source.name ?? "";
       case "sourceFolder":
         return n.folder.name;
       case "database":
@@ -694,10 +696,12 @@ export function DatabaseView() {
   const detail = (n: Node): string | undefined => {
     switch (n.kind) {
       case "source": {
-        if (n.source.driver !== "sqlite") return undefined;
         const id = n.source.id ?? "";
-        const s = st.schemas[id];
-        return s?.status === "ok" ? String(shownSchemas(id, s.value, null).length) : undefined;
+        if (n.source.driver === "sqlite") {
+          const s = st.schemas[id];
+          return s?.status === "ok" ? String(shownSchemas(id, s.value, null).length) : undefined;
+        }
+        return catalogStatusSummary(st.catalogs[id])?.badge;
       }
       case "sourceFolder":
         return String(n.folder.sources.length);
@@ -869,7 +873,6 @@ export function DatabaseView() {
           onActivate={(n) => {
             if (n.kind === "workspace") void executeAction("db.queryWorkspace");
             else if (n.kind === "table") openTableData(n.id, n.schema, n.table.name, n.catalog);
-            else if (n.kind === "column") openTableData(n.id, n.schema, n.table, n.catalog, n.column.name);
             else if (n.kind === "source") void openConsole(n.source.id ?? "");
             else if (n.kind === "database" && n.catalog === undefined) void openConsole(n.id);
             else {

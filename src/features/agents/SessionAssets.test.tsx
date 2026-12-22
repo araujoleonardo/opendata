@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { AgentEntry, AgentTask, PullRequestSummary } from "@/bindings";
+import type { AgentEntry, AgentTask } from "@/bindings";
 import * as ipc from "@/platform/ipc";
 import * as openUrlMod from "@/platform/openUrl";
-import { SessionAssets, resetSessionAssetsCacheForTests } from "./SessionAssets";
+import { SessionAssets } from "./SessionAssets";
 import { clearDismissedAssets, extractSessionAssets, parseRemoteCoordinates } from "./sessionAssetsModel";
 import { emptyDraft } from "./composerModel";
 import { useAgents } from "./store";
@@ -202,7 +202,6 @@ describe("extractSessionAssets", () => {
 describe("SessionAssets component", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    resetSessionAssetsCacheForTests();
     clearDismissedAssets("task-1");
     useAgents.setState({ composers: new Map([["task-1", emptyDraft()]]) });
     vi.spyOn(openUrlMod, "openExternalUrl").mockResolvedValue();
@@ -212,52 +211,14 @@ describe("SessionAssets component", () => {
     vi.restoreAllMocks();
   });
 
-  it("renders PR, created Issue, Reference, and Artifact pills, enriches via ghApi, inserts into composer, and persists dismissals", async () => {
+  it("renders PR, created Issue, and Artifact pills, inserts into composer, and persists dismissals", async () => {
     vi.spyOn(ipc, "isTauri").mockReturnValue(true);
-    const branchSummary: PullRequestSummary = {
-      number: 120021,
-      title: "telemetry: register storage latency metrics",
-      author: "alex",
-      state: "merged",
-      isDraft: false,
-      headRef: "feat/session",
-      baseRef: "main",
-      createdAt: "2026-11-15T00:00:00Z",
-      updatedAt: "2026-11-15T01:00:00Z",
-      labels: [],
-      reviewDecision: "APPROVED",
-      url: "https://github.com/acme/monorepo/pull/120021",
-      additions: 10,
-      deletions: 2,
-    };
     vi.spyOn(ipc, "call").mockImplementation(async (promise) => {
       return promise;
     });
     vi.spyOn(ipc.commands, "vcsRemotes").mockResolvedValue([
       { name: "origin", url: "git@github-personal:acme/monorepo.git" },
     ] as never);
-    vi.spyOn(ipc.commands, "ghPrList").mockResolvedValue([branchSummary] as never);
-    vi.spyOn(ipc.commands, "ghApi").mockImplementation((_repo, req) => {
-      if (req.endpoint === "repos/acme/monorepo/pulls/122518") {
-        return Promise.resolve(
-          JSON.stringify({
-            title: "bench: add multi-host throughput harness",
-            state: "open",
-            draft: false,
-            merged: false,
-          }),
-        ) as never;
-      }
-      if (req.endpoint === "repos/github/copilot-cli/issues/4275") {
-        return Promise.resolve(
-          JSON.stringify({
-            title: "ACP: expose contextTier as a session config option",
-            state: "open",
-          }),
-        ) as never;
-      }
-      return Promise.resolve("{}") as never;
-    });
 
     const entries: AgentEntry[] = [
       {
@@ -272,7 +233,11 @@ describe("SessionAssets component", () => {
         kind: "execute",
         status: "completed",
         locations: [],
-        output: "",
+        output: JSON.stringify({
+          html_url: "https://github.com/acme/monorepo/pull/122518",
+          title: "bench: add multi-host throughput harness",
+          state: "open",
+        }),
         diffs: [],
       },
       {
@@ -306,20 +271,19 @@ describe("SessionAssets component", () => {
       <SessionAssets task={makeTask()} entries={entries} head="feat/session" onFocusComposer={onFocus} />,
     );
 
-    const prPill = await screen.findByRole("button", { name: "2 Pull Requests" });
+    const prPill = await screen.findByRole("button", { name: "1 Pull Request" });
     expect(prPill).toBeInTheDocument();
     // References are no longer surfaced as pills; created Issues + Artifacts are unified under Resources.
     expect(screen.queryByRole("button", { name: /Reference/ })).toBeNull();
     const resourcesPill = screen.getByRole("button", { name: "3 Resources" });
     expect(resourcesPill).toBeInTheDocument();
 
-    // Open Pull Requests popup and verify ghApi-enriched title.
+    // Open Pull Requests popup and verify title extracted from tool output.
     fireEvent.click(prPill);
     const prDialog = await screen.findByRole("dialog", { name: "Pull Requests" });
     await waitFor(() => {
       expect(within(prDialog).getByText("bench: add multi-host throughput harness")).toBeInTheDocument();
     });
-    expect(within(prDialog).getByText("telemetry: register storage latency metrics")).toBeInTheDocument();
 
     // Click PR row to open externally.
     fireEvent.click(within(prDialog).getByText("bench: add multi-host throughput harness"));
@@ -374,7 +338,6 @@ describe("SessionAssets binary file artifacts", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    resetSessionAssetsCacheForTests();
     clearDismissedAssets("task-1");
     useAgents.setState({ composers: new Map([["task-1", emptyDraft()]]) });
     vi.spyOn(ipc, "isTauri").mockReturnValue(true);
@@ -479,169 +442,5 @@ describe("SessionAssets binary file artifacts", () => {
         }),
       ),
     );
-  });
-});
-
-describe("multi-repo PR resolution", () => {
-  const execTool = (id: string, title: string): AgentEntry => ({
-    type: "tool",
-    id,
-    title,
-    kind: "execute",
-    status: "completed",
-    locations: [],
-    output: null,
-    diffs: [],
-  });
-
-  it("resolves leading cd <path> against matching repoRemotes and drops unresolvable bare numbers", () => {
-    const repoRemotes = new Map<string, string | null>([
-      ["/work/repos/Alpha", "git@github.com:other/alpha.git"],
-      ["/work/repos/checkout-api", "git@github-personal:acme/checkout-api.git"],
-      ["/work/repos/my repo", "https://github.com/acme/my-repo.git"],
-    ]);
-    const entries: AgentEntry[] = [
-      execTool(
-        "t-chained-cd",
-        'cd /work/repos/checkout-api && gh pr view 410 --json title,files,body && echo "---" && gh pr view 411 --json title,files,body',
-      ),
-      execTool("t-quoted-cd", 'cd "my repo"; gh pr view 412'),
-      execTool("t-mid-cd", "cd /work/repos/checkout-api && gh pr view 413 && cd ../Alpha && gh pr view 999"),
-      execTool("t-unknown-cd", "cd /tmp/other && gh pr view 998"),
-      execTool("t-dynamic-cd", 'cd "$TARGET" && gh pr view 997'),
-      execTool("t-bare-non-git", "gh pr view 996"),
-      execTool("t-explicit-flag", "gh pr checks 414 --repo acme/checkout-api"),
-    ];
-
-    const result = extractSessionAssets({
-      task: { cwd: "/work/repos", projectRoot: "/work/repos" },
-      entries,
-      remoteUrl: null,
-      repoRemotes,
-    });
-
-    expect(result.pullRequests.map((p) => [p.repo, p.number])).toEqual([
-      ["acme/checkout-api", 414],
-      ["acme/checkout-api", 413],
-      ["acme/my-repo", 412],
-      ["acme/checkout-api", 411],
-      ["acme/checkout-api", 410],
-    ]);
-  });
-
-  it("does not fall back to the alphabetically first sibling repo in a multi-repo parent folder", async () => {
-    vi.clearAllMocks();
-    resetSessionAssetsCacheForTests();
-    clearDismissedAssets("task-parent");
-    useAgents.setState({ composers: new Map([["task-parent", emptyDraft()]]) });
-    vi.spyOn(ipc, "isTauri").mockReturnValue(true);
-    vi.spyOn(ipc, "call").mockImplementation(async (promise) => promise);
-    vi.spyOn(openUrlMod, "openExternalUrl").mockResolvedValue();
-
-    vi.spyOn(ipc.commands, "vcsRoots").mockResolvedValue([
-      { root: "/work/repos/Alpha", kind: "git", head: "feat/unrelated" },
-      { root: "/work/repos/checkout-api", kind: "git", head: "main" },
-    ] as never);
-    const vcsRemotes = vi.spyOn(ipc.commands, "vcsRemotes").mockImplementation(((repo: string | null) => {
-      if (repo === "/work/repos/checkout-api") {
-        return Promise.resolve([{ name: "origin", url: "git@github-personal:acme/checkout-api.git" }]);
-      }
-      return Promise.resolve([{ name: "origin", url: "git@github.com:other/alpha.git" }]);
-    }) as never);
-    const ghPrList = vi.spyOn(ipc.commands, "ghPrList").mockResolvedValue([] as never);
-    const ghApi = vi.spyOn(ipc.commands, "ghApi").mockImplementation(((
-      _repo: string | null,
-      req: { endpoint: string },
-    ) => {
-      if (req.endpoint === "repos/acme/checkout-api/pulls/410") {
-        return Promise.resolve(JSON.stringify({ title: "fix(api): guard timeout", state: "closed", merged: true }));
-      }
-      if (req.endpoint === "repos/acme/checkout-api/pulls/411") {
-        return Promise.resolve(JSON.stringify({ title: "feat(api): stream metrics", state: "open", draft: false }));
-      }
-      return Promise.resolve("{}");
-    }) as never);
-
-    const entries: AgentEntry[] = [
-      execTool(
-        "t-cd-gh",
-        'cd /work/repos/checkout-api && gh pr view 410 --json title,files,body && echo "---" && gh pr view 411 --json title,files,body',
-      ),
-      execTool("t-bare", "gh pr view 999"),
-    ];
-
-    render(
-      <SessionAssets
-        task={makeTask({ id: "task-parent", cwd: "/work/repos", projectRoot: "/work/repos" })}
-        entries={entries}
-        head="feat/unrelated"
-      />,
-    );
-
-    const prPill = await screen.findByRole("button", { name: "2 Pull Requests" });
-    fireEvent.click(prPill);
-    const dialog = await screen.findByRole("dialog", { name: "Pull Requests" });
-
-    await waitFor(() => {
-      expect(within(dialog).getByText("feat(api): stream metrics")).toBeInTheDocument();
-      expect(within(dialog).getByText("fix(api): guard timeout")).toBeInTheDocument();
-    });
-    expect(within(dialog).queryByText("other/alpha")).toBeNull();
-    expect(within(dialog).queryByText("#999")).toBeNull();
-
-    expect(vcsRemotes).toHaveBeenCalledWith("/work/repos/checkout-api");
-    expect(vcsRemotes).not.toHaveBeenCalledWith(null);
-    expect(vcsRemotes).not.toHaveBeenCalledWith("/work/repos/Alpha");
-    expect(ghPrList).not.toHaveBeenCalled();
-    expect(ghApi).toHaveBeenCalledWith(
-      "/work/repos/checkout-api",
-      expect.objectContaining({ endpoint: "repos/acme/checkout-api/pulls/411" }),
-    );
-
-    fireEvent.click(within(dialog).getByText("feat(api): stream metrics"));
-    expect(openUrlMod.openExternalUrl).toHaveBeenCalledWith("https://github.com/acme/checkout-api/pull/411");
-    vi.restoreAllMocks();
-  });
-
-  it("keeps linking bare numbers as today in a single-repo window and scopes nested local sessions", async () => {
-    vi.clearAllMocks();
-    resetSessionAssetsCacheForTests();
-    clearDismissedAssets("task-single");
-    useAgents.setState({ composers: new Map([["task-single", emptyDraft()]]) });
-    vi.spyOn(ipc, "isTauri").mockReturnValue(true);
-    vi.spyOn(ipc, "call").mockImplementation(async (promise) => promise);
-
-    vi.spyOn(ipc.commands, "vcsRoots").mockResolvedValue([
-      { root: "/work/repos/checkout-api", kind: "git", head: "feat/checkout" },
-    ] as never);
-    const vcsRemotes = vi
-      .spyOn(ipc.commands, "vcsRemotes")
-      .mockResolvedValue([{ name: "origin", url: "git@github.com:acme/checkout-api.git" }] as never);
-    const ghPrList = vi.spyOn(ipc.commands, "ghPrList").mockResolvedValue([] as never);
-    vi.spyOn(ipc.commands, "ghApi").mockResolvedValue(
-      JSON.stringify({ title: "fix(api): single repo PR", state: "open", draft: false }) as never,
-    );
-
-    render(
-      <SessionAssets
-        task={makeTask({ id: "task-single", cwd: "/work/repos/checkout-api", projectRoot: "/work/repos/checkout-api" })}
-        entries={[execTool("t-single", "gh pr checks 512")]}
-        head="feat/checkout"
-      />,
-    );
-
-    const prPill = await screen.findByRole("button", { name: "1 Pull Request" });
-    fireEvent.click(prPill);
-    const dialog = await screen.findByRole("dialog", { name: "Pull Requests" });
-    await waitFor(() => {
-      expect(within(dialog).getByText("fix(api): single repo PR")).toBeInTheDocument();
-    });
-
-    expect(vcsRemotes).toHaveBeenCalledWith("/work/repos/checkout-api");
-    expect(ghPrList).toHaveBeenCalledWith(
-      "/work/repos/checkout-api",
-      expect.objectContaining({ search: "head:feat/checkout" }),
-    );
-    vi.restoreAllMocks();
   });
 });

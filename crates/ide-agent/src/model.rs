@@ -51,14 +51,6 @@ pub struct AgentCapabilities {
     #[serde(default, skip_serializing_if = "is_false")]
     #[specta(optional)]
     pub usage_limits: bool,
-    /// Audio in messages (`promptCapabilities.audio`).
-    #[serde(default, skip_serializing_if = "is_false")]
-    #[specta(optional)]
-    pub audio: bool,
-    /// Native document attachments (e.g. PDF document blocks or document blobs).
-    #[serde(default, skip_serializing_if = "is_false")]
-    #[specta(optional)]
-    pub documents: bool,
 }
 
 /// Why `AgentManager` is shutting down its live tasks.
@@ -216,10 +208,6 @@ pub struct AgentTask {
     pub usage: Option<AgentUsage>,
     /// Messages waiting for the current turn to end, oldest first.
     pub queue: Vec<AgentQueued>,
-    /// Messages sent into the running turn that the agent has not taken yet, oldest first.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[specta(optional)]
-    pub steering: Vec<AgentQueued>,
     #[serde(default)]
     pub capabilities: AgentCapabilities,
     /// When a [`AgentStatus::Limited`] task's limit resets (ms since the epoch), if the agent said.
@@ -304,10 +292,6 @@ pub struct AgentSessionStats {
     /// How many times the agent compressed the conversation (Hermes `compressionDepth`).
     #[serde(default)]
     pub compressions: u32,
-    /// The running turn's stats (tokens per second, cache hit ratio), when its agent
-    /// publishes `usage_update` samples with token counters.
-    #[serde(default)]
-    pub turn: Option<AgentTurnStats>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, Type)]
@@ -316,45 +300,6 @@ pub struct AgentTokens {
     pub input: u32,
     pub cached: u32,
     pub output: u32,
-}
-
-/// One `usage_update` the agent published: its standard fields plus the token counters
-/// an agent that sends them attaches in `_meta` (jcode's `com.jcode/tokenUsage`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct AgentSample {
-    /// Tokens in the context window (standard `used`).
-    pub used: u32,
-    /// Size of the context window (standard `size`).
-    pub size: u32,
-    #[serde(default)]
-    pub input: Option<u32>,
-    #[serde(default)]
-    pub output: Option<u32>,
-    #[serde(default)]
-    pub cache_read: Option<u32>,
-    #[serde(default)]
-    pub cache_creation: Option<u32>,
-}
-
-/// A running turn's speed and cache efficiency, derived from its `usage_update` samples.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct AgentTurnStats {
-    /// Context window use of the latest sample (standard `used`/`size`, no `_meta` needed).
-    pub context_used: u32,
-    pub context_size: u32,
-    /// `cache_read / (input + cache_read + cache_creation)` of the latest sample; `None`
-    /// when no sample carried a cache counter.
-    pub cache_hit: Option<f64>,
-    /// Output tokens per second between the two latest samples.
-    #[serde(default)]
-    pub tokens_per_s: Option<f64>,
-    /// Output tokens per second over the whole turn so far.
-    #[serde(default)]
-    pub average_tps: Option<f64>,
-    /// The latest raw sample.
-    pub sample: AgentSample,
 }
 
 /// A task the agent runs in the background while the conversation goes on.
@@ -597,16 +542,6 @@ pub struct AgentSegment {
     pub end_entry: u32,
 }
 
-/// A file staged as a read-only copy in the task's host attachment directory.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct AgentStagedAttachment {
-    pub path: IpcPath,
-    pub name: String,
-    pub size: u64,
-    pub mime_type: Option<String>,
-}
-
 /// A message to the agent: text, plus files to look at and images.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -619,29 +554,9 @@ pub struct AgentPrompt {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[specta(optional)]
     pub target_config: Vec<AgentConfigChoice>,
-    /// Promote this task to a swarm coordinator before dispatching this message.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    #[specta(optional)]
-    pub swarm: bool,
     pub text: String,
     pub files: Vec<IpcPath>,
     pub images: Vec<AgentImage>,
-    /// The file open in the editor when the message was sent. Only a hint of where the user
-    /// is looking; unlike `files`, its text is never embedded.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[specta(optional)]
-    pub editor: Option<EditorContext>,
-}
-
-/// The editor state the user's message was sent from.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct EditorContext {
-    pub path: IpcPath,
-    /// The file's tab was shown; `false` while another tab (this chat) was.
-    pub visible: bool,
-    /// The editor holds changes that are not saved to the file.
-    pub dirty: bool,
 }
 
 /// Provenance carried with a scheduled turn (`SameTask`, `Send Later`, or `/loop`), including
@@ -818,14 +733,6 @@ pub struct AgentFormOption {
     pub description: String,
 }
 
-/// A URL the agent asks the user to open out of band (ACP `elicitation/create`, URL mode).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct AgentUrlElicitation {
-    pub elicitation_id: String,
-    pub url: String,
-}
-
 /// High-level semantic category of an agent tool call for observability attribution.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -901,17 +808,6 @@ pub struct AgentToolAttribution {
     pub result_bytes: Option<u32>,
 }
 
-/// What an [`AgentEntry::Tool`] call that compacted the conversation reported.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(default, rename_all = "camelCase")]
-pub struct AgentCompaction {
-    /// Tokens in the context before and after, when the agent reported them.
-    pub pre_tokens: Option<u32>,
-    pub post_tokens: Option<u32>,
-    /// It was cancelled or cut off (the call's status is `Failed`), rather than failing itself.
-    pub stopped: bool,
-}
-
 /// Authoritative server-side record emitted by OpenIDEA's built-in `ide-mcp` server when an
 /// agent session invokes a built-in IDE tool or IDE WASM plugin MCP tool.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
@@ -968,10 +864,6 @@ pub enum AgentEntry {
         #[serde(default)]
         #[specta(optional)]
         turn_diffs: Vec<AgentToolDiff>,
-        /// What the turn this message started changed; recorded when it ended, `None` when
-        /// it touched no files (and in tasks saved before this was kept).
-        #[serde(default)]
-        turn_summary: Option<AgentTurnSummary>,
     },
     Agent {
         text: String,
@@ -1008,30 +900,18 @@ pub enum AgentEntry {
         started_ms: Option<f64>,
         #[serde(default)]
         ended_ms: Option<f64>,
-        /// The command an `execute` call runs, from its structured input with a shell wrapper
-        /// (`sh -c`, `pwsh -Command`) unwrapped; `None` when the agent gave none.
+        /// The command an `execute` call runs, from its structured input; `None` when the agent gave none.
         #[serde(default)]
         command: Option<String>,
-        /// The command line from the structured input before that unwrapping, for Copy Command
-        /// and the tooltip; `None` when the agent gave no command or it was saved before this was kept.
-        #[serde(default)]
-        raw_command: Option<Box<String>>,
         /// The purpose the agent supplied for this command.
         #[serde(default)]
         description: Option<String>,
         /// Structured provenance (MCP server/tool, skill, memory, plugin, confidence, permission wait).
         #[serde(default)]
         attribution: Option<Box<AgentToolAttribution>>,
-        /// Set on the call that stands for a compaction of the conversation.
-        #[serde(default)]
-        #[specta(optional)]
-        compaction: Option<Box<AgentCompaction>>,
     },
     Plan {
         items: Vec<AgentPlanItem>,
-        /// What the plan works toward, when the agent states it (Codex's plan explanation).
-        #[serde(default)]
-        explanation: Option<String>,
     },
     /// A subagent the agent started: its own session, whose entries are listed separately.
     Subagent {
@@ -1076,30 +956,11 @@ pub enum AgentEntry {
         /// field name to its values, `decline`, or nothing to cancel.
         #[serde(default)]
         form: Option<AgentForm>,
-        /// Set when the agent asks the user to open an external URL out of band (ACP URL elicitation);
-        /// answered with `accept`, `decline`, or nothing to cancel.
-        #[serde(default)]
-        url_elicitation: Option<AgentUrlElicitation>,
         /// Name of the chosen option, or `None` while pending. Cancelled requests read "Cancelled".
         chosen: Option<String>,
     },
-    /// An informational notice from the agent (ACP `notice` update), shown as a muted row.
-    Notice {
-        title: String,
-        description: String,
-        /// `info` today; `warning`/`error` if an agent sends them.
-        severity: String,
-        /// Extension payloads the agent attached (e.g. jcode's cache and memory notices).
-        #[serde(default)]
-        #[specta(optional, type = Option<specta_typescript::Unknown>)]
-        meta: Option<serde_json::Value>,
-    },
     Error {
         message: String,
-        /// A notice the agent reported (a config warning) rather than a failure.
-        #[serde(default)]
-        #[specta(optional)]
-        warning: bool,
     },
 }
 
@@ -1136,15 +997,9 @@ pub struct AgentProvider {
     /// The built-in agent this one is an instance of.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base: Option<String>,
-    /// The logo its agent file or the ACP Registry gives it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub icon: Option<AgentIcon>,
     /// A built-in agent, of which another instance can be added.
     #[serde(default)]
     pub can_duplicate: bool,
-    /// It takes model IDs it doesn't list, so one can be typed in.
-    #[serde(default)]
-    pub accepts_any_model: bool,
     /// Environment variables it starts with (from its agent file).
     pub env: BTreeMap<String, String>,
     /// Settings (models, modes…) the agent offered last time it ran; empty before its first session.
@@ -1155,20 +1010,6 @@ pub struct AgentProvider {
     /// Slash commands it offered last time.
     pub commands: Vec<AgentCommand>,
     pub source: AgentSource,
-}
-
-/// An agent's own logo. Images are `data:` or HTTPS URLs, to be shown only as an `<img>`.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct AgentIcon {
-    /// The files its own agent file names (`icon`, `iconDark`).
-    pub file: Option<String>,
-    pub file_dark: Option<String>,
-    /// The images in those files; `None` for one that cannot be used.
-    pub url: Option<String>,
-    pub url_dark: Option<String>,
-    /// The ACP Registry's single-colour icon, drawn in black.
-    pub registry_url: Option<String>,
 }
 
 /// The installs of a built-in agent's CLI that its Executable setting offers, and how to
@@ -1388,16 +1229,6 @@ pub struct AgentCommit {
     pub files: Vec<AgentChange>,
 }
 
-/// What one turn changed, recorded when it ends: how many files, and the lines it added
-/// and removed among them.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct AgentTurnSummary {
-    pub files: u32,
-    pub added: u32,
-    pub removed: u32,
-}
-
 /// Which comparison a rollback of the task's changes uses.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -1420,18 +1251,6 @@ pub struct AgentChanges {
     /// Commits from the task's start (exclusive) to `HEAD` (inclusive), newest first. Empty
     /// for tasks working in the project's own checkout.
     pub commits: Vec<AgentCommit>,
-}
-
-/// A file recorded as edited by a task from its own history, independent of Git status or checkpoint expiry.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct AgentRecordedChange {
-    pub path: IpcPath,
-    pub rel_path: String,
-    pub added: u32,
-    pub removed: u32,
-    /// True when the file's pre-task content is still available to view or diff.
-    pub has_before: bool,
 }
 
 /// Authoritative choices for new tasks, independent of any running session's settings.
@@ -1543,23 +1362,6 @@ pub enum AgentEvent {
         task: String,
         event_id: String,
         reason: AgentAttentionReason,
-    },
-    /// A transient notice from the agent (`session/update` with `sessionUpdate: "notice"`).
-    Notice {
-        task: String,
-        severity: String,
-        title: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[specta(optional)]
-        description: Option<String>,
-    },
-    /// A subagent session's running turn stats (tokens per second, cache hit, context
-    /// usage), each time its `usage_update` samples move. The task's own session reports
-    /// them inside its `Task` event instead.
-    TurnStats {
-        task: String,
-        session: Option<String>,
-        stats: Box<AgentTurnStats>,
     },
 }
 
@@ -2441,13 +2243,6 @@ pub struct CustomAgentInput {
     pub args: Vec<String>,
     #[serde(default)]
     pub env: BTreeMap<String, String>,
-    /// SVG or PNG files on the machine that runs the agent, shown as its logo.
-    #[serde(default)]
-    #[specta(optional)]
-    pub icon: Option<String>,
-    #[serde(default)]
-    #[specta(optional)]
-    pub icon_dark: Option<String>,
 }
 
 /// What importing one entry of a JetBrains `acp.json` file did.

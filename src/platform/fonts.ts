@@ -34,31 +34,7 @@ const familyName = (family: string) => family.trim().replace(/^"(.*)"$/, "$1");
 // reflow automatically and canvas consumers await the same promise below.
 const userFonts = new Map<string, { alias: string; loaded: Promise<void> }>();
 let nextUserFontId = 0;
-/**
- * Whether `user_font_data` runs on a paired remote desktop (`null` on desktop, which keeps the
- * local macOS-only WKWebView workaround; `true`/`false` on phone clients based on capability).
- */
-let remoteUserFonts: boolean | null = null;
-let remoteFontSource: { id: string; enabled: boolean } | null = null;
-
-/**
- * Configures remote user-font loading for clients backed by a paired desktop (e.g. the phone
- * app). Switching `source` (desktop id) clears cached remote aliases and catalog state.
- */
-export function setRemoteUserFonts(enabled: boolean, source?: string): void {
-  remoteUserFonts = enabled;
-  if (source === undefined) return;
-  const switched = remoteFontSource && (remoteFontSource.id !== source || remoteFontSource.enabled !== enabled);
-  remoteFontSource = { id: source, enabled };
-  if (switched) {
-    userFonts.clear();
-    installedFamilies = null;
-    discoveredNerdFonts = [];
-    monoInstalled = null;
-  }
-}
-
-const canLoadUserFonts = () => (remoteUserFonts !== null ? remoteUserFonts : guessOs() === "macos");
+const canLoadUserFonts = () => guessOs() === "macos";
 
 const isTransientFontError = (error: unknown): boolean =>
   typeof error === "object" &&
@@ -159,7 +135,6 @@ export function familyFaces(family: string): readonly string[] {
   const bundled = BUNDLED_FACES.get(name.toLowerCase());
   if (bundled) return bundled;
   if (!name || !isTauri() || !canLoadUserFonts() || typeof FontFace === "undefined") return [quoteFontFamily(name)];
-  if (remoteUserFonts && familyMissing(name)) return [quoteFontFamily(name)];
   const key = name.toLowerCase();
   let entry = userFonts.get(key);
   if (!entry) {
@@ -262,12 +237,6 @@ export function discoverNerdFonts(installed: readonly string[]): void {
 
 /** Installed Nerd Fonts, resolved like any family, for prompt-theme icons (powerlevel10k, starship). */
 export function nerdFontFaces(): string[] {
-  if (remoteUserFonts) {
-    // Wait for the desktop's catalog and transfer at most one installed Nerd Font over the link.
-    if (!installedFamilies) return NERD_FONTS.map(quoteFontFamily);
-    const pick = [...NERD_FONTS, ...discoveredNerdFonts].find((name) => installedFamilies!.has(name.toLowerCase()));
-    return pick ? [...familyFaces(pick)] : [];
-  }
   return [...NERD_FONTS, ...discoveredNerdFonts].flatMap(familyFaces);
 }
 
@@ -278,7 +247,6 @@ export function nerdFontFaces(): string[] {
  * A family outside the known list fills in from the same discovery, Propo first.
  */
 export function uiIconFaces(installed?: readonly string[]): string[] {
-  if (remoteUserFonts) return nerdFontFaces();
   if (!installed) return UI_NERD_FONTS.flatMap(familyFaces);
   const names = new Set(installed.map((name) => name.toLowerCase()));
   const family = UI_NERD_FONTS.find((name) => names.has(name.toLowerCase()));

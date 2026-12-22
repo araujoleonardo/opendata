@@ -6,8 +6,7 @@
  *   documented symbol's package, predeclared names (`string`, `error`…) in `builtin`.
  * Only a unique exact match counts: nothing is guessed from the name alone.
  */
-import { Channel } from "@tauri-apps/api/core";
-import { call, commands, nextRequestId, type LibraryGroup, type WorkspaceSymbol } from "@/platform/ipc";
+import type { WorkspaceSymbol } from "@/platform/ipc";
 import { symbols, unique, type DocTarget } from "./symbols";
 import { dirname } from "@/platform/project";
 import { readFileLines } from "../files";
@@ -102,10 +101,7 @@ async function importsOf(path: string | null): Promise<Map<string, string>> {
 }
 
 async function goSourceRoot(): Promise<string | null> {
-  const groups = await call(commands.sdkProjectLibraries(nextRequestId(), new Channel<LibraryGroup[]>())).catch(
-    () => [],
-  );
-  return groups.find((g) => g.kind === "go")?.roots[0]?.path ?? null;
+  return null;
 }
 
 /** A predeclared name's declaration in `$GOROOT/src/builtin/builtin.go`. */

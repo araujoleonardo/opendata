@@ -7,7 +7,6 @@ import { registerActions } from "@/platform/actions";
 import { choosePath } from "@/platform/choosePath";
 import { getContext } from "@/platform/context";
 import { call, commands, isTauri } from "@/platform/ipc";
-import { isRemoteWindow } from "@/platform/remote";
 import { isVirtualUri } from "@/platform/virtualDocs";
 import {
   maybeEditorService,
@@ -176,7 +175,7 @@ const DIRECTORY_SETTERS: [id: string, title: string, setter: DirectoryOperationS
 ];
 
 async function pickDirectory(near: string): Promise<string | null> {
-  if (isRemoteWindow() || !isTauri()) {
+  if (!isTauri()) {
     const picked = await promptText({ title: "Compare With", label: "Directory path", initial: near, mono: true });
     return picked?.value ?? null;
   }
@@ -196,11 +195,11 @@ export function registerCompareActions(): () => void {
       when: "projectOpen",
       hidden: true,
       run: ({ arg }) => {
-        const data = arg as (DiffData & { preview?: boolean; focus?: boolean }) | undefined;
+        const data = arg as (DiffData & { preview?: boolean }) | undefined;
         if (!data || typeof data.path !== "string" || !data.left || !data.right) return;
         if (data.preview !== true) return openDiff(data);
-        const { preview, focus, ...diff } = data;
-        return openDiff(diff, { preview, focus });
+        const { preview, ...diff } = data;
+        return openDiff(diff, { preview });
       },
     },
     {

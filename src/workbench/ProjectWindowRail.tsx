@@ -3,8 +3,7 @@ import clsx from "clsx";
 import { executeAction } from "@/platform/actions";
 import { useTx } from "@/platform/i18n";
 import type { WindowTab } from "@/platform/ipc";
-import { basename, useProject } from "@/platform/project";
-import { parseRemoteLocation, targetName } from "@/platform/remote";
+import { useProject } from "@/platform/project";
 import { useWindowGroup } from "@/platform/windowGroups";
 import { showContextMenu, tooltipAttrs } from "@/ui";
 import { notifications } from "./contributions";
@@ -12,15 +11,9 @@ import { ProjectAvatar } from "./ProjectBadge";
 import { subscribeTabColors, tabColorOverride, tabColorVars, tabColorsVersion } from "./tabColors";
 import styles from "./ProjectWindowRail.module.css";
 
-const REMOTE_KIND_LABEL = { ssh: "SSH", wsl: "WSL", devContainer: "Dev Container", iroh: "P2P" } as const;
-
-/** The project window's tooltip: its path, or where a remote workspace points. */
-function tabTooltip(tab: WindowTab, sleepingLabel: string): string {
-  const remote = tab.root ? parseRemoteLocation(tab.root) : null;
-  const base = !remote
-    ? (tab.root ?? tab.name)
-    : `${REMOTE_KIND_LABEL[remote.target.kind]}: ${tab.remoteHost || targetName(remote.target)} — ${remote.path}`;
-  return tab.dormant ? `${base} (${sleepingLabel})` : base;
+/** The project window's tooltip: its path. */
+function tabTooltip(tab: WindowTab): string {
+  return tab.root ?? tab.name;
 }
 
 function run(work: Promise<unknown>) {
@@ -47,24 +40,16 @@ export function ProjectWindowRail({ showNames }: { showNames: boolean }) {
   return (
     <div className={styles.rail} role="group" aria-label={tx("Project windows")}>
       {tabs.map((tab, index) => {
-        const remote = tab.root ? parseRemoteLocation(tab.root) : null;
-        const colorName = remote ? basename(remote.path) || tab.name : tab.name;
         return (
           <button
             key={tab.label}
             type="button"
-            className={clsx(
-              styles.button,
-              showNames && styles.named,
-              tab.current && styles.current,
-              tab.dormant && styles.dormant,
-            )}
+            className={clsx(styles.button, showNames && styles.named, tab.current && styles.current)}
             aria-label={tab.name}
             aria-current={tab.current ? "true" : undefined}
             data-project-window={tab.label}
-            data-dormant={tab.dormant ? "" : undefined}
             data-tooltip-stripe="left"
-            {...tooltipAttrs(tabTooltip(tab, tx("Sleeping")), undefined, true)}
+            {...tooltipAttrs(tabTooltip(tab), undefined, true)}
             onClick={(e) => {
               // Mouse clicks leave focus in the outgoing window; it would resurface on return.
               if (e.detail > 0) e.currentTarget.blur();
@@ -82,14 +67,6 @@ export function ProjectWindowRail({ showNames }: { showNames: boolean }) {
                   run: () => executeAction("window.setTabColor", tab.label),
                 },
                 { kind: "separator" },
-                ...(!tab.current && !tab.dormant && !remote
-                  ? [
-                      {
-                        label: tx("Hibernate Tab"),
-                        run: () => executeAction("window.hibernateTab", tab.label),
-                      },
-                    ]
-                  : []),
                 {
                   label: "Close Tab",
                   run: () => executeAction("window.closeTab", tab.label),
@@ -113,7 +90,7 @@ export function ProjectWindowRail({ showNames }: { showNames: boolean }) {
           >
             <span
               className={styles.badge}
-              style={tabColorVars(colorName, tab.root ? tabColorOverride(tab.root) : null)}
+              style={tabColorVars(tab.name, tab.root ? tabColorOverride(tab.root) : null)}
               aria-hidden="true"
             >
               <ProjectAvatar name={tab.name} root={tab.root} />

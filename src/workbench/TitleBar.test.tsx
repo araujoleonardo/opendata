@@ -9,10 +9,9 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { registerActions } from "@/platform/actions";
 import { setContext } from "@/platform/context";
-import { commands, type ProjectInfo, type RemoteTarget, type Settings } from "@/platform/ipc";
+import { commands, type ProjectInfo, type Settings } from "@/platform/ipc";
 import { useProject } from "@/platform/project";
 import { usePlatform } from "@/platform/platformInfo";
-import { useRemote } from "@/platform/remote";
 import { useThemeOverride } from "./theme";
 import { customizeToolbarItems, gearMenuItems, TitleBar } from "./TitleBar";
 
@@ -24,15 +23,11 @@ afterEach(() => {
 });
 
 describe("title bar gear menu", () => {
-  it("places mobile pairing after Plugins and before the quick switches", () => {
+  it("shows settings and quick switches in the database toolbar gear", () => {
     const items = gearMenuItems("dark", "intellij-macos", ["Mine"]);
     expect(items.map((i) => ("action" in i ? i.action : "label" in i ? i.label : i.kind))).toEqual([
-      "runAnything.show",
-      "separator",
-      "file.projectStructure",
       "file.settings",
       "plugins.settings",
-      "mobile.pair",
       "separator",
       "Theme",
       "Keymap",
@@ -43,13 +38,13 @@ describe("title bar gear menu", () => {
       "app.checkForUpdates",
     ]);
     type Sub = { submenu: Array<{ label?: string; checked?: boolean; action?: string }> };
-    const theme = (items[7] as Sub).submenu;
+    const theme = (items[3] as Sub).submenu;
     expect(theme.filter((i) => i.checked).map((i) => i.label)).toEqual(["Islands Dark"]);
-    const keymap = (items[8] as Sub).submenu;
+    const keymap = (items[4] as Sub).submenu;
     expect(keymap.map((i) => i.label)).toContain("Mine");
     expect(keymap.filter((i) => i.checked).map((i) => i.label)).toEqual(["macOS"]);
     // View Mode only switches the existing modes.
-    expect((items[9] as Sub).submenu.map((i) => i.action)).toEqual([
+    expect((items[5] as Sub).submenu.map((i) => i.action)).toEqual([
       "editor.toggleZen",
       "view.toggleZenMode",
       "window.toggleFullScreen",
@@ -106,110 +101,36 @@ describe("project widget while a project opens", () => {
       render(<TitleBar />);
       const button = screen.getByRole("button", { name: "new-project" });
       expect(button).toBeInTheDocument();
-      expect(button.querySelector("[data-project-widget-icon]")?.hasAttribute("data-remote-badge")).toBe(false);
     } finally {
       useProject.setState(saved);
     }
   });
 
-  it("shows the remote corner badge while opening a remote project", () => {
+  it("shows a local project without a badge icon, and the opening path over the open project", () => {
     const savedProject = useProject.getState();
-    const savedRemote = useRemote.getState();
-    useProject.setState({ project: null, openingPath: "ssh://devbox/home/coder/git/openidea_all" });
-    useRemote.setState({ session: null });
-    try {
-      render(<TitleBar />);
-      const button = screen.getByRole("button", { name: "openidea_all" });
-      const icon = button.querySelector("[data-project-widget-icon]")!;
-      expect(icon).toHaveAttribute("data-remote-badge", "");
-      expect(icon.querySelector("svg")).not.toBeNull();
-      expect(button).toHaveAttribute("data-tooltip", "SSH: devbox — /home/coder/git/openidea_all");
-    } finally {
-      useProject.setState(savedProject);
-      useRemote.setState(savedRemote);
-    }
-  });
-});
-
-describe("project widget remote badge", () => {
-  const remoteProject = {
-    root: "/home/coder/git/openidea_all",
-    name: "openidea_all",
-    displayName: "openidea_all",
-    settings: {} as Settings,
-  } as ProjectInfo;
-
-  it.each<{ target: RemoteTarget; expectedTooltip: string }>([
-    { target: { kind: "ssh", config: "devbox" }, expectedTooltip: "SSH: devbox — /home/coder/git/openidea_all" },
-    {
-      target: { kind: "wsl", distro: "Ubuntu-24.04" },
-      expectedTooltip: "WSL: Ubuntu-24.04 — /home/coder/git/openidea_all",
-    },
-    {
-      target: { kind: "devContainer", folder: "/work/app", config: "" },
-      expectedTooltip: "Dev Container: /work/app — /home/coder/git/openidea_all",
-    },
-  ])("shows the remote badge and tooltip for an open $target.kind project", ({ target, expectedTooltip }) => {
-    const savedProject = useProject.getState();
-    const savedRemote = useRemote.getState();
-    useProject.setState({ project: remoteProject, openingPath: null });
-    useRemote.setState({
-      session: {
-        target,
-        root: remoteProject.root,
-        host: "dev@devbox:22",
-        os: "linux",
-        commands: [],
-        idlePolicy: null,
-      },
-    });
-    try {
-      render(<TitleBar />);
-      const button = screen.getByRole("button", { name: "openidea_all" });
-      const icon = button.querySelector("[data-project-widget-icon]")!;
-      expect(icon).toHaveAttribute("data-remote-badge", "");
-      expect(icon.querySelector("svg")).not.toBeNull();
-      expect(button).toHaveAttribute("data-tooltip", expectedTooltip);
-    } finally {
-      useProject.setState(savedProject);
-      useRemote.setState(savedRemote);
-    }
-  });
-
-  it("omits the remote badge for a local project and when switching from remote to a local project", () => {
-    const savedProject = useProject.getState();
-    const savedRemote = useRemote.getState();
-    useProject.setState({
-      project: { ...remoteProject, root: "/Users/me/git/openidea_all" },
-      openingPath: null,
-    });
-    useRemote.setState({ session: null });
+    const project = {
+      root: "/Users/me/git/openidea_all",
+      name: "openidea_all",
+      displayName: "openidea_all",
+      settings: {} as Settings,
+    } as ProjectInfo;
+    useProject.setState({ project, openingPath: null });
     try {
       const { rerender } = render(<TitleBar />);
-      let button = screen.getByRole("button", { name: "openidea_all" });
-      expect(button.querySelector("[data-project-widget-icon]")?.hasAttribute("data-remote-badge")).toBe(false);
+      const button = screen.getByRole("button", { name: "openidea_all" });
+      expect(button).toHaveAttribute("data-tooltip", "/Users/me/git/openidea_all");
       expect(button.querySelector("[data-project-widget-icon] svg")).toBeNull();
 
-      // While opening a local folder from a remote window, the local openingPath takes precedence.
       act(() => {
-        useRemote.setState({
-          session: {
-            target: { kind: "ssh", config: "devbox" },
-            root: remoteProject.root,
-            host: "dev@devbox:22",
-            os: "linux",
-            commands: [],
-            idlePolicy: null,
-          },
-        });
-        useProject.setState({ project: remoteProject, openingPath: "/Users/me/git/local-repo" });
+        useProject.setState({ project, openingPath: "/Users/me/git/local-repo" });
       });
       rerender(<TitleBar />);
-      button = screen.getByRole("button", { name: "local-repo" });
-      expect(button.querySelector("[data-project-widget-icon]")?.hasAttribute("data-remote-badge")).toBe(false);
+      expect(screen.getByRole("button", { name: "local-repo" })).toHaveAttribute(
+        "data-tooltip",
+        "/Users/me/git/local-repo",
+      );
     } finally {
       useProject.setState(savedProject);
-      useRemote.setState(savedRemote);
     }
   });
 });
@@ -304,7 +225,7 @@ describe("merged title bar menu", () => {
         expect(!!screen.queryByRole("menubar")).toBe(os !== "macos");
         expect(screen.queryByRole("button", { name: "Main Menu" })).toBeNull();
         if (os !== "macos") fireEvent.click(screen.getByRole("menuitem", { name: "File" }));
-        expect(screen.getByRole("button", { name: "OpenIDEA" })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "OpenData" })).toBeInTheDocument();
         fireEvent.click(screen.getByRole("button", { name: "IDE and Project Settings" }));
         expect(await screen.findByRole("menu", { name: "IDE and Project Settings" })).toBeInTheDocument();
       } finally {
@@ -316,7 +237,7 @@ describe("merged title bar menu", () => {
   );
 });
 
-it("puts the main menu in the window header above the toolbar with the Separate toolbar style", async () => {
+it("puts the main menu in its own row below the title bar with the Separate toolbar style", async () => {
   const savedPlatform = usePlatform.getState();
   const savedProject = useProject.getState();
   const model = vi
@@ -330,12 +251,8 @@ it("puts the main menu in the window header above the toolbar with the Separate 
     const header = container.querySelector("header")!;
     const menubar = screen.getByRole("menubar");
     expect(header.contains(menubar)).toBe(false);
-    const row = header.previousElementSibling!;
-    expect(row.contains(menubar)).toBe(true);
+    expect(header.nextElementSibling?.contains(menubar)).toBe(true);
     expect(screen.queryByRole("button", { name: "Main Menu" })).toBeNull();
-    // The caption buttons stay in the window's top row.
-    expect(row.lastElementChild?.getAttribute("data-captions")).toBe("right");
-    expect(header.querySelector("[data-captions]")).toBeNull();
   } finally {
     usePlatform.setState(savedPlatform);
     useProject.setState(savedProject);

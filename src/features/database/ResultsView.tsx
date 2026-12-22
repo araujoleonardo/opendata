@@ -15,33 +15,26 @@ import {
   type MouseEvent,
   type ReactNode,
 } from "react";
+import { useFormFactor } from "@/platform/formFactor";
 import clsx from "clsx";
 import { useShallow } from "zustand/react/shallow";
 import { basename } from "@/platform/project";
 import { call, commands, type DbPlanNode, type DbQueryResult } from "@/platform/ipc";
-import { formatBinding, hostBinding, shortcutLabel } from "@/platform/keymap";
+import { shortcutLabel } from "@/platform/keymap";
 import { setContext } from "@/platform/context";
 import { EmptyState, Icon, IconButton, Select, Spinner, Tabs, Tree, showContextMenu, T, Toolbar } from "@/ui";
 import { notifications } from "@/workbench/contributions";
-import { ToolWindowContentTabs } from "@/workbench/toolwindows/ToolWindows";
+import { ToolWindowContentTabs, ToolWindowHeader, useOwnToolWindowHeader } from "@/workbench/toolwindows/ToolWindows";
 import { ChartView } from "./ChartView";
 import { ColumnsPopup } from "./ColumnsPopup";
 import { cellOf, cutLength, hasCutCells, loadCells, loadPage, rowsOf, useCutCells } from "./cutCells";
-import {
-  TableColoringMenu,
-  DataView,
-  ExtractorSelect,
-  PanelToggle,
-  copyFormatOf,
-  exportMenu,
-  type DataPanel,
-} from "./DataView";
+import { DataView, ExtractorSelect, PanelToggle, copyFormatOf, exportMenu, type DataPanel } from "./DataView";
 import { queryTable, type ExportData, type ExportFormat } from "./export";
 import {
   buildRowEdits,
+  canCompareOriginal,
   emptyEdits,
   hasEdits,
-  duplicateRows,
   revertRows,
   rowsHaveEdits,
   splitTarget,
@@ -63,7 +56,6 @@ import { nameMatcher } from "./sql/dialect";
 import {
   OUTPUT_TAB,
   activeResultFor,
-  cancelConsole,
   resultsFor,
   selectResult,
   clearOutput,
@@ -437,14 +429,6 @@ export function Result({ tab, onClose }: { tab: ResultTab; onClose?: () => void 
     });
 
   const addRow = () => setEdits((e) => ({ ...e, inserts: [...e.inserts, new Map()] }));
-  // Duplicate Row selects the first copy, scrolling to it: the copies go to the end of the page.
-  const [revealCell, setRevealCell] = useState<{ row: number; col: number } | null>(null);
-  const duplicateSelected = (rows: number[]) => {
-    const copy = resultNames.flatMap((name, index) => (sources[index] && !pk?.includes(name) ? [{ name, index }] : []));
-    if (!rows.length) return;
-    setRevealCell({ row: loaded + edits.inserts.length, col: copy[0]?.index ?? 0 });
-    setEdits((e) => duplicateRows(e, rows, copy, value));
-  };
   const restoreRows = (rows: number[]) =>
     setEdits((e) => ({ ...e, deletes: new Set([...e.deletes].filter((d) => !rows.includes(d))) }));
 
@@ -462,7 +446,17 @@ export function Result({ tab, onClose }: { tab: ResultTab; onClose?: () => void 
         pk.map((name) => ({ row, col: resultNames.indexOf(name) })).filter((c) => cutLength(r, c.row, c.col) !== null),
       );
       if (keyCells.length) await loadCells(tab, keyCells);
-      const list = buildRowEdits(resultNames, rowsOf(r), pk, edits);
+      const list = buildRowEdits(
+        resultNames,
+        rowsOf(r),
+        pk,
+        edits,
+        (row, col) =>
+          cutLength(r, row, col) === null &&
+          sources[col] === resultNames[col] &&
+          canCompareOriginal(driver, gridColumns[col]?.type ?? "") &&
+          (!r.columns[col]?.typeName || canCompareOriginal(driver, r.columns[col]!.typeName)),
+      );
       // The Output log shows what the submit is about to change.
       const kindOf = (column: string) =>
         literalKind(driver, r.columns[resultNames.indexOf(column)]?.typeName ?? "", false);
@@ -519,24 +513,6 @@ export function Result({ tab, onClose }: { tab: ResultTab; onClose?: () => void 
 
   // Submit / Revert / Go to Column (⌘↩ / ⌥⌘Z / ⌘F12) reach the latest state through the handle, as in the table editor.
   const canSubmit = editable && dirty && !busy;
-  const rowsEditable = editable && !busy && view === "table";
-  // As in IDEA, rows already marked for deletion cannot be deleted again.
-  const canDeleteRows = useCallback(
-    (rows: number[]) => rowsEditable && rows.length > 0 && !rows.every((row) => edits.deletes.has(row)),
-    [rowsEditable, edits.deletes],
-  );
-  // The grid's selected rows, read by the Delete Rows button. Only whether they can be deleted is state, so moving the
-  // selection re-renders the result only when the button turns on or off. The grid reports the rows again when this
-  // callback changes, which is when the rule does.
-  const selectedRows = useRef<number[]>([]);
-  const [canDeleteSelected, setCanDeleteSelected] = useState(false);
-  const onSelectedRowsChange = useCallback(
-    (rows: number[]) => {
-      selectedRows.current = rows;
-      setCanDeleteSelected(canDeleteRows(rows));
-    },
-    [canDeleteRows],
-  );
   const viewRef = useRef<HTMLDivElement>(null);
   const handleRef = useRef<TableEditorHandle>({
     dirty: false,
@@ -560,6 +536,7 @@ export function Result({ tab, onClose }: { tab: ResultTab; onClose?: () => void 
       if (view === "table" && rect) setColumnsAt({ x: rect.left + rect.width / 2, y: rect.top + 48 });
     };
     const pager = r ? pagerOf(tab) : null;
+    const rowsEditable = editable && !busy && view === "table";
     handle.commands = pager
       ? {
           reload: { enabled: () => !busy, run: rerun },
@@ -568,7 +545,6 @@ export function Result({ tab, onClose }: { tab: ResultTab; onClose?: () => void 
           nextPage: { enabled: () => pager.canNext, run: () => pager.go(pager.page + 1) },
           lastPage: { enabled: () => pager.canLast, run: () => void pager.goLast() },
           addRow: { enabled: () => editable && !busy, run: addRow },
-          duplicateRows: { enabled: (rows) => rowsEditable && rows.length > 0, run: duplicateSelected },
           exportData: {
             enabled: () => true,
             run: () => {
@@ -576,7 +552,7 @@ export function Result({ tab, onClose }: { tab: ResultTab; onClose?: () => void 
               if (rect) void showExport({ x: rect.left, y: rect.bottom });
             },
           },
-          deleteRows: { enabled: canDeleteRows, run: deleteRows },
+          deleteRows: { enabled: (rows) => rowsEditable && rows.length > 0, run: deleteRows },
           restoreRows: {
             enabled: (rows) => rowsEditable && rows.some((row) => edits.deletes.has(row)),
             run: restoreRows,
@@ -643,14 +619,6 @@ export function Result({ tab, onClose }: { tab: ResultTab; onClose?: () => void 
               disabled={busy}
               onClick={addRow}
             />
-            {/* After Add Row, as in IDEA's data editor toolbar. */}
-            <IconButton
-              icon="minus"
-              title="Delete Rows"
-              shortcut={shortcutLabel("db.deleteRows")}
-              disabled={!canDeleteSelected}
-              onClick={() => deleteRows(selectedRows.current)}
-            />
             <IconButton
               icon="revert"
               title="Revert"
@@ -678,7 +646,6 @@ export function Result({ tab, onClose }: { tab: ResultTab; onClose?: () => void 
           onClick={(e) => void showExport({ x: e.clientX, y: e.clientY })}
         />
         {view === "table" && <PanelToggle panel={panel} onChange={setPanel} />}
-        {view === "table" && <TableColoringMenu />}
         {onClose && <IconButton icon="close" title="Close" onClick={onClose} />}
       </Toolbar>
       {view === "chart" ? (
@@ -703,7 +670,6 @@ export function Result({ tab, onClose }: { tab: ResultTab; onClose?: () => void 
               loadFull={loadFull}
               panel={panel}
               onPanelChange={setPanel}
-              onSelectedRowsChange={onSelectedRowsChange}
               copyFormat={copyFormatOf(extractor)}
               extractor={{ value: extractor, onChange: setExtractor, table: exportSource }}
               searchOpen={searchOpen}
@@ -717,15 +683,13 @@ export function Result({ tab, onClose }: { tab: ResultTab; onClose?: () => void 
               onEdit={onEdit}
               onResetCell={onResetCell}
               revealColumn={revealColumn}
-              revealCell={revealCell}
               rowMenu={(rows) =>
                 editable && !busy
                   ? [
-                      { kind: "action", action: "db.duplicateRows", arg: { rows, editor: handleRef.current } },
                       {
                         kind: "action",
                         action: "db.deleteRows",
-                        icon: "minus",
+                        icon: "trash",
                         arg: { rows, editor: handleRef.current },
                       },
                       { kind: "action", action: "db.restoreRows", arg: { rows, editor: handleRef.current } },
@@ -886,7 +850,6 @@ function useLatestExecution(path?: string): [string, ConsoleExecution] | undefin
 
 function ExecutingBar({ path, execution }: { path: string; execution: ConsoleExecution }) {
   const startedAt = execution.active?.startedAt ?? execution.startedAt;
-  const canStop = useDatabase((s) => path in s.running);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 100);
@@ -908,7 +871,6 @@ function ExecutingBar({ path, execution }: { path: string; execution: ConsoleExe
         {label}
       </span>
       <span className={styles.executingTime}>{formatElapsed(Math.max(0, now - startedAt))}</span>
-      {canStop && <IconButton icon="stop" title="Stop" tone="danger" onClick={() => cancelConsole(path)} />}
     </div>
   );
 }
@@ -918,6 +880,9 @@ export function ResultsView() {
 }
 
 export function ResultsContent({ path, clientSelector }: { path?: string; clientSelector?: ReactNode }) {
+  const phone = useFormFactor((s) => s.formFactor === "phone");
+  const inlineHeader = !!clientSelector && !phone;
+  useOwnToolWindowHeader(inlineHeader);
   const results = useDatabase(useShallow((s) => resultsFor(s, path)));
   const execution = useLatestExecution(path);
   const active = useDatabase((s) => activeResultFor(s, path));
@@ -956,13 +921,43 @@ export function ResultsContent({ path, clientSelector }: { path?: string; client
   if (path === undefined && !results.length && !hasOutput)
     return (
       <EmptyState title="No results">
-        {tx`Execute a statement in a query console with ${shortcutLabel("db.execute") ?? formatBinding(hostBinding("Meta+Enter"))}.`}
+        <T>Execute a statement in a query console with ⌘↩.</T>
       </EmptyState>
     );
   const tab = results.find((r) => r.id === active);
+  const clientControls = clientSelector && <div className={styles.outputClientControls}>{clientSelector}</div>;
+  const tabs = (
+    <Tabs
+      className={styles.resultTabs}
+      variant="compact"
+      aria-label="Results"
+      activeId={tab ? String(tab.id) : String(OUTPUT_TAB)}
+      panelIdPrefix={tabPrefix}
+      focusContent={focusContent}
+      onSelect={(id) => selectResult(Number(id), path)}
+      onClose={(id) => closeResult(Number(id))}
+      onTogglePin={(id) => {
+        const r = results.find((r) => r.id === Number(id));
+        if (r) pinResult(r.id, !r.pinned);
+      }}
+      onContextMenu={tabMenu}
+      items={[
+        { id: String(OUTPUT_TAB), label: "Output", icon: "db-console", closable: false },
+        ...results.map((r) => ({
+          id: String(r.id),
+          label: r.title,
+          verbatim: true,
+          icon: r.plan ? "db-plan" : "db-table",
+          closable: true,
+          pinned: r.pinned,
+          tooltip: r.outcome.statement.text,
+        })),
+      ]}
+    />
+  );
   return (
     <div
-      className={styles.view}
+      className={clsx(styles.view, clientSelector && styles.outputPanel)}
       data-focus-scope=""
       data-database-results=""
       data-database-results-path={path}
@@ -979,38 +974,19 @@ export function ResultsContent({ path, clientSelector }: { path?: string; client
         );
       }}
     >
-      <ToolWindowContentTabs>
-        <div className={clientSelector ? styles.outputStrip : undefined}>
-          {clientSelector}
-          <Tabs
-            className={styles.resultTabs}
-            variant="compact"
-            aria-label="Results"
-            activeId={tab ? String(tab.id) : String(OUTPUT_TAB)}
-            panelIdPrefix={tabPrefix}
-            focusContent={focusContent}
-            onSelect={(id) => selectResult(Number(id), path)}
-            onClose={(id) => closeResult(Number(id))}
-            onTogglePin={(id) => {
-              const r = results.find((r) => r.id === Number(id));
-              if (r) pinResult(r.id, !r.pinned);
-            }}
-            onContextMenu={tabMenu}
-            items={[
-              { id: String(OUTPUT_TAB), label: "Output", icon: "db-console", closable: false },
-              ...results.map((r) => ({
-                id: String(r.id),
-                label: r.title,
-                verbatim: true,
-                icon: r.plan ? "db-plan" : "db-table",
-                closable: true,
-                pinned: r.pinned,
-                tooltip: r.outcome.statement.text,
-              })),
-            ]}
-          />
-        </div>
-      </ToolWindowContentTabs>
+      {inlineHeader ? (
+        <ToolWindowHeader fillContent closeTarget>
+          <div className={styles.outputStrip}>
+            {tabs}
+            {clientControls}
+          </div>
+        </ToolWindowHeader>
+      ) : (
+        <ToolWindowContentTabs>
+          {clientControls}
+          {tabs}
+        </ToolWindowContentTabs>
+      )}
       {executing}
       <div
         ref={panel}

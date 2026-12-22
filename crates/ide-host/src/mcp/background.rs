@@ -196,12 +196,9 @@ fn whole_seconds(time: Duration) -> u32 {
     u32::try_from(time.as_secs()).unwrap_or(u32::MAX)
 }
 
-/// What keeps the project at `root` loaded, a call before a run.
-fn hold(host: &Host, root: &Path, entry: &Entry) -> Option<McpBackgroundHold> {
-    if entry.in_flight.load(Ordering::Acquire) > 0 {
-        return Some(McpBackgroundHold::Request);
-    }
-    host.processes.running_in(root).into_iter().next().map(|run| McpBackgroundHold::Run { name: run.name })
+/// What keeps the project at `root` loaded.
+fn hold(_host: &Host, _root: &Path, entry: &Entry) -> Option<McpBackgroundHold> {
+    (entry.in_flight.load(Ordering::Acquire) > 0).then_some(McpBackgroundHold::Request)
 }
 
 impl BackgroundProjects {
@@ -307,9 +304,6 @@ impl BackgroundProjects {
         // Entered from the start: the next open cannot evict it before this call runs.
         let entry = Arc::new(Entry { in_flight: AtomicUsize::new(1), last_used: Mutex::new(Instant::now()) });
         self.state.lock().entries.insert(root.to_path_buf(), entry.clone());
-        if let Some(plugins) = host.plugin_host() {
-            plugins.reopen_client(key);
-        }
         *changed = true;
         Ok((key.to_owned(), project, Some(ActivityGuard(entry))))
     }
@@ -332,13 +326,11 @@ impl BackgroundProjects {
 
     /// The single way a background project closes. The caller holds the gate.
     fn remove(&self, host: &Host, root: &Path, only: Only) -> bool {
-        // Before `state`: the runs have a lock of their own.
-        let running = !host.processes.running_in(root).is_empty();
         let may_idle = idle_limit(host.global_settings.effective().mcp_server.background_idle_minutes);
         {
             let mut state = self.state.lock();
             let Some(entry) = state.entries.get(root) else { return false };
-            let held = running || entry.in_flight.load(Ordering::Acquire) > 0;
+            let held = entry.in_flight.load(Ordering::Acquire) > 0;
             let idle = |now: Instant| {
                 may_idle.is_some_and(|limit| now.saturating_duration_since(*entry.last_used.lock()) >= limit)
             };
@@ -353,9 +345,6 @@ impl BackgroundProjects {
             state.entries.remove(root);
         }
         let key = Self::key(root);
-        if let Some(plugins) = host.plugin_host() {
-            plugins.forget_client(&key);
-        }
         host.close_project_detached(&key);
         true
     }

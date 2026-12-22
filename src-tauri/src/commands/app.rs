@@ -74,9 +74,6 @@ pub fn app_info(state: State<'_, AppState>) -> AppInfo {
 pub async fn recent_projects(app: tauri::AppHandle) -> Vec<RecentProject> {
     let state = app.state::<AppState>();
     state.note_ipc();
-    if let Err(e) = state.sync_recent_limit() {
-        tracing::warn!("cannot apply the recent projects limit: {e}");
-    }
     let items = state.recent.list();
     // Reading every project's `.git/HEAD` may touch slow disks: off the async runtime.
     match tauri::async_runtime::spawn_blocking(move || ide_workspace::recent::with_live_branches(items)).await {
@@ -207,7 +204,7 @@ pub fn project_rename(window: Window, state: State<'_, AppState>, name: String) 
 pub(crate) fn close_project(window: Window) {
     let state = window.state::<AppState>();
     crate::windows::close_auxiliary_windows(window.app_handle(), window.label());
-    crate::window_groups::leave_on_project_close(window.app_handle(), window.label());
+    let _ = crate::window_groups::detach(window.app_handle(), window.label());
     state.close_project(window.label());
     let app = window.app_handle().clone();
     tauri::async_runtime::spawn(async move {
@@ -224,10 +221,10 @@ pub fn languages(state: State<'_, AppState>) -> Vec<LanguageInfo> {
     state.languages.all().iter().map(LanguageInfo::from).collect()
 }
 
-pub(crate) async fn settings_get(window: Window) -> Settings {
+pub(crate) fn settings_get(window: Window) -> Settings {
     let state = window.state::<AppState>();
     state.note_ipc();
-    ide_host::ops::project::settings_get(&state.host, window.label()).await
+    ide_host::ops::project::settings_get(&state.host, window.label())
 }
 
 pub(crate) fn settings_removed_theme(window: Window) -> Option<String> {
@@ -239,12 +236,7 @@ pub(crate) fn settings_removed_theme(window: Window) -> Option<String> {
 /// `value` is JSON text, e.g. `14` or `"dark"`. Every window (for a project
 /// value: that project's windows) is told (`IdeEvent::SettingsChanged`) so it
 /// re-reads its effective settings.
-pub(crate) async fn settings_set(
-    window: Window,
-    scope: SettingsScope,
-    key: String,
-    value: String,
-) -> IdeResult<Settings> {
+pub(crate) fn settings_set(window: Window, scope: SettingsScope, key: String, value: String) -> IdeResult<Settings> {
     let app = window.app_handle().clone();
     let window = window.label().to_owned();
     // The merge validates its result by deserializing the whole `Settings`, which needs
@@ -252,12 +244,12 @@ pub(crate) async fn settings_set(
     // same with and without a settings file, so it is the type, not the data). A WebView2
     // IPC callback reaches this command with ~750 KiB of the main thread's 1 MiB already
     // used, so the merge — and anything else called from that callback — can overflow it.
-    // A blocking-pool thread starts from a clean stack, where the default 2 MiB is ample.
-    tauri::async_runtime::spawn_blocking(move || {
+    // A worker thread starts from a clean stack, where the default 2 MiB is ample.
+    std::thread::spawn(move || {
         let state = app.state::<AppState>();
         settings_set_now(&state, &window, scope, &key, &value)
     })
-    .await
+    .join()
     .map_err(|_| IdeError::internal("settings worker panicked"))?
 }
 
@@ -270,13 +262,6 @@ fn settings_set_now(
 ) -> IdeResult<Settings> {
     let applied = ide_host::ops::project::set_settings(&state.host, window, scope, key, value)?;
     ide_host::ops::project::apply_setting(&state.host, window, key);
-    if key == "toolDownloads" || key.starts_with("toolDownloads.") {
-        state.plugins.set_downloads(state.host.global_settings.effective().tool_downloads);
-    }
-    if key == "debugger" || key == "debugger.builtInServerPort" {
-        let port = state.host.global_settings.effective().debugger.built_in_server_port;
-        state.built_in_server.apply(state.app.clone(), state.host.clone(), port);
-    }
     if !applied.project_scope
         && (key == "general" || key == "general.openProjectIn")
         && state.host.global_settings.effective().general.open_project_in == "tab"
@@ -344,13 +329,13 @@ pub struct SettingsImport {
 #[specta::specta]
 pub async fn settings_import(window: Window, state: State<'_, AppState>, path: PathBuf) -> IdeResult<SettingsImport> {
     let (_, storage) = state.global_settings.import_bundle(&path)?;
-    let settings = global_settings_replaced(&window, &state).await;
+    let settings = global_settings_replaced(&window, &state);
     Ok(SettingsImport { settings, storage })
 }
 
 /// After the global settings file was replaced: every window and service re-reads it. Returns
 /// the calling window's effective settings.
-async fn global_settings_replaced(window: &Window, state: &AppState) -> Settings {
+fn global_settings_replaced(window: &Window, state: &AppState) -> Settings {
     ide_host::ops::agent::move_user_mcp_values(&state.host);
     for project in state.projects() {
         let effective = project.settings.reload();
@@ -364,10 +349,9 @@ async fn global_settings_replaced(window: &Window, state: &AppState) -> Settings
     state.host.mcp.apply(&state.host);
     state.host.apply_proxy();
     state.host.apply_git_executable();
-    state.host.notify_agent_idle_release_changed();
     state.updates.wake.notify_one();
     state.sink.emit(ide_core::IdeEvent::SettingsChanged { key: String::new() });
-    ide_host::ops::project::settings_get(&state.host, window.label()).await
+    ide_host::ops::project::settings_get(&state.host, window.label())
 }
 
 #[derive(Serialize, Deserialize, Type)]
@@ -389,16 +373,16 @@ pub async fn settings_sync_now(
     window: Window,
     state: State<'_, AppState>,
     storage: SyncStorage,
-    answer: Option<ide_host::ops::settings_sync::SettingsSyncAnswer>,
+    mode: Option<ide_host::ops::settings_sync::SettingsSyncMode>,
     interactive: bool,
 ) -> IdeResult<SettingsSyncOutcome> {
     let host = state.host.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
-        ide_host::ops::settings_sync::sync_now(&host, &storage, answer, interactive)
+        ide_host::ops::settings_sync::sync_now(&host, &storage, mode, interactive)
     })
     .await
     .map_err(|e| IdeError::internal(e.to_string()))??;
-    let settings = if result.settings_changed { Some(global_settings_replaced(&window, &state).await) } else { None };
+    let settings = result.settings_changed.then(|| global_settings_replaced(&window, &state));
     Ok(SettingsSyncOutcome { result, settings })
 }
 
@@ -436,14 +420,19 @@ pub async fn settings_read_jetbrains(path: PathBuf) -> IdeResult<ide_workspace::
         .map_err(|e| IdeError::internal(e.to_string()))?
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct InstalledIdeSettings {
+    pub ide: String,
+    pub path: PathBuf,
+}
+
 /// The settings folders of the JetBrains IDEs installed for this user, to import from.
 #[desktop_command(trust = always)]
 #[tauri::command]
 #[specta::specta]
-pub async fn settings_list_jetbrains_ides() -> IdeResult<Vec<ide_host::plugins::intellij::InstalledIdeSettings>> {
-    tauri::async_runtime::spawn_blocking(|| Ok(ide_host::plugins::intellij::installed_ide_settings()))
-        .await
-        .map_err(|e| IdeError::internal(e.to_string()))?
+pub async fn settings_list_jetbrains_ides() -> IdeResult<Vec<InstalledIdeSettings>> {
+    Ok(Vec::new())
 }
 
 /// Import Recent Projects from JetBrains IDE: merges the recent projects and project groups of the IDE
@@ -528,9 +517,6 @@ pub fn log_frontend(level: LogLevel, message: String) {
 pub(crate) async fn project_trust_set(window: Window, path: PathBuf, trusted: bool, folder: bool) -> IdeResult<()> {
     let state = window.state::<AppState>();
     state.host.set_project_trust(&path, trusted, folder).await?;
-    if !trusted {
-        state.plugins.restrict_project(&ide_core::canonicalize(&path).unwrap_or(path));
-    }
     Ok(())
 }
 
@@ -546,43 +532,10 @@ pub(crate) async fn project_trust_remove_location(window: Window, path: PathBuf)
     let state = window.state::<AppState>();
     state.trust.remove_location(&path)?;
     state.host.refresh_project_trust().await?;
-    for project in state.host.projects().into_iter().filter(|p| !p.is_trusted()) {
-        state.plugins.restrict_project(&project.root);
-    }
     Ok(())
 }
 
-/// The active Xcode's app icon as a PNG `data:` URL (macOS), for the New Project wizard's Xcode
-/// Project entry; `None` without Xcode or elsewhere, and the wizard draws its own glyph.
-#[desktop_command(trust = always)]
-#[tauri::command]
-#[specta::specta]
-pub async fn xcode_app_icon() -> Option<String> {
-    tauri::async_runtime::spawn_blocking(crate::xcode_icon::data_url).await.ok().flatten()
-}
-
-/// The custom app icon as a base64 PNG; `None` while the installed icon is used.
-#[desktop_command(trust = always)]
-#[tauri::command]
-#[specta::specta]
-pub async fn app_icon_preview(app: tauri::AppHandle) -> Option<String> {
-    crate::app_icon::preview(&app)
-}
-
-/// Changes the icon of the running app to `images`, base64 PNGs of 16, 20, 24, 32, 40, 48, 64, 128,
-/// 256, 512 and 1024 px; `None` goes back to the installed icon.
-#[desktop_command(trust = always)]
-#[tauri::command]
-#[specta::specta]
-pub async fn app_icon_set(app: tauri::AppHandle, images: Option<Vec<String>>) -> IdeResult<()> {
-    tauri::async_runtime::spawn_blocking(move || crate::app_icon::set(&app, images.as_deref()))
-        .await
-        .map_err(|e| IdeError::internal(e.to_string()))?
-}
-
 ide_command::desktop_domain!(
-    app_icon_preview,
-    app_icon_set,
     app_info,
     languages,
     light_edit_open,
@@ -602,5 +555,4 @@ ide_command::desktop_domain!(
     settings_sync_test_connection,
     settings_list_jetbrains_ides,
     settings_read_jetbrains,
-    xcode_app_icon,
 );

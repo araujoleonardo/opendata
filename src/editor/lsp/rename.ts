@@ -31,7 +31,7 @@ import { docOf, incompleteNote, isUnavailable, lspRequest, reportLspError } from
 import { offsetToPos, rangeToOffsets } from "./positions";
 import { showHint } from "./hint";
 import { openPopup, type PreviewOccurrence } from "./popupStore";
-import { needsPreview, summarizeWorkspaceEdit, withoutFiles } from "./workspaceEdit";
+import { needsPreview, summarizeWorkspaceEdit } from "./workspaceEdit";
 import { endInplaceRename, inplaceSession, startInplaceRename, type Span } from "./inplaceRename";
 import { shortcutLabel } from "@/platform/keymap";
 import {
@@ -286,7 +286,7 @@ async function finishRename(view: EditorView, doc: EditorDocContext, pos: Pos, o
   const request = nextRequestId();
   renameRequest = request;
   let renamed;
-  let edit: WorkspaceEdit;
+  let edit;
   let preview;
   let mentions: PythonMention[] = [];
   const before = view.state.doc;
@@ -297,15 +297,6 @@ async function finishRename(view: EditorView, doc: EditorDocContext, pos: Pos, o
     if (renameRequest !== request) return;
     ({ edit } = renamed);
     preview = !!renamed.preview;
-    if (searchInCommentsAvailable(doc.path) && edit.files.length) {
-      // A language server never renames a notebook's cells, so their identifiers are renamed here.
-      edit = await lspRequest(() => commands.refactorPythonNotebookRename(request, oldName, newName, edit));
-      if (renameRequest !== request) return;
-      if (view.state.doc !== before) {
-        showHint(view, "The file changed; rename cancelled", { tone: "warning" });
-        return;
-      }
-    }
     if (searchInCommentsAvailable(doc.path) && searchInComments() && edit.files.length) {
       const server = edit;
       ({ edit, mentions } = await lspRequest(() =>
@@ -410,21 +401,16 @@ async function presentRename(
           })),
         }
       : {}),
-    onConfirm: (excluded, excludedFiles) => {
-      let chosen = edit;
-      if (excludedFiles?.size) {
-        // The file being renamed keeps its edit: excluding it would leave the declaration behind.
-        const here = docOf(view)?.path;
-        const dropped = new Set([...excludedFiles].filter((p) => p !== here));
-        chosen = withoutFiles(chosen, dropped);
-      }
-      if (excluded?.size)
-        chosen = withoutMatches(
-          chosen,
-          mentions.filter((_, i) => excluded.has(i)),
-        );
-      void applyEdit(view, chosen);
-    },
+    onConfirm: (excluded) =>
+      void applyEdit(
+        view,
+        excluded?.size
+          ? withoutMatches(
+              edit,
+              mentions.filter((_, i) => excluded.has(i)),
+            )
+          : edit,
+      ),
   });
 }
 

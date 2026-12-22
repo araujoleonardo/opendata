@@ -19,7 +19,6 @@ import { call, commands, isTauri, onIdeEvent } from "@/platform/ipc";
 import { ask } from "@/workbench/messages";
 import { tx } from "@/platform/i18n";
 import { useProject } from "@/platform/project";
-import { isRemoteWindow, useRemote } from "@/platform/remote";
 import { editorService, notifications } from "@/workbench/contributions";
 import { AUTOMATIONS_KEY, AUTOMATIONS_KIND, isBusy, isInterrupted } from "./model";
 
@@ -59,7 +58,7 @@ export const EMPTY_AUTOMATION_SNAPSHOT: AutomationSnapshot_Serialize = {
 };
 
 export interface AutomationsBackend {
-  snapshot(remote: boolean): Promise<AutomationSnapshot_Serialize>;
+  snapshot(): Promise<AutomationSnapshot_Serialize>;
   runs?(
     automationId: string | null,
     cursor: number | null,
@@ -315,7 +314,7 @@ export function triggersEqual(a: AutomationTrigger, b: AutomationTrigger): boole
   }
 }
 
-function buildFallbackSnapshot(remote: boolean): AutomationSnapshot_Serialize {
+function buildFallbackSnapshot(): AutomationSnapshot_Serialize {
   const activeSchedules = fallbackState.automations.filter(isAutomationActivelyScheduled).length;
   const unreadRuns = fallbackState.runs.filter((r) => r.unread).length;
   const needsInputRuns = fallbackState.runs.filter((r) => r.status === "needsInput").length;
@@ -335,24 +334,24 @@ function buildFallbackSnapshot(remote: boolean): AutomationSnapshot_Serialize {
     runsNextCursor: null,
     sessionSchedules: [...fallbackState.sessionSchedules],
     host: {
-      remote,
-      hostLabel: remote ? "Remote Daemon" : "Local Host",
+      remote: false,
+      hostLabel: "Local Host",
       activeSchedules,
       runningRuns,
       needsInputRuns,
       unreadRuns,
       nextRunMs,
-      bootServiceKind: remote ? "systemdUser" : "LaunchAgent",
+      bootServiceKind: "LaunchAgent",
       bootServiceRegistered: bootRegistered,
       bootServicePath: bootRegistered ? "~/Library/LaunchAgents/ai.l0ng.openidea.scheduler.plist" : null,
       bootServiceError: null,
-      linuxLingerEnabled: remote ? true : null,
+      linuxLingerEnabled: null,
     },
   };
 }
 
 const browserFallbackBackend: AutomationsBackend = {
-  snapshot: async (remote) => buildFallbackSnapshot(remote),
+  snapshot: async () => buildFallbackSnapshot(),
   setAutoStartService: async (enabled) => {
     fallbackState.autoStartService = enabled;
   },
@@ -581,10 +580,10 @@ const browserFallbackBackend: AutomationsBackend = {
 };
 
 export const defaultAutomationsBackend: AutomationsBackend = {
-  snapshot: async (remote) =>
+  snapshot: async () =>
     isTauri() && typeof commands.agentAutomationSnapshot === "function"
-      ? call(commands.agentAutomationSnapshot(remote))
-      : browserFallbackBackend.snapshot(remote),
+      ? call(commands.agentAutomationSnapshot(false))
+      : browserFallbackBackend.snapshot(),
   setAutoStartService: async (enabled) => {
     if (isTauri() && typeof commands.settingsSet === "function") {
       await call(commands.settingsSet("global", "agents.automations.autoStartService", JSON.stringify(enabled)));
@@ -785,14 +784,6 @@ export async function confirmDiscardAutomationPrompt(): Promise<boolean> {
   return button === "discard";
 }
 
-/** Whether the Automation dialog or prompt editor has unsaved prompt changes; no prompts or side effects. */
-export function hasUnsavedAutomationPrompt(): boolean {
-  const { dialog, draftPrompt, promptEditor } = useAutomations.getState();
-  return (
-    dialog.open && promptEditor !== "inline" && draftPrompt !== (dialog.editing?.prompt.text ?? dialog.prefillPrompt)
-  );
-}
-
 export function closeAutomationDialog(): void {
   useAutomations.setState((s) => ({
     dialog: { ...s.dialog, open: false },
@@ -833,9 +824,8 @@ export async function backToAutomation(): Promise<void> {
 let eventsSubscribed = false;
 
 export async function refreshAutomations(backend: AutomationsBackend = defaultAutomationsBackend): Promise<void> {
-  const remote = isRemoteWindow();
   try {
-    const snapshot = await backend.snapshot(remote);
+    const snapshot = await backend.snapshot();
     useAutomations.setState({ snapshot, loaded: true, error: null });
   } catch (e: unknown) {
     useAutomations.setState({
@@ -865,7 +855,6 @@ export async function loadMoreRuns(backend: AutomationsBackend = defaultAutomati
 export function useAutomationsSync(backend: AutomationsBackend = defaultAutomationsBackend): void {
   const root = useProject((s) => s.project?.root);
   const trusted = useProject((s) => s.project?.trusted);
-  const session = useRemote((s) => s.session);
   useEffect(() => {
     void refreshAutomations(backend);
     if (!eventsSubscribed && isTauri() && typeof onIdeEvent === "function") {
@@ -874,7 +863,7 @@ export function useAutomationsSync(backend: AutomationsBackend = defaultAutomati
         void refreshAutomations(backend);
       });
     }
-  }, [root, trusted, session, backend]);
+  }, [root, trusted, backend]);
 }
 
 /** Returns the single latest non-archived task id per automation schedule (by runNumber, then updatedMs). */

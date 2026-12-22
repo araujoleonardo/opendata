@@ -8,7 +8,7 @@ import { commands, type MenuNode } from "@/platform/ipc";
 import { usePlatform } from "@/platform/platformInfo";
 import { keyboardDispatchSuspended, letterOf } from "@/platform/keymap";
 import { isImeKey } from "@/platform/ime";
-import { hiddenMenuEntries, useWorkflowSettings } from "@/platform/workflowSettings";
+import { desktopHiddenMenuEntries, useWorkflowSettings } from "@/platform/workflowSettings";
 import { useOtherVcsRoots } from "@/platform/gitEnabled";
 import { Icon, MenuList, Popup, mnemonicIndex, type MenuItem } from "@/ui";
 import { useChromeIconSize } from "@/ui/density";
@@ -91,14 +91,13 @@ export function menuItems(nodes: MenuNode[]): MenuItem[] {
 }
 
 /**
- * Alt is not a lone press if it starts during a drag, even if the pointer
- * is released before Alt (e.g. a rectangular editor selection).
+ * Calls `onAlt` when Alt is pressed and released with nothing else in between
+ * (no other key, no click): Alt+1, Alt+Enter or Alt+click never open the menu.
  */
 export function onLoneAlt(target: Window, onAlt: () => void): () => void {
   let armed = false;
-  const pointers = new Set<number>();
   const down = (e: globalThis.KeyboardEvent) => {
-    armed = e.key === "Alt" && !e.repeat && !e.ctrlKey && !e.shiftKey && !e.metaKey && pointers.size === 0;
+    armed = e.key === "Alt" && !e.repeat && !e.ctrlKey && !e.shiftKey && !e.metaKey;
   };
   const up = (e: globalThis.KeyboardEvent) => {
     const fire = armed && e.key === "Alt";
@@ -107,27 +106,17 @@ export function onLoneAlt(target: Window, onAlt: () => void): () => void {
     e.preventDefault();
     onAlt();
   };
-  const pointerDown = (e: PointerEvent) => {
-    pointers.add(e.pointerId);
-    armed = false;
-  };
-  const pointerEnd = (e: PointerEvent) => pointers.delete(e.pointerId);
   const cancel = () => {
-    pointers.clear();
     armed = false;
   };
   target.addEventListener("keydown", down, true);
   target.addEventListener("keyup", up, true);
-  target.addEventListener("pointerdown", pointerDown, true);
-  target.addEventListener("pointerup", pointerEnd, true);
-  target.addEventListener("pointercancel", pointerEnd, true);
+  target.addEventListener("pointerdown", cancel, true);
   target.addEventListener("blur", cancel);
   return () => {
     target.removeEventListener("keydown", down, true);
     target.removeEventListener("keyup", up, true);
-    target.removeEventListener("pointerdown", pointerDown, true);
-    target.removeEventListener("pointerup", pointerEnd, true);
-    target.removeEventListener("pointercancel", pointerEnd, true);
+    target.removeEventListener("pointerdown", cancel, true);
     target.removeEventListener("blur", cancel);
   };
 }
@@ -143,7 +132,7 @@ function withoutHidden(nodes: MenuNode[], hidden: readonly string[]): MenuNode[]
 
 async function loadMenus(): Promise<Submenu[]> {
   const model: MenuNode[] = await commands.menuModel().catch(() => []);
-  return withoutHidden(model, hiddenMenuEntries(undefined, useOtherVcsRoots.getState().present)).filter(isSubmenu);
+  return withoutHidden(model, desktopHiddenMenuEntries(useOtherVcsRoots.getState().present)).filter(isSubmenu);
 }
 
 /** The right edges include the gaps between titles. Only reserve the chevron when needed. */
@@ -474,7 +463,6 @@ function MainMenuBar({ merged, row, onExpandedChange }: MainMenuProps & { merged
         >
           <MenuList
             key={openMenu?.id ?? "overflow"}
-            speedSearch={false}
             items={menuItems(openMenu?.children ?? menus.slice(count))}
             onDone={closeForAction}
             aria-label={openMenu ? label(openMenu.id, openMenu.label) : more}

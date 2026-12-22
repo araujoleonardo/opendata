@@ -115,14 +115,6 @@ export function moveFiles(state: ChangelistState, rels: readonly string[], id: s
   return { ...state, files };
 }
 
-/** Moves `rels` to the list named `name` (any case), adding that list when there is none. */
-export function moveFilesToNamedList(state: ChangelistState, rels: readonly string[], name: string): ChangelistState {
-  const existing = state.lists.find((list) => list.name.toLowerCase() === name.trim().toLowerCase());
-  if (existing) return moveFiles(state, rels, existing.id);
-  const created = addList(state, name);
-  return moveFiles(created.state, rels, created.id);
-}
-
 export function appliedCommitList(state: ChangelistState, source: CommitApplySource): Changelist | undefined {
   return state.lists.find(
     (list) =>
@@ -282,13 +274,6 @@ export function perforceRoot(): string | null {
 
 /** Ids the UI gave lists it created → the ids the server gave them, until the lists are read again. */
 const createdIds = new Map<string, string>();
-
-/** The changelist number behind a list id (0 = the default changelist). */
-export function perforceChange(id: string): number {
-  if (id === DEFAULT_LIST_ID) return 0;
-  const number = Number(createdIds.get(id) ?? id);
-  return Number.isInteger(number) ? number : 0;
-}
 
 /** The server's lists as the lists of the Commit window; `active` is kept when it still exists. */
 export function backendState(lists: readonly BackendChangelist[], root: string, active: string): ChangelistState {

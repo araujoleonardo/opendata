@@ -1,7 +1,7 @@
 /**
  * Angular template language: HTML whose text and binding attributes are
  * Angular syntax (`angular.grammar`), expressions parsed as JavaScript. From
- * @codemirror/lang-angular 0.1.4 (MIT, see LICENSE); changed by OpenIDEA:
+ * @codemirror/lang-angular 0.1.4 (MIT, see LICENSE); changed by OpenData:
  * control-flow blocks, `@let`, key and animation binding names, structural
  * directives' microsyntax, runs of text that entities split (`a && b`)
  * parsed as one, and folding blocks.
@@ -10,7 +10,7 @@ import { LRLanguage, LanguageSupport, foldService, matchBrackets, syntaxTree } f
 import { EditorSelection } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { html } from "@codemirror/lang-html";
-import { HTML_SCRIPT_TYPES, HTML_STYLE_ATTRIBUTE } from "../htmlScripts";
+import { HTML_SCRIPT_TYPES } from "../htmlScripts";
 import { javascriptLanguage } from "@codemirror/lang-javascript";
 import { styleTags, tags as t } from "@lezer/highlight";
 import {
@@ -196,11 +196,7 @@ function entityRuns(node: SyntaxNode, input: Input): { from: number; to: number 
   return runs.length ? runs : null;
 }
 
-const baseHTML = html({
-  selfClosingTags: true,
-  nestedLanguages: HTML_SCRIPT_TYPES,
-  nestedAttributes: HTML_STYLE_ATTRIBUTE,
-});
+const baseHTML = html({ selfClosingTags: true, nestedLanguages: HTML_SCRIPT_TYPES });
 
 function mixAngular(node: SyntaxNodeRef, input: Input): NestedParse | null {
   switch (node.name) {

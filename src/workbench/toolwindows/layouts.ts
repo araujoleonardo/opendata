@@ -43,7 +43,8 @@ export const useToolWindowLayouts = create<LayoutsState>(read);
 
 export function loadProjectToolWindowLayout(scope: string) {
   const { layouts, active } = useToolWindowLayouts.getState();
-  loadToolWindowLayout(scope, layouts.find((entry) => entry.name === active)?.layout);
+  const named = layouts.find((entry) => entry.name === active)?.layout;
+  loadToolWindowLayout(scope, named ?? productDefaultLayout());
 }
 
 export function installToolWindowLayoutsSync(): () => void {
@@ -100,8 +101,15 @@ export function saveCurrentLayout(): boolean {
   return true;
 }
 
+function productDefaultLayout(): ToolWindowLayoutSnapshot {
+  const layout = defaultLayoutSnapshot();
+  layout.visible.left = null;
+  layout.visible.right = "database";
+  return layout;
+}
+
 export function restoreDefaultLayout() {
-  applyToolWindowLayout(defaultLayoutSnapshot());
+  applyToolWindowLayout(productDefaultLayout());
   write({ ...useToolWindowLayouts.getState(), active: null });
 }
 

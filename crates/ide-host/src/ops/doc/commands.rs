@@ -146,21 +146,7 @@ pub async fn doc_set_line_ending(host: &Host, window: &str, doc: DocId, line_end
 #[command(trust = always)]
 pub async fn doc_outline(host: &Host, window: &str, doc: DocId) -> IdeResult<Vec<OutlineItem>> {
     let project = host.project(window)?;
-    let lsp = project.lsp.document_symbols(doc).await.ok().flatten();
-    let lsp = if lsp.as_ref().is_none_or(|v| v.is_empty()) {
-        if let Some((plugins, d)) =
-            crate::ops::lsp::plugin_providers(host, window, doc, crate::plugins::ProviderKind::DocumentSymbols)
-        {
-            let items =
-                crate::ops::lsp::plugin_call(move || plugins.language_document_symbols(&d)).await.unwrap_or_default();
-            if items.is_empty() { lsp } else { Some(crate::plugins::language_features::outline(items)) }
-        } else {
-            lsp
-        }
-    } else {
-        lsp
-    };
-    let lsp = lsp.filter(|v| !v.is_empty());
+    let lsp = project.lsp.document_symbols(doc).await.ok().flatten().filter(|v| !v.is_empty());
     blocking(move || {
         let snap = match project.documents.text_snapshot(doc) {
             Ok(snap) => snap,
@@ -187,13 +173,6 @@ pub async fn doc_outline(host: &Host, window: &str, doc: DocId) -> IdeResult<Vec
     .await
 }
 
-/// Structure view of a Flutter file: its declarations with the widgets they build. `None`
-/// when the Dart server published no widgets for it; `doc_outline` then applies.
-#[command(trust = always)]
-pub async fn doc_flutter_outline(host: &Host, window: &str, doc: DocId) -> IdeResult<Option<Vec<OutlineItem>>> {
-    Ok(host.project(window)?.lsp.flutter_outline(doc))
-}
-
 #[command(trust = always)]
 pub async fn doc_folding(host: &Host, window: &str, doc: DocId) -> IdeResult<Vec<FoldRange>> {
     let project = host.project(window)?;
@@ -202,26 +181,7 @@ pub async fn doc_folding(host: &Host, window: &str, doc: DocId) -> IdeResult<Vec
         if snap.large {
             return Ok(Vec::new());
         }
-        let mut folds = Arc::unwrap_or_clone(project.syntax.folding(doc, &snap.language, snap.version, &snap.text));
-        if let Some(plugins) = crate::plugins::editor_providers_for(crate::plugins::ProviderKind::Folding) {
-            let d = ide_plugin::ProviderDocument {
-                path: project.documents.identity(doc)?.0,
-                language: snap.language.0,
-                version: u64::from(snap.version),
-                text: snap.text,
-            };
-            folds.extend(plugins.language_folding(&d).into_iter().map(|f| FoldRange {
-                start_line: f.start_line,
-                end_line: f.end_line,
-                kind: match f.kind.as_str() {
-                    "comment" => ide_language::FoldKind::Comment,
-                    "imports" => ide_language::FoldKind::Imports,
-                    _ => ide_language::FoldKind::Region,
-                },
-            }));
-            folds.sort_by_key(|f| (f.start_line, f.end_line));
-            folds.dedup_by_key(|f| (f.start_line, f.end_line));
-        }
+        let folds = Arc::unwrap_or_clone(project.syntax.folding(doc, &snap.language, snap.version, &snap.text));
         Ok(folds)
     })
     .await
@@ -238,23 +198,6 @@ pub async fn doc_highlights(host: &Host, window: &str, doc: DocId) -> IdeResult<
             return Ok(SyntaxHighlights::default());
         }
         Ok(project.syntax.highlights(doc, &snap.language, snap.version, &snap.text))
-    })
-    .await
-}
-
-/// Highlighting of a text that is not an open document (a diff side, another revision), as
-/// an editor of `path` colours it: the language detected for `path` and the text's first
-/// line, then its grammar, a plugin's syntax provider or the built-in parser.
-#[command(trust = always)]
-pub async fn text_highlights(host: &Host, window: &str, path: PathBuf, text: String) -> IdeResult<SyntaxHighlights> {
-    let project = host.project(window)?;
-    let syntax = host.syntax();
-    blocking(move || {
-        if text.len() > ide_language::MAX_PARSE_BYTES {
-            return Ok(SyntaxHighlights::default());
-        }
-        let language = project.documents.language_of(&path, Some(text.lines().next().unwrap_or_default())).language;
-        Ok(syntax.highlights(&language, &text).unwrap_or_default())
     })
     .await
 }
@@ -299,21 +242,6 @@ pub async fn doc_selection_ranges(host: &Host, window: &str, doc: DocId, offset:
     let project = host.project(window)?;
     blocking(move || {
         let snap = project.documents.text_snapshot(doc)?;
-        if !snap.large
-            && let Some(plugins) = crate::plugins::editor_providers_for(crate::plugins::ProviderKind::SelectionRanges)
-        {
-            let at = ide_text::Document::new(&snap.text).offset_to_pos(offset);
-            let d = ide_plugin::ProviderDocument {
-                path: project.documents.identity(doc)?.0,
-                language: snap.language.0.clone(),
-                version: u64::from(snap.version),
-                text: snap.text.clone(),
-            };
-            let ranges = plugins.language_selection_ranges(&d, at);
-            if !ranges.is_empty() {
-                return Ok(ranges);
-            }
-        }
         let language = if snap.large { ide_core::LanguageId::plain_text() } else { snap.language };
         Ok(project.syntax.selection_ranges(doc, &language, snap.version, &snap.text, offset))
     })
@@ -334,7 +262,6 @@ pub async fn history_content(host: &Host, window: &str, id: String) -> IdeResult
 
 ide_command::domain!(
     doc_commands:
-    doc_flutter_outline,
     doc_folding,
     doc_highlights,
     doc_language,
@@ -349,5 +276,4 @@ ide_command::domain!(
     doc_set_line_ending,
     history_content,
     history_list,
-    text_highlights,
 );

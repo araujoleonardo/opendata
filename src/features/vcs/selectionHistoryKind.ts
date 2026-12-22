@@ -33,29 +33,21 @@ export function selectedLines(
   return [first.number - 1, end - 1];
 }
 
-/**
- * The active editor's path, selected lines and text (Show History for Selection), or null
- * after telling why there is none.
- */
-export function activeSelection(): SelectionHistoryData | null {
+/** Git › Show History for Selection: the active editor's selected lines. */
+export function showSelectionHistory() {
   // A notebook cell has no line range in its file yet: ask for a file rather than
   // showing the last text tab's selection (the notebook's own lines are a later step).
   if (focusedCellEditor()) {
     notifications().notify({ group: "vcs", level: "info", title: "Open a file to show the history of its selection" });
-    return null;
+    return;
   }
   const editor = activeEditor();
   if (!editor || isVirtualUri(editor.ctx.path)) {
     notifications().notify({ group: "vcs", level: "info", title: "Open a file to show the history of its selection" });
-    return null;
+    return;
   }
   const { state } = editor.view;
   const { from, to } = state.selection.main;
-  return { path: editor.ctx.path, lines: selectedLines(state.doc, from, to), text: state.doc.toString() };
-}
-
-/** Git › Show History for Selection: the active editor's selected lines. */
-export function showSelectionHistory() {
-  const data = activeSelection();
-  if (data) void editorService().openInput(selectionHistoryInput(data), { focus: true });
+  const data = { path: editor.ctx.path, lines: selectedLines(state.doc, from, to), text: state.doc.toString() };
+  void editorService().openInput(selectionHistoryInput(data), { focus: true });
 }

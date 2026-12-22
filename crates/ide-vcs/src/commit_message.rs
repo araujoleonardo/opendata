@@ -119,7 +119,7 @@ impl CommitMessageWatch {
         for path in self.base_files.iter().chain(&paths) {
             // Track both a symlink's name and the file it resolves to. Watching the nearest
             // existing directory also catches a missing template or config appearing later.
-            for file in [watch_path(path), ide_core::canonicalize(path).ok()].into_iter().flatten() {
+            for file in [watch_path(path), dunce::canonicalize(path).ok()].into_iter().flatten() {
                 if let Some(dir) = file.ancestors().skip(1).find(|dir| dir.is_dir()) {
                     dirs.insert(dir.to_path_buf());
                     files.insert(file);
@@ -152,7 +152,7 @@ impl CommitMessageWatch {
 
 fn watch_path(path: &Path) -> Option<PathBuf> {
     let parent = path.parent()?.ancestors().find(|p| p.is_dir())?;
-    Some(ide_core::canonicalize(parent).ok()?.join(path.strip_prefix(parent).ok()?))
+    Some(dunce::canonicalize(parent).ok()?.join(path.strip_prefix(parent).ok()?))
 }
 
 #[derive(Default)]
@@ -255,11 +255,7 @@ impl Repo {
         let (author, author_date) = self.apply_author(kind, &commit, cancel);
         let index = cli::run_bounded(
             self.root(),
-            &[
-                &cli::NO_RELATIVE_DIFF[..],
-                &["diff", "--cached", "--name-only", "-z", "--no-renames", "--no-ext-diff", &base, "--"],
-            ]
-            .concat(),
+            &["diff", "--cached", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--no-relative", &base, "--"],
             cancel,
             4 << 20,
         )
@@ -316,21 +312,18 @@ impl Repo {
         let raw = cli::run_bounded_env(
             self.root(),
             &[
-                &cli::NO_RELATIVE_DIFF[..],
-                &[
-                    "diff",
-                    "--cached",
-                    "--raw",
-                    "-z",
-                    "--no-abbrev",
-                    "--no-renames",
-                    "--no-ext-diff",
-                    "--ignore-submodules=none",
-                    &head,
-                    "--",
-                ],
-            ]
-            .concat(),
+                "diff",
+                "--cached",
+                "--raw",
+                "-z",
+                "--no-abbrev",
+                "--no-renames",
+                "--no-ext-diff",
+                "--no-relative",
+                "--ignore-submodules=none",
+                &head,
+                "--",
+            ],
             cancel,
             16 << 20,
             env,

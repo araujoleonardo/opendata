@@ -1,6 +1,6 @@
 /** Data source (add / edit / test connection) and password dialogs. */
 import { Fragment, useState } from "react";
-import { call, commands, type DataSource } from "@/platform/ipc";
+import { call, commands, isErrorKind, type DataSource } from "@/platform/ipc";
 import { Checkbox, Dialog, Input, lazyComponent, T } from "@/ui";
 import { writeClipboardText } from "@/platform/clipboard";
 import { CodePreview } from "./CodePreview";
@@ -16,6 +16,8 @@ const ExportDialog = lazyComponent(() => import("./ExportDialog").then((m) => m.
 const HistoryDialog = lazyComponent(() => import("./DataDialogs").then((m) => m.HistoryDialog));
 const ImportDialog = lazyComponent(() => import("./DataDialogs").then((m) => m.ImportDialog));
 const SchemaCompareDialog = lazyComponent(() => import("./SchemaCompareDialog").then((m) => m.SchemaCompareDialog));
+const DataCompareDialog = lazyComponent(() => import("./DataCompareDialog").then((m) => m.DataCompareDialog));
+const SessionsDialog = lazyComponent(() => import("./SessionsDialog").then((m) => m.SessionsDialog));
 const DumpDialog = lazyComponent(() => import("./DumpDialogs").then((m) => m.DumpDialog));
 const RestoreDialog = lazyComponent(() => import("./DumpDialogs").then((m) => m.RestoreDialog));
 const MysqlDumpDialog = lazyComponent(() => import("./MysqlDumpDialogs").then((m) => m.MysqlDumpDialog));
@@ -25,25 +27,44 @@ const DiagramPopup = lazyComponent(() => import("./DiagramView").then((m) => m.D
 function PasswordDialog({ source, resolve }: { source: DataSource; resolve: (ok: boolean) => void }) {
   const [password, setPassword] = useState("");
   const [save, setSave] = useState(!!source.savePassword);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
   const done = (ok: boolean) => {
     closeDialog();
     resolve(ok);
   };
   const submit = async () => {
-    // The checkbox is the data source's Save password setting: saved passwords are read only when it is on.
-    if (save !== !!source.savePassword) await saveSource({ ...source, savePassword: save }, password);
-    else await call(commands.dbSetPassword(source.id ?? "", password, save));
-    done(true);
+    setSaving(true);
+    setError("");
+    try {
+      await call(commands.dbSetPassword(source.id ?? "", password, save));
+      if (save !== !!source.savePassword) await saveSource({ ...source, savePassword: save }, undefined);
+      done(true);
+    } catch (err) {
+      setError(
+        save && isErrorKind(err, "unavailable")
+          ? tx(
+              "Could not save the password. Check the system credential store or clear Save password to connect for this session.",
+            )
+          : err instanceof Error
+            ? err.message
+            : String(err),
+      );
+    } finally {
+      setSaving(false);
+    }
   };
   return (
     <Dialog
       open
-      onClose={() => done(false)}
+      onClose={() => {
+        if (!saving) done(false);
+      }}
       title={tx`Connect to ${source.name}`}
       width={400}
       buttons={[
-        { label: "Cancel", role: "cancel" },
-        { label: "Connect", role: "default", onClick: () => void submit() },
+        { label: "Cancel", role: "cancel", disabled: saving },
+        { label: "Connect", role: "default", disabled: saving, onClick: () => void submit() },
       ]}
     >
       <div className={styles.form}>
@@ -62,7 +83,12 @@ function PasswordDialog({ source, resolve }: { source: DataSource; resolve: (ok:
           onChange={(e) => setPassword(e.target.value)}
         />
         <span />
-        <Checkbox checked={save} onChange={setSave} label="Save password" />
+        <Checkbox checked={save} onChange={setSave} label="Save password" disabled={saving} />
+        {error && (
+          <span className={`${styles.formFull} ${styles.bad}`} role="alert">
+            {error}
+          </span>
+        )}
       </div>
     </Dialog>
   );
@@ -213,8 +239,17 @@ export function DatabaseDialogs() {
       </Dialog>
     );
   if (dialog.kind === "export")
-    return <ExportDialog data={dialog.data} source={dialog.source} initialFormat={dialog.format} />;
+    return (
+      <ExportDialog
+        data={dialog.data}
+        source={dialog.source}
+        initialFormat={dialog.format}
+        streamTarget={dialog.streamTarget}
+      />
+    );
   if (dialog.kind === "compareSchemas") return <SchemaCompareDialog initial={dialog.source} />;
+  if (dialog.kind === "compareData") return <DataCompareDialog initial={dialog.source} />;
+  if (dialog.kind === "sessions") return <SessionsDialog id={dialog.id} />;
   if (dialog.kind === "history") return <HistoryDialog key={dialog.id} id={dialog.id} path={dialog.path} />;
   if (dialog.kind === "import")
     return (

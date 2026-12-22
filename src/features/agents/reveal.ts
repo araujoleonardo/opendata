@@ -17,9 +17,6 @@ const MAX_FRAME_MS = 250;
  * twice as often for no visible gain. The slack absorbs frame jitter on a 60 Hz display.
  */
 const FRAME_MS = 1000 / 60 - 2;
-/** Pace very long streaming replies slower (~16 Hz) to avoid high-rate DOMPurify/WebKit churn. */
-const LONG_REPLY_CHARS = 8192;
-const LONG_REPLY_FRAME_MS = 60;
 
 /** Characters to reveal in a frame `elapsed` ms after the last, at least one while behind. */
 export function revealStep(backlog: number, elapsed: number, horizon = REVEAL_HORIZON_MS): number {
@@ -32,9 +29,6 @@ export function revealStep(backlog: number, elapsed: number, horizon = REVEAL_HO
 const graphemes =
   typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
 
-/** Slice window around `count` so `Intl.Segmenter` stays O(1) on long streaming replies. */
-const BOUNDARY_WINDOW = 64;
-
 /**
  * `count` pulled back to the start of the grapheme it falls in, so a cluster (an emoji with
  * its joiners or skin tone, a flag, a letter with its combining marks) never paints in parts.
@@ -42,14 +36,7 @@ const BOUNDARY_WINDOW = 64;
  */
 export function revealBoundary(text: string, count: number): number {
   if (count <= 0 || count >= text.length) return Math.max(0, Math.min(count, text.length));
-  if (graphemes) {
-    let start = Math.max(0, count - BOUNDARY_WINDOW);
-    // Avoid starting inside a UTF-16 surrogate pair.
-    if (start > 0 && text.charCodeAt(start) >= 0xdc00 && text.charCodeAt(start) <= 0xdfff) start--;
-    const end = Math.min(text.length, count + BOUNDARY_WINDOW);
-    const local = graphemes.segment(text.slice(start, end)).containing(count - start)?.index;
-    if (local !== undefined) return start + local;
-  }
+  if (graphemes) return graphemes.segment(text).containing(count)?.index ?? count;
   const c = text.charCodeAt(count - 1);
   return c >= 0xd800 && c <= 0xdbff ? count - 1 : count;
 }
@@ -61,7 +48,7 @@ export function revealBoundary(text: string, count: number): number {
  */
 export function withoutBrokenTail(text: string): string {
   const last = text.charCodeAt(text.length - 1);
-  if ((last >= 0xd800 && last <= 0xdbff) || last === 0x200d) return withoutBrokenTail(text.slice(0, -1));
+  if ((last >= 0xd800 && last <= 0xdbff) || last === 0x200d) return text.slice(0, -1);
   let flags = 0;
   for (let i = text.length; i >= 2; i -= 2) {
     const cp = text.codePointAt(i - 2)!;
@@ -89,19 +76,18 @@ export function useRevealedText(text: string, streaming: boolean): string {
     setState({ text, count, shown });
   }
   const behind = count < text.length;
-  const frameInterval = text.length > LONG_REPLY_CHARS ? LONG_REPLY_FRAME_MS : FRAME_MS;
   useEffect(() => {
     if (!behind) return;
     let last = performance.now();
     let frame = requestAnimationFrame(function tick(now) {
       frame = requestAnimationFrame(tick);
       const elapsed = now - last;
-      if (elapsed < frameInterval) return;
+      if (elapsed < FRAME_MS) return;
       last = now;
       setState((s) => ({ ...s, count: s.count + revealStep(s.text.length - s.count, elapsed) }));
     });
     return () => cancelAnimationFrame(frame);
-  }, [behind, frameInterval]);
+  }, [behind]);
   if (behind) return text.slice(0, revealBoundary(text, count));
   return live ? withoutBrokenTail(text) : text;
 }

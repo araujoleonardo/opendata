@@ -5,14 +5,15 @@ import type { RebaseOptions } from "@/bindings";
 const mocks = vi.hoisted(() => ({
   rebases: [] as Array<{ repo: string | null; upstream: string | null; options: RebaseOptions }>,
   version: "git version 2.51.1.windows.1",
+  bHead: "dev",
 }));
 
 vi.mock("@/platform/ipc", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/platform/ipc")>();
   const ok = (data: unknown) => Promise.resolve({ status: "ok" as const, data });
-  const head = (repo: string | null) => (repo === "/p/b" ? "dev" : "main");
+  const head = (repo: string | null) => (repo === "/p/b" ? mocks.bHead : "main");
   const local = (repo: string | null) =>
-    repo === "/p/b" ? ["dev", "feature-b", "shared"] : ["main", "feature-a", "shared"];
+    repo === "/p/b" ? [mocks.bHead, "feature-b", "shared"] : ["main", "feature-a", "shared"];
   return {
     ...real,
     commands: {
@@ -39,6 +40,7 @@ import { useVcs } from "../store";
 beforeEach(() => {
   mocks.rebases = [];
   mocks.version = "git version 2.51.1.windows.1";
+  mocks.bHead = "dev";
   localStorage.removeItem("openidea.vcs.rebaseOptions:/p");
   useVcs.setState({
     root: "/p",
@@ -181,19 +183,20 @@ it("validates typed commit expressions and hides update-refs on older Git", asyn
   await waitFor(() => expect(mocks.rebases[0]).toMatchObject({ upstream: "HEAD~1", options: { updateRefs: false } }));
 });
 
-it("shows the branch to rebase as written in Chinese", async () => {
+it("shows the branch to rebase as written in Portuguese", async () => {
   const { _resetI18nForTests, setLocale, tx } = await import("@/platform/i18n");
-  await setLocale("zh");
+  mocks.bHead = "test";
+  await setLocale("pt");
   try {
-    // Precondition: the zh catalog translates the word, so a translated label would differ.
-    expect(tx("dev")).not.toBe("dev");
+    // Precondition: the pt catalog translates the word, so a translated label would differ.
+    expect(tx("test")).not.toBe("test");
     render(<VcsDialogHost />);
     await act(() => showRebaseDialog());
     await pick(tx("Repository"), "b");
     fireEvent.click(await screen.findByRole("button", { name: tx("Modify options") }));
     fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: tx("Switch to branch") }));
     const branch = await screen.findByRole("button", { name: tx("Branch to rebase") });
-    await waitFor(() => expect(branch).toHaveTextContent(/^dev$/));
+    await waitFor(() => expect(branch).toHaveTextContent(/^test$/));
   } finally {
     for (const button of screen.queryAllByRole("button", { name: tx("Cancel") })) fireEvent.click(button);
     _resetI18nForTests();

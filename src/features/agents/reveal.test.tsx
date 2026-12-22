@@ -30,9 +30,6 @@ describe("withoutBrokenTail", () => {
     expect(withoutBrokenTail("a👨\u200d")).toBe("a👨");
     expect(withoutBrokenTail("a🇯")).toBe("a");
     expect(withoutBrokenTail("a🇯🇵")).toBe("a🇯🇵");
-    // Cut inside the second half: what is left ends in a half too.
-    expect(withoutBrokenTail("a🇯\ud83c")).toBe("a");
-    expect(withoutBrokenTail("a👨\u200d\ud83d")).toBe("a👨");
     expect(withoutBrokenTail("done")).toBe("done");
   });
 });

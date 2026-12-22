@@ -1,10 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 
-const mocks = vi.hoisted(() => ({
-  buildModel: vi.fn(),
-}));
-
 vi.mock("@/platform/ipc", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/platform/ipc")>();
   return {
@@ -12,7 +8,6 @@ vi.mock("@/platform/ipc", async (importOriginal) => {
     isTauri: () => true,
     commands: {
       ...real.commands,
-      buildModel: mocks.buildModel,
     },
   };
 });
@@ -126,57 +121,17 @@ describe("resolveChangeModules", () => {
 describe("Group By › Module in ChangesTree", () => {
   beforeEach(() => {
     localStorage.clear();
-    mocks.buildModel.mockReset().mockResolvedValue({
-      status: "ok",
-      data: {
-        maven: {
-          projects: [
-            {
-              dir: "/w/base",
-              pom: "/w/base/pom.xml",
-              groupId: "com.acme",
-              artifactId: "base",
-              displayName: "base",
-              version: "1.0",
-              packaging: "jar",
-              parent: null,
-              modules: [],
-              aggregated: false,
-              plugins: [],
-              dependencies: [],
-              profiles: [],
-              javaVersion: 21,
-              sourceEncoding: null,
-              projectRoot: "/w/base",
-            },
-            {
-              dir: "/w/basemdm",
-              pom: "/w/basemdm/pom.xml",
-              groupId: "com.acme",
-              artifactId: "BASEMDM",
-              displayName: "BASEMDM",
-              version: "1.0",
-              packaging: "jar",
-              parent: null,
-              modules: [],
-              aggregated: false,
-              plugins: [],
-              dependencies: [],
-              profiles: [],
-              javaVersion: 21,
-              sourceEncoding: null,
-              projectRoot: "/w/basemdm",
-            },
-          ],
-          profiles: [],
-          syncedAt: null,
-          stale: false,
-          syncError: null,
-        },
-        gradle: [],
-      },
+    useBuildPresentation.setState({
+      modules: new Map([
+        ["/w/base", "maven"],
+        ["/w/basemdm", "maven"],
+      ]),
+      moduleNames: new Map([
+        ["/w/base", "base"],
+        ["/w/basemdm", "BASEMDM"],
+      ]),
+      spring: false,
     });
-    useBuildPresentation.setState({ modules: new Map(), moduleNames: new Map(), spring: false });
     useCommit.setState({
       groupByDir: false,
       groupByStaging: false,

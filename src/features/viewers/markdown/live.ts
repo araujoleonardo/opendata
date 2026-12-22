@@ -40,7 +40,6 @@ export interface LiveMarkdown {
   fontZoom: number;
   /** The preview div's own scrollTop, kept so Preview Only survives a remount. */
   previewTop: number;
-  previewAnchor?: { line: number; offset: number } | null;
   /** 0-based caret line, set when the caret moves without an edit (navigation). */
   caretLine: number;
   /** Bumped with `caretLine`, so going to the same place again still scrolls. */
@@ -103,23 +102,19 @@ function publish(path: string, patch: Partial<LiveMarkdown>) {
   });
 }
 
-/** Steps or resets the Markdown preview's font zoom through its backing editor. Returns true when zoom changed. */
-export function stepMarkdownPreviewFontZoom(path: string, previewRoot: HTMLElement | null, delta: number): boolean {
+/** Steps or resets the Markdown preview's font zoom through its backing editor. */
+export function stepMarkdownPreviewFontZoom(path: string, previewRoot: HTMLElement | null, delta: number): void {
   const pane = previewRoot?.closest("[data-pane-id]");
   const editors = [...useEditorRegistry.getState().editors].filter((ed) => ed.ctx.path === path);
   const match = (pane ? editors.find((ed) => pane.contains(ed.view.dom)) : undefined) ?? editors[0];
-  if (!match) return false;
-  if (delta === 0) {
-    const hadZoom = (match.view.state.field(fontZoom, false) ?? 0) !== 0;
-    resetConfiguredEditorsFontZoom(match.view);
-    return hadZoom;
-  }
-  return stepConfiguredEditorsFontZoom(match.view, delta, { notify: false });
+  if (!match) return;
+  if (delta === 0) resetConfiguredEditorsFontZoom(match.view);
+  else stepConfiguredEditorsFontZoom(match.view, delta);
 }
 
 /** Records the preview's own scroll offset, published by the preview's scroll listener. */
-export function publishPreviewTop(path: string, top: number, anchor?: LiveMarkdown["previewAnchor"]) {
-  publish(path, { previewTop: top, previewAnchor: anchor });
+export function publishPreviewTop(path: string, top: number) {
+  publish(path, { previewTop: top });
 }
 
 /** Records single-line text selected in the preview so a split editor highlights its occurrences. */

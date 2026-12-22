@@ -95,10 +95,9 @@ describe("dependent options of a checkbox", () => {
     expect(optionLabels(MCP_SERVER_PAGE.id)).toContain("Port");
   });
 
-  it("keeps the project color width and strength choices when toolbar colors are switched off", () => {
+  it("adjusts project color strength via slider and disables it when toolbar project colors are off", () => {
     const appearance = BEHAVIOR_PAGES.find((p) => p.id === "appearance")!;
     expect(pageLabels(appearance.id)).toContain("Project color strength");
-    expect(pageLabels(appearance.id)).toContain("Use full-width project color");
 
     const settings = structuredClone(DEFAULT_SETTINGS);
     useProject.setState({ settings, project: null });
@@ -111,26 +110,16 @@ describe("dependent options of a checkbox", () => {
 
     const slider = screen.getByRole("slider", { name: "Project color strength" });
     const input = screen.getByRole("textbox", { name: "Project color strength" });
-    const fullWidth = screen.getByRole("checkbox", { name: "Use full-width project color" });
-    expect(fullWidth).not.toBeChecked();
     expect(slider).toBeEnabled();
     expect(slider).toHaveValue("22");
     expect(input).toHaveValue("22");
 
     fireEvent.change(slider, { target: { value: "40" } });
     expect(input).toHaveValue("40");
-    fireEvent.click(fullWidth);
-    expect(stagedValue(useSettingsDialog.getState(), "global", "appearance.projectColorFullWidth")).toBe(true);
 
-    const colors = screen.getByRole("checkbox", { name: "Use project colors in main toolbar" });
-    fireEvent.click(colors);
-    expect(fullWidth).toBeDisabled();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Use project colors in main toolbar" }));
     expect(slider).toBeDisabled();
     expect(input).toBeDisabled();
-    fireEvent.click(colors);
-    expect(fullWidth).toBeEnabled();
-    expect(fullWidth).toBeChecked();
-    expect(input).toHaveValue("40");
   });
 
   it("shows the sticky folders toggle and row count", () => {

@@ -4,12 +4,15 @@ use ide_command::command;
 use ide_core::{IdeResult, IpcBytes, TerminalId};
 use ide_terminal::{TerminalAttach, TerminalInfo, TerminalOptions, TerminalSessionInfo};
 
-mod agents;
 mod images;
 
-pub use agents::TerminalAgent;
-
 const MAX_IMAGE_BYTES: usize = 20 * 1024 * 1024;
+
+/// The environment a terminal's shell inherits: `$HOME` (else `%USERPROFILE%`) resolves `~` in links.
+#[command(trust = always)]
+pub fn term_system_env() -> std::collections::BTreeMap<String, String> {
+    std::env::vars().collect()
+}
 
 #[command(trust = always)]
 pub async fn term_store_image(host: &Host, id: TerminalId, data: IpcBytes, mime: String) -> IdeResult<String> {
@@ -33,8 +36,7 @@ pub async fn term_spawn(
     on_output: Channel<String>,
 ) -> IdeResult<TerminalInfo> {
     apply_output_rate(host, window);
-    let project = host.project(window).ok().filter(|p| p.is_trusted());
-    if project.is_none() {
+    if !host.project(window).is_ok_and(|p| p.is_trusted()) {
         // Project terminal settings can otherwise start a command as soon as a tab restores.
         let global = host.global_settings.effective().terminal;
         options.shell = None;
@@ -44,36 +46,14 @@ pub async fn term_spawn(
     let (shell, args) = ide_terminal::resolve_shell(options.shell.as_deref(), &options.args);
     options.shell = Some(shell.clone());
     options.args = args;
-    let (options, activation) = if let Some(project) = project {
-        let tools = ide_tools::tools_dir(&host.local_data_dir);
-        host.blocking(move || {
-            let settings = project.settings.effective();
-            if options.use_project_sdks {
-                ide_sdk::apply::apply_terminal_sdks(
-                    &project.root,
-                    &options.cwd,
-                    &tools,
-                    &settings,
-                    &shell,
-                    &mut options.env,
-                );
-            }
-            // Generate activation for the same shell the PTY starts.
-            let activation = ide_sdk::apply::terminal_activation(&project.root, &settings, &shell);
-            Ok((options, activation))
-        })
-        .await?
-    } else {
-        (options, None)
-    };
-    let info = host.terminals.spawn_shell(
+    let info = host.terminals.spawn(
         options,
-        activation.as_deref(),
         (host.terminal_key(window), host.owner_window(window).to_owned()),
         host.window_sink(window),
         Box::new(move |chunk| {
             let _ = on_output.send(chunk);
         }),
+        None,
     )?;
     announce_terminal(host, window, &info);
     Ok(info)
@@ -274,13 +254,6 @@ pub async fn term_is_busy(host: &Host, id: TerminalId) -> IdeResult<bool> {
     host.terminals.is_busy(id)
 }
 
-/// The agent CLIs (`claude`, `codex`, …) reading input in this window's terminals right now.
-#[command(trust = always)]
-pub async fn term_agents(host: &Host, window: &str) -> IdeResult<Vec<TerminalAgent>> {
-    let processes = host.blocking(agents::processes).await?;
-    Ok(agents::running(&host.terminals, &host.terminal_key(window), &processes))
-}
-
 /// Shell used when Settings › Terminal › Shell path is empty.
 #[command(trust = always)]
 pub fn term_default_shell() -> String {
@@ -329,7 +302,6 @@ mod tests {
 
 ide_command::domain!(
     term:
-    term_agents,
     term_attach,
     term_available_shells,
     term_default_shell,
@@ -340,5 +312,6 @@ ide_command::domain!(
     term_resize,
     term_spawn,
     term_store_image,
+    term_system_env,
     term_write,
 );

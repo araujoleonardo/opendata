@@ -158,7 +158,7 @@ pub(crate) fn blame_inputs_changed(r: &Repo, changed: &[PathBuf]) -> bool {
         .chain(configured_ignore_revs(r))
         .chain(mailmap)
         .chain([r.root().join(BLAME_IGNORE_REVS_FILE)])
-        .map(|p| ide_core::canonicalize(&p).unwrap_or(p))
+        .map(|p| dunce::canonicalize(&p).unwrap_or(p))
         .collect::<Vec<_>>();
     changed.iter().any(|p| inputs.iter().any(|input| p.starts_with(input)))
 }
@@ -921,7 +921,6 @@ pub(crate) fn commit(
     message: &str,
     options: &CommitOptions,
     encoding: &dyn Fn(&Path) -> IdeResult<TextEncoding>,
-    cancel: &CancellationToken,
 ) -> IdeResult<String> {
     if matches!(r.operation()?.as_deref(), Some("cherry-pick" | "revert")) {
         return Err(IdeError::invalid("Use Continue to commit the paused cherry-pick or revert"));
@@ -945,7 +944,7 @@ pub(crate) fn commit(
     args.extend(flags.iter().map(String::as_str));
     if let Some(target) = specific {
         args.extend(["-F", "-"]);
-        return crate::commit_rewrite::amend(r, target, message, &args, options, encoding, cancel);
+        return crate::commit_rewrite::amend(r, target, message, &args, options, encoding);
     }
     let encoded;
     let stdin = if options.amend && message.trim().is_empty() {
@@ -960,9 +959,9 @@ pub(crate) fn commit(
         Some(encoded.as_slice())
     };
     if selects(options) {
-        commit_selected(r, &args, stdin, options, encoding, cancel)?;
+        commit_selected(r, &args, stdin, options, encoding)?;
     } else {
-        cli::run_env_cancellable(r.root(), &args, stdin, &[], cancel)?;
+        run(r.root(), &args, stdin)?;
     }
     // A commit concluding a merge brings back the local changes put aside for it.
     let _ = crate::preserve::restore(r);
@@ -995,12 +994,11 @@ fn commit_selected(
     stdin: Option<&[u8]>,
     options: &CommitOptions,
     encoding: &dyn Fn(&Path) -> IdeResult<TextEncoding>,
-    cancel: &CancellationToken,
 ) -> IdeResult<()> {
     let tmp = TempIndex(r.git_dir.join("openidea-partial-index"));
     let env = [("GIT_INDEX_FILE", tmp.0.as_os_str())];
     let rels = select_into(r, &tmp, options, encoding)?;
-    cli::run_env_cancellable(r.root(), commit_args, stdin, &env, cancel)?;
+    cli::run_env(r.root(), commit_args, stdin, &env)?;
     // The user's index still holds the partial files' previous entries: align them with
     // the commit so the remaining changes show as unstaged, nothing as staged.
     run_paths(r, &["reset", "-q", "HEAD"], &rels)
@@ -1273,8 +1271,7 @@ pub(crate) fn pending_changes(
         &[]
     };
     // `--cached` compares with HEAD, or with an empty tree on an unborn branch.
-    let [c, no_relative] = cli::NO_RELATIVE_DIFF;
-    let base = [c, no_relative, "diff", "--cached", "-M", "--no-ext-diff", "--no-textconv", "--no-color"];
+    let base = ["diff", "--cached", "-M", "--no-ext-diff", "--no-textconv", "--no-color", "--no-relative"];
     let names = cli::run_env(r.root(), &[&base[..], &["--name-status", "-z"]].concat(), None, env)?;
     let patch = cli::run_env(
         r.root(),
@@ -2094,10 +2091,7 @@ pub(crate) fn merge_attempt(r: &Repo, args: &[&str], options: &MergeOptions, sma
         return result;
     }
     let restored = crate::preserve::restore(r);
-    let value = match result {
-        Ok(value) => value,
-        Err(error) => return crate::preserve::with_restored(Err(error), restored),
-    };
+    let value = result?;
     if let Err(error) = restored {
         if !unmerged_paths(r)?.is_empty() {
             return Ok(MergeOutcome::Conflicts);
@@ -2871,11 +2865,11 @@ fn fast_forward(
     }
     let updated = if let Some(worktree) = holder {
         let path = &worktree.path.0;
-        let canonical = ide_core::canonicalize(path)?;
-        if canonical != ide_core::canonicalize(r.root())? {
+        let canonical = dunce::canonicalize(path)?;
+        if canonical != dunce::canonicalize(r.root())? {
             let tree = gix::discover(path).map_err(gx)?;
-            if tree.workdir().and_then(|root| ide_core::canonicalize(root).ok()).as_deref() != Some(&canonical)
-                || ide_core::canonicalize(tree.common_dir())? != ide_core::canonicalize(r.gix()?.common_dir())?
+            if tree.workdir().and_then(|root| dunce::canonicalize(root).ok()).as_deref() != Some(&canonical)
+                || dunce::canonicalize(tree.common_dir())? != dunce::canonicalize(r.gix()?.common_dir())?
             {
                 return Err(IdeError::invalid(format!(
                     "The worktree at '{}' no longer belongs to this repository",

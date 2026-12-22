@@ -12,21 +12,20 @@ test("Welcome keeps project search and actions on one row at a narrow width", as
   const search = projects.getByRole("textbox", { name: "Search projects" });
   const list = projects.getByRole("listbox", { name: "Recent projects" });
   const more = projects.getByRole("button", { name: "More Actions", exact: true });
-  const open = projects.getByRole("button", { name: "Open", exact: true });
+  const open = projects.getByRole("button", { name: "Open Folder", exact: true });
   await expect(list.getByRole("option")).toHaveCount(4);
   await expect(more).toBeVisible();
-  await expect(open).toHaveText("Open");
-  await expect(projects.getByRole("button", { name: "Remote Development", exact: true })).toBeVisible();
+  await expect(open).toHaveText("Open Folder");
 
   await page.setViewportSize({ width: 440, height: 620 });
   const boxes = await Promise.all([search.boundingBox(), open.boundingBox(), more.boundingBox()]);
-  // Four icon-only header actions plus More Actions leave the field room for its placeholder.
+  // Icon-only header actions plus More Actions leave the field room for its placeholder.
   expect(boxes[0]!.width).toBeGreaterThan(64);
   for (const box of boxes.slice(1)) {
     expect(Math.abs(box!.y + box!.height / 2 - (boxes[0]!.y + boxes[0]!.height / 2))).toBeLessThan(2);
     expect(box!.x + box!.width).toBeLessThanOrEqual(440);
   }
-  await expect(open.getByText("Open", { exact: true })).toBeHidden();
+  await expect(open.getByText("Open Folder", { exact: true })).toBeHidden();
   await expect.poll(() => projects.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
 
   await search.fill("tokio");
@@ -65,11 +64,10 @@ test("Welcome lists local and remote projects at the same level", async ({ workb
     });
   });
   await expect(rows).toHaveCount(3);
-  await expect(rows.nth(0)).toContainText("macmini:/Users/thomas/repo/tty7");
+  await expect(rows.nth(0)).toContainText("ssh://macmini/Users/thomas/repo/tty7");
   await expect(rows.nth(1)).toContainText("OpenIDEA");
   await expect(rows.nth(2)).toContainText("~/dev/tty7");
   await expect(list.locator("[aria-expanded]")).toHaveCount(0);
-  await expect(list.locator("[data-remote-badge]")).toHaveCount(1);
   const avatars = await rows.evaluateAll((els) => els.map((el) => el.firstElementChild!.getBoundingClientRect().x));
   expect(avatars).toEqual([avatars[0], avatars[0], avatars[0]]);
 });

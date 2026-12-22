@@ -84,8 +84,7 @@ export interface ReformatOptions {
 export type LspPopup =
   | {
       kind: "importsOnPaste";
-      /** Imports with the same `choice` are candidates for one name: at most one is selected. */
-      imports: { title: string; choice: number | null }[];
+      imports: string[];
       onApply: (selected: number[]) => void;
       onClose: () => void;
     }
@@ -181,8 +180,8 @@ export type LspPopup =
       title: string;
       summary: WorkspaceEditSummary;
       confirmLabel: string;
-      /** `excluded`: indexes into `textMatches` the user unchecked; `excludedFiles`: paths they unchecked. */
-      onConfirm: (excluded?: ReadonlySet<number>, excludedFiles?: ReadonlySet<string>) => void;
+      /** `excluded`: indexes into `textMatches` the user unchecked. */
+      onConfirm: (excluded?: ReadonlySet<number>) => void;
       /** Comment and string matches of a rename, each with its line and a checkbox to leave it out. */
       textMatches?: (PreviewOccurrence & { path: string })[];
       /** Why confirmation is needed (shown as warnings above the changes). */

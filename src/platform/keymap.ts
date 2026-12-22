@@ -39,8 +39,6 @@ import { resharperWindows } from "./keymaps/resharper-windows";
 import { usePlatform } from "./platformInfo";
 import { tx } from "./i18n";
 import { isImeKey } from "./ime";
-import { FIELD_EDIT_EVENT, fieldEditChange } from "./fieldEdit";
-import { insertPastCmdGuard } from "./webkitCmdInput";
 import { isPageSwipe, PAGE_SWIPE_EVENT } from "./pageSwipe";
 
 export type Keymap = Record<string, string[]>;
@@ -261,17 +259,6 @@ function platformPreset(preset: string): Keymap {
   const id = "editor.createRectangularSelectionOnMouseDrag";
   if (usePlatform.getState().os !== "linux" || !own[id]) return own;
   return { ...own, [id]: own[id].filter((binding) => binding !== "Button2") };
-}
-
-/**
- * Whether `stroke` opens Find on a surface that has Find but no Replace (read-only previews, data
- * views). Keymaps that fold Find into one Find/Replace dialog bind only `find.replaceInFile`
- * (Eclipse: Ctrl+F) and leave `find.inFile` unbound; those strokes open Find too.
- */
-export function isFindStroke(stroke: string): boolean {
-  const matches = (id: string) => bindingsFor(id).some((b) => normalizeBinding(b) === stroke);
-  if (matches("find.inFile")) return true;
-  return bindingsFor("find.inFile").length === 0 && matches("find.replaceInFile");
 }
 
 export function bindingsFor(actionId: string): string[] {
@@ -736,44 +723,6 @@ function moveFieldCaret(field: HTMLInputElement | HTMLTextAreaElement, key: stri
   return true;
 }
 
-/**
- * Runs an editor action's `fieldEdit` on a writable text field: on its selection, or on the
- * word at its caret. The new text is typed in, so the field's undo and change events see it.
- * An editor-based field (`TextField`) gets it as an event and makes the change itself.
- * False when there is nothing to change.
- */
-function editField(target: EventTarget | null, fieldEdit: NonNullable<Action["fieldEdit"]>): boolean {
-  const editorField = target instanceof Element ? target.closest<HTMLElement>("[data-editor-text-field]") : null;
-  if (editorField) {
-    const event = new CustomEvent(FIELD_EDIT_EVENT, { detail: fieldEdit, cancelable: true });
-    const content = editorField.querySelector(".cm-content");
-    return !!content && !content.dispatchEvent(event);
-  }
-  if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return false;
-  if (target.readOnly || target.disabled) return false;
-  if (target instanceof HTMLInputElement && !TEXT_INPUT_TYPES.has(target.type)) return false;
-  const change = fieldEditChange(
-    target.value,
-    target.selectionStart ?? 0,
-    target.selectionEnd ?? target.selectionStart ?? 0,
-    fieldEdit,
-  );
-  if (!change) return false;
-  const { from, to, text } = change;
-  target.setSelectionRange(from, to);
-  const typed =
-    typeof document.execCommand === "function" &&
-    insertPastCmdGuard(() => document.execCommand("insertText", false, text));
-  if (!typed) {
-    target.setRangeText(text, from, to);
-    target.dispatchEvent(new Event("input", { bubbles: true }));
-  }
-  target.setSelectionRange(from, from + text.length);
-  return true;
-}
-
-const TEXT_INPUT_TYPES: ReadonlySet<string> = new Set(["text", "search", "url", "tel", ""]);
-
 function isPlainTextField(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
   if (!el || !el.tagName) return false;
@@ -868,16 +817,6 @@ function isTextTarget(target: EventTarget | null): boolean {
 }
 
 /**
- * Whether the key reports a character other than the one its stroke names: Ctrl+Alt+L on a
- * layout with no AltGr character there still reports `l`, so that is a shortcut.
- */
-function typesCharacter(
-  event: Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">,
-): boolean {
-  return event.key.length === 1 && event.key.toUpperCase() !== strokeOf(event)?.split("+").pop();
-}
-
-/**
  * AltGr (reported as Ctrl+Alt on Windows) typing a character into a text field
  * or editor, e.g. `}` on a German or `ł` on a Polish layout: the character wins
  * over a Ctrl+Alt shortcut on the same key, as in IDEA.
@@ -891,23 +830,9 @@ export function isAltGrTyping(
   if (isMacHost() || !e.getModifierState?.("AltGraph")) return false;
   if (e.key !== "Dead" && e.key.length !== 1) return false;
   if (!isTextTarget(e.composedPath?.()[0] ?? e.target)) return false;
-  return e.key === "Dead" || typesCharacter(e);
-}
-
-/**
- * A character typed with ⌥ on macOS or AltGr elsewhere, e.g. `ą` on a Polish layout, wherever
- * focus is (a speed search on a list row). Not a shortcut on that key, which types nothing.
- */
-export function isModifiedCharacter(
-  event: Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey"> & {
-    getModifierState?: (key: string) => boolean;
-  },
-): boolean {
-  if (event.metaKey) {
-    return false;
-  }
-  const modifier = isMacHost() ? event.altKey && !event.ctrlKey : !!event.getModifierState?.("AltGraph");
-  return modifier && typesCharacter(event);
+  // Ctrl+Alt+L on a layout with no AltGr character there still reports `l`: that is a shortcut.
+  const key = strokeOf(e)?.split("+").pop();
+  return e.key === "Dead" || e.key.toUpperCase() !== key;
 }
 
 function runIfEnabled(id: string, binding: string): boolean {
@@ -1224,19 +1149,6 @@ export function installKeyboardDispatcher(
           return;
         }
       }
-      // An editor edit pressed in a text field changes the field's selected text the same way.
-      if (
-        action?.fieldEdit &&
-        !restricted &&
-        (!limit || limit(id)) &&
-        !actionEnabledForKey(action, e) &&
-        editField(e.composedPath()[0] ?? e.target, action.fieldEdit)
-      ) {
-        e.preventDefault();
-        e.stopPropagation();
-        reset();
-        return;
-      }
       if (
         action &&
         (!limit || limit(id)) &&
@@ -1254,7 +1166,7 @@ export function installKeyboardDispatcher(
         return;
       }
     }
-    if (!restricted && bindings.some(([b, id]) => b.startsWith(seq + " ") && !!getAction(id))) {
+    if (!restricted && bindings.some(([b, id]) => b.startsWith(seq + " ") && getAction(id))) {
       e.preventDefault();
       e.stopPropagation();
       pending.push(stroke);

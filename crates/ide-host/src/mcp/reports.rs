@@ -88,9 +88,6 @@ impl Reports {
     pub fn remove_remote(&self, window: &str) {
         self.0.write().remote.remove(window);
     }
-    pub(crate) fn set_libraries(&self, window: &str, roots: Vec<PathBuf>) {
-        self.0.write().libraries.insert(window.into(), roots);
-    }
     pub(super) fn libraries(&self, windows: &[String]) -> Vec<PathBuf> {
         let state = self.0.read();
         windows.iter().filter_map(|w| state.libraries.get(w)).flatten().cloned().collect()

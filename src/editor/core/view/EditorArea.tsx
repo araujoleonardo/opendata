@@ -10,7 +10,6 @@ import { useFilePresentations } from "@/ui/filePresentation";
  */
 import {
   Fragment,
-  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -28,18 +27,15 @@ import { setContext } from "@/platform/context";
 import { useEditorPrefs } from "@/platform/editorSettings";
 import { basename, dirname } from "@/platform/project";
 import {
-  isJavaAnalyzerCachePath,
   isMaterializedJavaCandidate,
   requestLibrarySourceOrigin,
   sourceOriginContainer,
   useLibrarySourceOrigins,
 } from "@/platform/libraryOrigin";
 import { gitRevisionOf } from "@/platform/virtualDocs";
-import { isLibraryPath } from "@/editor/api";
 import {
   EDITOR_TAB_MIME,
   acceptsEditorDrop,
-  clearProjectViewLead,
   dropOnEditor,
   editorDropAllowsSplit,
   leaveEditorDrop,
@@ -70,7 +66,6 @@ import {
   acquirePopup,
   EmptyState,
   fileIconName,
-  Icon,
   IconButton,
   Menu,
   SplitGroup,
@@ -97,10 +92,9 @@ import {
   type VirtualInputData,
 } from "../controller";
 import { useDocMeta } from "../model/document";
-import { pinnedModuleInfoTabIcon } from "./moduleInfoTabIcon";
 import { MIN_SPLIT_SIZE, registerSplit } from "../splitSizes";
 import { inputDirty } from "../model/customDocuments";
-import { layoutPaneIds, nodeId, type LayoutNode, type SplitEdge, type Tab } from "../model/tabs";
+import { nodeId, type LayoutNode, type SplitEdge, type Tab } from "../model/tabs";
 import { dropZoneAt } from "@/ui/pointerDrag";
 import { disambiguateTitles } from "../model/tabTitles";
 import { TextEditorHost } from "./TextEditorHost";
@@ -119,83 +113,6 @@ function droppedFiles(payload: string): string[] {
 export function EditorAreaView() {
   const layout = useTabs((s) => s.layout);
   const empty = useTabs((s) => Object.values(s.panes).every((p) => p.tabs.length === 0));
-  const orderedPaneIds = useMemo(() => layoutPaneIds(layout), [layout]);
-  const isSplit = layout.kind === "split";
-  const areaRef = useRef<HTMLDivElement>(null);
-  const frameRefs = useRef(new Map<string, HTMLDivElement>());
-  const slotRefs = useRef(new Map<string, HTMLDivElement>());
-  const slotObserverRef = useRef<ResizeObserver | null>(null);
-
-  const syncPaneRects = useCallback(() => {
-    const area = areaRef.current;
-    if (!area) return;
-    if (useTabs.getState().layout.kind !== "split") {
-      for (const frame of frameRefs.current.values()) {
-        frame.style.left = "";
-        frame.style.top = "";
-        frame.style.width = "";
-        frame.style.height = "";
-        frame.style.display = "";
-      }
-      return;
-    }
-    const areaRect = area.getBoundingClientRect();
-    if (areaRect.width === 0 && areaRect.height === 0) return;
-    const measurements: Array<{ frame: HTMLDivElement; rect: DOMRect }> = [];
-    for (const [paneId, frame] of frameRefs.current) {
-      const slot = slotRefs.current.get(paneId);
-      if (slot) measurements.push({ frame, rect: slot.getBoundingClientRect() });
-    }
-    for (const { frame, rect } of measurements) {
-      if (rect.width === 0 && rect.height === 0) {
-        if (frame.style.display !== "none") frame.style.display = "none";
-        continue;
-      }
-      if (frame.style.display) frame.style.display = "";
-      const left = `${rect.left - areaRect.left}px`;
-      const top = `${rect.top - areaRect.top}px`;
-      const width = `${rect.width}px`;
-      const height = `${rect.height}px`;
-      if (frame.style.left !== left) frame.style.left = left;
-      if (frame.style.top !== top) frame.style.top = top;
-      if (frame.style.width !== width) frame.style.width = width;
-      if (frame.style.height !== height) frame.style.height = height;
-    }
-  }, []);
-
-  const registerFrame = useCallback((paneId: string, el: HTMLDivElement) => {
-    frameRefs.current.set(paneId, el);
-    return () => {
-      if (frameRefs.current.get(paneId) === el) frameRefs.current.delete(paneId);
-    };
-  }, []);
-
-  const registerSlot = useCallback((paneId: string, el: HTMLDivElement) => {
-    slotRefs.current.set(paneId, el);
-    slotObserverRef.current?.observe(el);
-    return () => {
-      slotObserverRef.current?.unobserve(el);
-      if (slotRefs.current.get(paneId) === el) slotRefs.current.delete(paneId);
-    };
-  }, []);
-
-  useLayoutEffect(() => {
-    if (!isSplit || typeof ResizeObserver === "undefined") return;
-    const area = areaRef.current;
-    if (!area) return;
-    const observer = new ResizeObserver(() => syncPaneRects());
-    slotObserverRef.current = observer;
-    observer.observe(area);
-    for (const slot of slotRefs.current.values()) observer.observe(slot);
-    return () => {
-      observer.disconnect();
-      if (slotObserverRef.current === observer) slotObserverRef.current = null;
-    };
-  }, [isSplit, empty, syncPaneRects]);
-
-  useLayoutEffect(() => {
-    syncPaneRects();
-  }, [layout, empty, syncPaneRects]);
 
   // Sandboxed plugin iframes do not bubble `focusin` to their parent `<section data-pane-id>`,
   // so subscribe to explicit focus reports to keep `activePane` and `editorFocus` in sync.
@@ -209,7 +126,6 @@ export function EditorAreaView() {
           return;
         }
         setContext("editorFocus", true);
-        clearProjectViewLead();
         if (useTabs.getState().activePane !== paneId) ctrl.focusPane(paneId);
         ctrl.publishContext();
       }),
@@ -218,16 +134,8 @@ export function EditorAreaView() {
 
   if (empty && layout.kind === "pane") return <EmptyEditorArea />;
   return (
-    <div ref={areaRef} className={styles.area}>
-      {/* Keep panes in a flat list so splitting, collapsing or nesting never unmounts existing tabs. */}
-      {orderedPaneIds.map((paneId) => (
-        <PaneFrame key={paneId} paneId={paneId} single={!isSplit} registerFrame={registerFrame} />
-      ))}
-      {layout.kind === "split" && (
-        <div className={styles.splitLayer}>
-          <SplitView node={layout} registerSlot={registerSlot} onLayoutChange={syncPaneRects} />
-        </div>
-      )}
+    <div className={styles.area}>
+      <LayoutView node={layout} />
     </div>
   );
 }
@@ -268,51 +176,11 @@ function EmptyEditorArea() {
   );
 }
 
-const PaneFrame = memo(function PaneFrame({
-  paneId,
-  single,
-  registerFrame,
-}: {
-  paneId: string;
-  single: boolean;
-  registerFrame: (paneId: string, el: HTMLDivElement) => () => void;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (el) return registerFrame(paneId, el);
-  }, [paneId, registerFrame]);
-  return (
-    <div ref={ref} className={clsx(styles.paneFrame, single && styles.paneFrameSingle)} data-pane-frame={paneId}>
-      <PaneView paneId={paneId} />
-    </div>
-  );
-});
-
-function PaneSlot({
-  paneId,
-  registerSlot,
-}: {
-  paneId: string;
-  registerSlot: (paneId: string, el: HTMLDivElement) => () => void;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (el) return registerSlot(paneId, el);
-  }, [paneId, registerSlot]);
-  return <div ref={ref} className={styles.paneSlot} data-pane-slot={paneId} />;
+function LayoutView({ node }: { node: LayoutNode }): ReactNode {
+  return node.kind === "pane" ? <PaneView paneId={node.paneId} /> : <SplitView node={node} />;
 }
 
-function SplitView({
-  node,
-  registerSlot,
-  onLayoutChange,
-}: {
-  node: Extract<LayoutNode, { kind: "split" }>;
-  registerSlot: (paneId: string, el: HTMLDivElement) => () => void;
-  onLayoutChange: () => void;
-}) {
+function SplitView({ node }: { node: Extract<LayoutNode, { kind: "split" }> }) {
   const group = useRef<GroupImperativeHandle | null>(null);
   const element = useRef<HTMLDivElement | null>(null);
   const { id, dir } = node;
@@ -337,17 +205,12 @@ function SplitView({
       id={id}
       groupRef={group}
       elementRef={element}
-      onLayoutChange={onLayoutChange}
     >
       {node.children.map((child, i) => (
         <Fragment key={nodeId(child)}>
           {i > 0 && <SplitHandle />}
           <SplitPanel id={nodeId(child)} minSize={MIN_SPLIT_SIZE}>
-            {child.kind === "pane" ? (
-              <PaneSlot paneId={child.paneId} registerSlot={registerSlot} />
-            ) : (
-              <SplitView node={child} registerSlot={registerSlot} onLayoutChange={onLayoutChange} />
-            )}
+            <LayoutView node={child} />
           </SplitPanel>
         </Fragment>
       ))}
@@ -443,20 +306,18 @@ function TabRenameField({
   );
 }
 
-const PaneView = memo(function PaneView({ paneId }: { paneId: string }) {
+function PaneView({ paneId }: { paneId: string }) {
   const ctrl = editorController();
   const pane = useTabs((s) => s.panes[paneId]);
   const isActivePane = useTabs((s) => s.activePane === paneId);
   const multiPane = useTabs((s) => s.layout.kind === "split");
   const kinds = useContributions((s) => s.editorKinds);
   const wrappers = useTextEditorWrappers((s) => s.wrappers);
-  const wrapperOverrides = useTextEditorWrappers((s) => s.overrides);
   const titleRevision = useEditorTabTitles((s) => s.revision);
   const tintRevision = useEditorTabTints((s) => s.revision);
   const tabs = useMemo(() => pane?.tabs ?? [], [pane]);
   const paths = tabs.map((t) => t.input.path ?? "");
   const textDirty = useDocMeta(useShallow((s) => paths.map((p) => !!s[p]?.dirty)));
-  const readOnlyTabs = useDocMeta(useShallow((s) => paths.map((p) => !!p && !!s[p]?.readOnly)));
   useEditorDocumentRevision();
   const dirty = tabs.map((tab, i) => inputDirty(tab.input, kinds) ?? textDirty[i] ?? false);
   const colors = useFileDecorations(useShallow(() => paths.map((p) => (p ? (getFileDecoration(p)?.color ?? "") : ""))));
@@ -520,9 +381,6 @@ const PaneView = memo(function PaneView({ paneId }: { paneId: string }) {
     return tabs.map((t, i) => {
       const origin = t.input.kind === "file" ? origins[i] : null;
       const rawName = names[i]!;
-      const isLibrary = !!origin || (t.input.kind === "file" && !!t.input.path && isLibraryPath(t.input.path));
-      // Match IDEA: attached sources (a `-sources.jar` or the JDK `src.zip`) are genuine `.java`
-      // files and keep their `.java` tab title. Only a decompiled class with no source is `.class`.
       const full = origin?.decompiled ? rawName.replace(/\.java$/i, ".class") : rawName;
       const dot = full.lastIndexOf(".");
       const kindTint = tabTint(t.input, kinds);
@@ -539,7 +397,6 @@ const PaneView = memo(function PaneView({ paneId }: { paneId: string }) {
             ? (gitRevisionOf(t.input.path)?.revision.slice(0, 8) ?? basename(dirname(t.input.path)))
             : null;
       const kindMark = tabTrailing(t.input, kinds);
-      const libraryReadOnly = readOnlyTabs[i] && isLibrary;
       const file = t.input.kind === "file" && t.input.path ? files.get(t.input.path) : undefined;
       const title = markModified && dirty[i] ? `*${name}` : name;
       const prefix = t.input.kind === "file" && dupe ? (dupe.endsWith("/") ? dupe : `${dupe}/`) : null;
@@ -567,9 +424,7 @@ const PaneView = memo(function PaneView({ paneId }: { paneId: string }) {
         verbatim: true,
         icon: showFileIcon
           ? t.input.kind === "file" && t.input.path
-            ? (tabIcons[i] ??
-              pinnedModuleInfoTabIcon(t.input.path, isLibrary || isJavaAnalyzerCachePath(t.input.path)) ??
-              (origin?.decompiled ? fileIconName(full) : file?.icon))
+            ? (tabIcons[i] ?? (origin?.decompiled ? fileIconName(full) : file?.icon))
             : tabIcon(t.input, kinds)
           : undefined,
         italic: t.preview,
@@ -585,12 +440,7 @@ const PaneView = memo(function PaneView({ paneId }: { paneId: string }) {
         // colour drops to `--file-tint-strength`, so a table matches its console.
         tintStrength: tints[i] || kindTint ? undefined : "var(--file-tint-strength)",
         tooltip: originTooltip ?? virtualTooltip(t.input) ?? (showFullPathOnHover ? (t.input.path ?? name) : undefined),
-        trailing: (
-          <>
-            {libraryReadOnly && <Icon name="lock" size={10} className={styles.readOnlyLock} label={tx("Read-only")} />}
-            {kindMark}
-          </>
-        ),
+        trailing: kindMark,
         editor:
           editing?.tabId === t.id ? (
             <TabRenameField
@@ -615,7 +465,6 @@ const PaneView = memo(function PaneView({ paneId }: { paneId: string }) {
     tabLabels,
     tabIcons,
     origins,
-    readOnlyTabs,
     fileColors,
     hints,
     showExtension,
@@ -706,11 +555,10 @@ const PaneView = memo(function PaneView({ paneId }: { paneId: string }) {
 
   if (!pane) return null;
   const active = pane.tabs.find((t) => t.id === pane.active) ?? null;
-  const kept = keptTabs(pane.tabs, pane.mru, kinds, wrappers, wrapperOverrides);
+  const kept = keptTabs(pane.tabs, pane.mru, kinds, wrappers);
 
   const onFocus = () => {
     setContext("editorFocus", true);
-    clearProjectViewLead();
     if (!isActivePane) ctrl.focusPane(paneId);
     ctrl.publishContext();
   };
@@ -724,11 +572,7 @@ const PaneView = memo(function PaneView({ paneId }: { paneId: string }) {
   const hidden = tabPrefs.placement === "none" || distractionFree;
   const strip = (stripItems: TabItem[], stripDnd: TabsDnd, trailing: ReactNode) => (
     <Tabs
-      className={clsx(
-        styles.tabs,
-        tabPrefs.smallLabels && styles.smallLabels,
-        !pinnedRow && hidden && styles.tabsHidden,
-      )}
+      className={clsx(styles.tabs, !pinnedRow && hidden && styles.tabsHidden)}
       variant="editor"
       orientation={vertical ? "vertical" : "horizontal"}
       aria-label="Editor tabs"
@@ -807,7 +651,7 @@ const PaneView = memo(function PaneView({ paneId }: { paneId: string }) {
               {isTextInput(tab.input) ? (
                 <PaneContent paneId={paneId} tab={tab} tabsVisible={!hidden} />
               ) : (
-                <KindEditor input={tab.input} />
+                <KindEditor tab={tab} />
               )}
             </EditorSurface>
           ))}
@@ -822,7 +666,7 @@ const PaneView = memo(function PaneView({ paneId }: { paneId: string }) {
       </div>
     </section>
   );
-});
+}
 
 /**
  * The group's contributed panels (plugin minimaps) at its right edge. Mounted once per group,
@@ -869,22 +713,13 @@ function PaneBreadcrumbs({
   return <CodeBreadcrumbs path={path} tabId={tabId} position={position} />;
 }
 
-const PaneContent = memo(function PaneContent({
-  paneId,
-  tab,
-  tabsVisible,
-}: {
-  paneId: string;
-  tab: Tab;
-  tabsVisible: boolean;
-}) {
+function PaneContent({ paneId, tab, tabsVisible }: { paneId: string; tab: Tab; tabsVisible: boolean }) {
   const shown = usePaneShown();
   const crumbs = !useDistractionFree((s) => s.active) && shown;
   const wrappers = useTextEditorWrappers((s) => s.wrappers);
-  const wrapperOverrides = useTextEditorWrappers((s) => s.overrides);
   if (isTextInput(tab.input)) {
     const virtual = tab.input.kind === "virtual" ? virtualData(tab.input) : undefined;
-    const wrapper = wrapperForInput(wrappers, wrapperOverrides, tab.input);
+    const wrapper = wrapperForInput(wrappers, tab.input);
     const host = shown && <TextEditorHost key={tab.id} tabId={tab.id} />;
     const findBar = shown && <FindBar paneId={paneId} />;
     return (
@@ -907,7 +742,7 @@ const PaneContent = memo(function PaneContent({
         )}
         {wrapper ? (
           <wrapper.component
-            key={`${tab.id}:${wrapper.id}`}
+            key={tab.id}
             path={tab.input.path}
             tabId={tab.id}
             actionsInTabs={tabsVisible && !!wrapper.tabActions}
@@ -932,10 +767,10 @@ const PaneContent = memo(function PaneContent({
   }
   return (
     <EditorSurface key={tab.id} tab={tab} shown>
-      <KindEditor input={tab.input} />
+      <KindEditor tab={tab} />
     </EditorSurface>
   );
-});
+}
 
 /** Tabs of a pane kept mounted while hidden: the most recently used ones of `keepAlive` kinds. */
 const KEPT_TABS = 5;
@@ -945,13 +780,11 @@ function keptTabs(
   mru: string[],
   kinds: Map<string, EditorKindContribution>,
   wrappers: ReadonlyMap<string, TextEditorWrapperContribution>,
-  overrides: Readonly<Record<string, string>>,
 ): Tab[] {
   const recent = mru
     .map((id) => tabs.find((t) => t.id === id))
     .filter(
-      (t): t is Tab =>
-        !!t && (!!kinds.get(t.input.kind)?.keepAlive || !!wrapperForInput(wrappers, overrides, t.input)?.keepAlive),
+      (t): t is Tab => !!t && (!!kinds.get(t.input.kind)?.keepAlive || !!wrapperForInput(wrappers, t.input)?.keepAlive),
     )
     .slice(0, KEPT_TABS);
   // In tab order, so switching tabs doesn't move their DOM (which would lose scroll offsets).
@@ -997,7 +830,6 @@ function EditorSurface({
       data-editor-focus={shown && !isTextInput(tab.input) ? "" : undefined}
       tabIndex={-1}
       aria-hidden={shown ? undefined : true}
-      data-kept-hidden={shown ? undefined : ""}
     >
       <EditorTabIdProvider value={tab.id}>
         <EditorShownProvider value={shown}>{children}</EditorShownProvider>
@@ -1006,20 +838,19 @@ function EditorSurface({
   );
 }
 
-const KindEditor = memo(function KindEditor({ input }: { input: EditorInput }) {
+function KindEditor({ tab }: { tab: Tab }) {
   const kinds = useContributions((s) => s.editorKinds);
-  const kind = kinds.get(input.kind);
-  if (!kind) return <EmptyState icon="file" title={tx`No editor for “${input.kind}”`} />;
+  const kind = kinds.get(tab.input.kind);
+  if (!kind) return <EmptyState icon="file" title={tx`No editor for “${tab.input.kind}”`} />;
   const Component = kind.component;
-  return <Component input={input} />;
-});
+  return <Component input={tab.input} />;
+}
 
 /** Actions at the right end of the tab row (IDEA: split, tab actions ⋮). */
 function EditorTabActions({ paneId, tab }: { paneId: string; tab: Tab }) {
   const ctrl = editorController();
   const wrappers = useTextEditorWrappers((s) => s.wrappers);
-  const wrapperOverrides = useTextEditorWrappers((s) => s.overrides);
-  const LayoutActions = wrapperForInput(wrappers, wrapperOverrides, tab.input)?.tabActions;
+  const LayoutActions = wrapperForInput(wrappers, tab.input)?.tabActions;
   const [open, setOpen] = useState(false);
   const moreRef = useRef<HTMLButtonElement>(null);
   const phone = useFormFactor((s) => s.formFactor === "phone");
@@ -1103,12 +934,8 @@ function EditorTabActions({ paneId, tab }: { paneId: string; tab: Tab }) {
   );
 }
 
-function wrapperForInput(
-  wrappers: ReadonlyMap<string, TextEditorWrapperContribution>,
-  overrides: Readonly<Record<string, string>>,
-  input: EditorInput,
-) {
+function wrapperForInput(wrappers: ReadonlyMap<string, TextEditorWrapperContribution>, input: EditorInput) {
   if (input.path && (input.kind === "file" || input.kind === "virtual")) {
-    return textEditorWrapperFor(wrappers, input.path, input.kind === "virtual", overrides);
+    return textEditorWrapperFor(wrappers, input.path, input.kind === "virtual");
   }
 }

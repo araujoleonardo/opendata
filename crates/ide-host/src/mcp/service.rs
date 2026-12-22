@@ -314,9 +314,8 @@ pub fn mcp_ui_ready(host: &Host, window: &str, ready: bool) -> IdeResult<()> {
 
 /// The user closed the Run tool window tab of an agent command (`run_command`).
 #[command(trust = trusted)]
-pub fn mcp_agent_run_closed(host: &Host, window: &str, name: String) -> IdeResult<()> {
-    let project = host.project(window)?;
-    host.mcp_agent_runs.closed(&project.root, &name);
+pub fn mcp_agent_run_closed(host: &Host, window: &str, _name: String) -> IdeResult<()> {
+    let _ = host.project(window)?;
     Ok(())
 }
 
@@ -358,7 +357,7 @@ mod tests {
     #[tokio::test]
     async fn mcp_server_tools_lists_core_tools_and_respects_restricted_mode() {
         let tmp = tempfile::tempdir().unwrap();
-        let base = ide_core::canonicalize(tmp.path()).unwrap();
+        let base = dunce::canonicalize(tmp.path()).unwrap();
         let project_dir = base.join("sample");
         std::fs::create_dir_all(&project_dir).unwrap();
         let host = Arc::new(Host::new(crate::HostConfig::for_test(&base)));
@@ -368,21 +367,21 @@ mod tests {
         assert!(without_project.ok);
         assert_eq!(without_project.server_name.as_deref(), Some("OpenIDEA"));
         assert!(without_project.tools.iter().any(|t| t.name == "search_text"));
-        assert!(without_project.tools.iter().any(|t| t.name == "run_command"));
+        assert!(without_project.tools.iter().any(|t| t.name == "apply_patch"));
 
-        // Opening an untrusted project filters out write/run tools, matching Registry::tools.
+        // Opening an untrusted project filters out write tools, matching Registry::tools.
         host.open_project("main", &project_dir).unwrap();
         let restricted = mcp_server_tools(&host, "main").unwrap();
         assert!(restricted.ok);
         assert!(restricted.tools.iter().any(|t| t.name == "search_text"));
-        assert!(!restricted.tools.iter().any(|t| t.name == "run_command"));
+        assert!(!restricted.tools.iter().any(|t| t.name == "apply_patch"));
         assert!(restricted.tools.len() < without_project.tools.len());
 
         // Trusting the project restores the full tool set.
         host.set_project_trust(&project_dir, true, false).await.unwrap();
         let trusted = mcp_server_tools(&host, "main").unwrap();
         assert_eq!(trusted.tools.len(), without_project.tools.len());
-        assert!(trusted.tools.iter().any(|t| t.name == "run_command"));
+        assert!(trusted.tools.iter().any(|t| t.name == "apply_patch"));
 
         // A tool turned off in the settings is still shown there, by its group, but clients
         // neither see nor run it.
@@ -390,21 +389,20 @@ mod tests {
             .set(
                 ide_workspace::settings::SettingsScope::Global,
                 "mcpServer.disabledTools",
-                serde_json::json!(["run_command"]),
+                serde_json::json!(["apply_patch"]),
             )
             .unwrap();
         let listed = mcp_server_tools(&host, "main").unwrap();
-        let run = listed.tools.iter().find(|t| t.name == "run_command").unwrap();
-        assert!(run.disabled);
-        assert_eq!(run.category.as_deref(), Some("Run"));
+        let edit = listed.tools.iter().find(|t| t.name == "apply_patch").unwrap();
+        assert!(edit.disabled);
+        assert_eq!(edit.category.as_deref(), Some("Code Editing"));
         assert!(!listed.tools.iter().find(|t| t.name == "search_text").unwrap().disabled);
         let registry = super::super::Registry::new(host.clone());
         use ide_mcp::ToolRegistry;
         let offered = registry.tools(&project_dir).unwrap();
-        assert!(!offered.iter().any(|t| t.name == "run_command"));
+        assert!(!offered.iter().any(|t| t.name == "apply_patch"));
         assert!(offered.iter().any(|t| t.name == "search_text"));
-        let refused =
-            registry.call(&project_dir, "run_command", r#"{"command":"true"}"#, ide_core::CancellationToken::new());
+        let refused = registry.call(&project_dir, "apply_patch", r#"{"patch":""}"#, ide_core::CancellationToken::new());
         assert!(matches!(refused, Err(ide_mcp::ToolCallError::Failed(m)) if m.contains("turned off")));
     }
 }

@@ -13,15 +13,14 @@
  * The cache outlives the editor view (switching tabs remounts it) until other
  * files change, a language server settles or its classpath changes: on some servers (jdtls) every
  * implementation search walks the whole workspace, so asking again is costly.
- * In library sources automatic inheritor searches are answered for Java alone: java-analyzer
- * has them indexed, and jdtls looks up the declarations visible in the gutter. Explicit Go to
- * Implementation still answers everywhere.
+ * In library sources only java-analyzer answers automatic inheritor searches, for types
+ * and for methods visible in the gutter. Explicit Go to Implementation still answers.
  */
 import { RangeSet, StateEffect, StateField, type EditorState, type Extension, type Text } from "@codemirror/state";
 import { EditorView, GutterMarker, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import { iconAreaSource, mapLineStart } from "@/editor/core/cm/iconArea";
 import { gutterIconsOn, localAppearanceField } from "@/editor/core/cm/localAppearance";
-import { editorsFor, isLibrarySource, shownAgain, type EditorDocContext } from "@/editor/api";
+import { isLibrarySource, shownAgain, type EditorDocContext } from "@/editor/api";
 import { docOf, debounce, isUnavailable, lspRequest } from "@/editor/lsp/lsp";
 import { featureBackoff, onServerSettled } from "@/editor/lsp/availability";
 import { inForeground, onForeground } from "@/editor/lsp/foreground";
@@ -101,34 +100,6 @@ let changes = 0;
 const live = new Set<MarkersPlugin>();
 let watching = false;
 
-/**
- * Answers about files no editor has open (a supertype's outline and supertypes), kept across
- * passes until a file changes on disk or a server settles: their text is the disk's. Asked
- * again, each pass opened and closed every such file on the server, once per pause in typing.
- */
-const closedFileAnswers = new Map<string, unknown>();
-let closedFileGeneration = 0;
-const MAX_CLOSED_FILE_ANSWERS = 256;
-
-function forgetClosedFileAnswers() {
-  closedFileAnswers.clear();
-  closedFileGeneration++;
-}
-
-function askClosedFile<T>(key: string, path: string, ask: () => Promise<T>): Promise<T> {
-  if (editorsFor(path).length) return ask();
-  if (closedFileAnswers.has(key)) return Promise.resolve(closedFileAnswers.get(key) as T);
-  const generation = closedFileGeneration;
-  return ask().then((answer) => {
-    if (generation === closedFileGeneration && !editorsFor(path).length) {
-      closedFileAnswers.set(key, answer);
-      if (closedFileAnswers.size > MAX_CLOSED_FILE_ANSWERS)
-        closedFileAnswers.delete(closedFileAnswers.keys().next().value!);
-    }
-    return answer;
-  });
-}
-
 /** Build output and tool folders: their changes add no implementations. */
 const OUTPUT_PATH =
   /(?:^|[\\/])(?:\.git|\.gradle|\.idea|\.openidea|node_modules|target|build|out|bin)(?:[\\/]|$)|\.class$/;
@@ -151,7 +122,6 @@ export function watchChanges() {
   onIdeEvent("fsChanged", (e) => {
     if (!affectsMarkers([...e.created, ...e.modified, ...e.removed])) return;
     changes++;
-    forgetClosedFileAnswers();
     // A save of open documents patches their entries instead of refetching the whole graph.
     updateInheritanceGraphForChanged([...e.created, ...e.modified, ...e.removed]);
     // A class added, moved or removed changes the targets and tooltips of the open
@@ -161,7 +131,6 @@ export function watchChanges() {
   // Answers (outlines too) given while a server was starting or importing may be incomplete.
   const refreshCaches = () => {
     docMarkers.clear();
-    forgetClosedFileAnswers();
     forgetInheritanceGraph();
     for (const plugin of live) plugin.refreshSoon();
   };
@@ -215,15 +184,10 @@ export async function outlinedMarkers(
       const library = isLibrarySource(ctx);
       const indexed = library && ctx.language === "java" && (await indexedLibrarySource(ctx.path));
       const indexedMethods = indexed && !stale() && (await usesJavaAnalyzer(ctx.doc));
-      const jdt = ctx.path.startsWith("jdt:");
       if (!stale()) {
         entry.outline = {
           items,
-          candidates: !library
-            ? candidates
-            : jdt
-              ? jdtLibraryCandidates(candidates)
-              : libraryCandidates(candidates, indexed, indexedMethods),
+          candidates: library ? libraryCandidates(candidates, indexed, indexedMethods) : candidates,
         };
       }
     }
@@ -366,7 +330,7 @@ export async function fillMarkers(
   if (subtypes) {
     await Promise.all(
       down.map(async (c, i) => {
-        if (c.method || c.viewportInheritors || known.has(c) || (implementations[i]?.length ?? 0)) return;
+        if (c.method || known.has(c) || (implementations[i]?.length ?? 0)) return;
         try {
           const found = await subtypes(path, { line: c.line, col: c.col });
           implementations[i] = found.map((s) => ({ path: s.path, range: s.selectionRange }));
@@ -1093,14 +1057,6 @@ export function libraryCandidates(
   }));
 }
 
-/**
- * jdtls's library classes: it answers the visible declarations in one request, from the project
- * and its dependencies without the JDK. Its type hierarchy requests search the JDK too.
- */
-export function jdtLibraryCandidates(candidates: readonly MarkerCandidate[]): MarkerCandidate[] {
-  return libraryCandidates(candidates, true).map((c) => ({ ...c, viewportInheritors: c.inheritable }));
-}
-
 /** Whether `path` is a library file java-analyzer materialized: it finds inheritors in its index, unlike jdtls. */
 async function indexedLibrarySource(path: string): Promise<boolean> {
   try {
@@ -1163,9 +1119,7 @@ export function markerDeps(
                   if (isUnavailable(e)) cache.unsupported.add("supers");
                   throw e;
                 })
-              : askClosedFile(`supertypes:${key}`, path, () =>
-                  withDocument(path, (doc) => hierarchy(doc, pos, "incoming")),
-                );
+              : withDocument(path, (doc) => hierarchy(doc, pos, "incoming"));
           supertypes.set(key, p);
         }
         return p;
@@ -1185,12 +1139,7 @@ export function markerDeps(
       outline: (path) => {
         let p = outlines.get(path);
         if (!p)
-          outlines.set(
-            path,
-            (p = askClosedFile(`outline:${path}`, path, () =>
-              withDocument(path, (doc) => lspRequest(() => commands.docOutline(doc), wanted)),
-            )),
-          );
+          outlines.set(path, (p = withDocument(path, (doc) => lspRequest(() => commands.docOutline(doc), wanted))));
         return p;
       },
     },
@@ -1212,77 +1161,6 @@ function markerAt(view: EditorView, lineFrom: number, kind: string | undefined):
   return match;
 }
 
-/** Upper bound (UTF-16 code units) scanned up front to reserve an inheritance icon slot. */
-const MAX_RESERVE_SCAN = 100_000;
-const SCRIPT_BLOCK = /<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi;
-const SCRIPT_MARKUP_LANGUAGES = new Set(["vue", "svelte", "astro"]);
-const JS_TS_LANGUAGES = new Set(["typescript", "typescriptreact", "javascript", "javascriptreact"]);
-const OOP_LANGUAGES = new Set([
-  "java",
-  "kotlin",
-  "scala",
-  "groovy",
-  "csharp",
-  "dart",
-  "php",
-  "swift",
-  "cpp",
-  "objective-c",
-  "objective-cpp",
-  "ruby",
-]);
-
-const JS_TS_DECL =
-  /^[ \t]*(?:export[ \t]+)?(?:default[ \t]+)?(?:declare[ \t]+)?(?:abstract[ \t]+)?(?:class|interface)[ \t]+[$_\p{L}]/mu;
-const OOP_DECL =
-  /^[ \t]*(?:(?:public|private|protected|internal|abstract|final|sealed|open|static|partial|export|readonly|data|value|case|override|extern|unsafe|new|virtual)[ \t]+)*(?:class|interface|trait|enum|struct|record|object|protocol)[ \t]+[$_\p{L}]/mu;
-const PYTHON_DECL = /^[ \t]*class[ \t]+[_\p{L}]/mu;
-const RUST_DECL = /^[ \t]*(?:pub(?:\([^)]*\))?[ \t]+)?(?:unsafe[ \t]+)?(?:trait[ \t]+[_\p{L}]|impl\b[^\n]*\bfor\b)/mu;
-const GO_DECL = /^[ \t]*(?:type[ \t]+[_\p{L}][_\p{L}\p{N}]*[ \t]+(?:interface|struct)\b|func[ \t]*\()/mu;
-
-const reserveCache = new WeakMap<Text, Map<string, boolean>>();
-
-/**
- * Cheap syntactic gate for whether `doc` in `language` contains a declaration that can receive
- * an inheritance gutter icon (`↓` / `↑`), so `iconArea` reserves one icon slot on first paint
- * instead of shifting code right when the language server (e.g. `vtsls`) finishes initializing (#10012).
- */
-export function hasInheritableDeclaration(doc: Text, language: string): boolean {
-  let byLang = reserveCache.get(doc);
-  const cached = byLang?.get(language);
-  if (cached !== undefined) return cached;
-
-  let found = false;
-  const sample = () => doc.sliceString(0, Math.min(doc.length, MAX_RESERVE_SCAN));
-  if (SCRIPT_MARKUP_LANGUAGES.has(language)) {
-    const text = sample();
-    SCRIPT_BLOCK.lastIndex = 0;
-    for (let m = SCRIPT_BLOCK.exec(text); m; m = SCRIPT_BLOCK.exec(text)) {
-      if (JS_TS_DECL.test(m[1]!)) {
-        found = true;
-        break;
-      }
-    }
-  } else if (JS_TS_LANGUAGES.has(language)) {
-    found = JS_TS_DECL.test(sample());
-  } else if (OOP_LANGUAGES.has(language)) {
-    found = OOP_DECL.test(sample());
-  } else if (language === "python") {
-    found = PYTHON_DECL.test(sample());
-  } else if (language === "rust") {
-    found = RUST_DECL.test(sample());
-  } else if (language === "go") {
-    found = GO_DECL.test(sample());
-  }
-
-  if (!byLang) {
-    byLang = new Map();
-    reserveCache.set(doc, byLang);
-  }
-  byLang.set(language, found);
-  return found;
-}
-
 export function implementationGutter(ctx: EditorDocContext): Extension {
   if (ctx.doc < 0) return [];
   return [
@@ -1292,8 +1170,6 @@ export function implementationGutter(ctx: EditorDocContext): Extension {
     iconAreaSource.of({
       order: 50,
       markers: (view) => (gutterIconsOn(view.state) ? markerSet(view.state.field(markersField)) : RangeSet.empty),
-      reserve: (state) =>
-        enabledGroups(editorPrefs(), state).size > 0 && hasInheritableDeclaration(state.doc, ctx.language),
       mousedown: (view, block, e) => {
         if (e.button !== 0) return false;
         const target = e.target instanceof Element ? e.target.closest<HTMLElement>(`.${styles.marker}`) : null;

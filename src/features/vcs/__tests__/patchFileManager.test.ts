@@ -6,16 +6,28 @@ import { patchSavedBody } from "../patches";
 afterEach(() => _resetI18nForTests());
 
 it.each([
-  ["macos", "Patch file created successfully. Show it in Finder?", "补丁文件已创建。是否在访达中显示？"],
-  ["windows", "Patch file created successfully. Show it in Explorer?", "补丁文件已创建。是否在资源管理器中显示？"],
-  ["linux", "Patch file created successfully. Show it in Files?", "补丁文件已创建。是否在文件管理器中显示？"],
-])("asks to show the saved patch in the %s file manager", async (os, english, chinese) => {
+  [
+    "macos",
+    "Patch file created successfully. Show it in Finder?",
+    "Arquivo de patch criado com sucesso. Mostrar no Finder?",
+  ],
+  [
+    "windows",
+    "Patch file created successfully. Show it in Explorer?",
+    "Arquivo de patch criado com sucesso. Mostrar no Explorer?",
+  ],
+  [
+    "linux",
+    "Patch file created successfully. Show it in Files?",
+    "Arquivo de patch criado com sucesso. Mostrar nos Arquivos?",
+  ],
+])("asks to show the saved patch in the %s file manager", async (os, english, portuguese) => {
   const previous = usePlatform.getState().os;
   try {
     usePlatform.setState({ os });
     expect(patchSavedBody()).toBe(english);
-    await setLocale("zh");
-    expect(tx(patchSavedBody())).toBe(chinese);
+    await setLocale("pt");
+    expect(tx(patchSavedBody())).toBe(portuguese);
   } finally {
     usePlatform.setState({ os: previous });
   }

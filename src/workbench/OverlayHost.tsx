@@ -6,7 +6,7 @@ import { MessagesHost } from "./messages";
 import { Balloons } from "./Notifications";
 
 /** Everything floating above the workbench: feature overlays, menus, tooltips, balloons. */
-export function OverlayHost({ showBalloons = true }: { showBalloons?: boolean }) {
+export function OverlayHost() {
   const overlays = useContributions((s) => s.overlays);
   return (
     <>
@@ -17,7 +17,7 @@ export function OverlayHost({ showBalloons = true }: { showBalloons?: boolean })
       ))}
       <MessagesHost />
       <InputDialogsHost />
-      {showBalloons && <Balloons />}
+      <Balloons />
       <ContextMenuHost />
       <TooltipHost />
     </>

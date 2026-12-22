@@ -1,17 +1,8 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type {
-  ChannelFrame,
-  DbDriver,
-  ExecutionEvent,
-  DbQueryResult,
-  DbTableDetails,
-  SqlStatement,
-} from "@/platform/ipc";
+import type { DbDriver, ExecutionEvent, DbQueryResult, DbTableDetails, SqlStatement } from "@/platform/ipc";
 import { installKeyboardDispatcher, useKeymap } from "@/platform/keymap";
-import { usePairedHost } from "@/platform/hostCommands";
-import { disableRemote, enableRemote } from "@/platform/remote";
 import { useProject } from "@/platform/project";
 import { ContextMenuHost } from "@/ui";
 import { installCellActions } from "./cellActions";
@@ -56,7 +47,6 @@ const backend = vi.hoisted(() => ({
   stream: vi.fn(),
   cancel: vi.fn(),
   connected: vi.fn(),
-  completion: vi.fn(),
   schemas: vi.fn(),
   statements: vi.fn(),
   explain: vi.fn(),
@@ -78,7 +68,6 @@ vi.mock("@/platform/ipc", async (importOriginal) => {
       dbExecuteStream: backend.stream,
       cancelRequest: backend.cancel,
       dbConnected: backend.connected,
-      dbCompletion: backend.completion,
       dbSchemas: backend.schemas,
       dbStatements: backend.statements,
       dbExplain: backend.explain,
@@ -160,10 +149,6 @@ beforeEach(() => {
   backend.stream.mockReset().mockImplementation(streamExecution(backend.execute));
   backend.cancel.mockResolvedValue(undefined);
   backend.connected.mockResolvedValue({ status: "ok", data: ["pg"] });
-  backend.completion.mockResolvedValue({
-    status: "ok",
-    data: { defaultSchema: "public", tables: [], foreignKeys: [] },
-  });
   backend.schemas.mockResolvedValue({ status: "ok", data: ["main"] });
   backend.statements.mockImplementation((_id: unknown, text: string) =>
     Promise.resolve({ status: "ok", data: [{ from: 0, to: text.length, text }] }),
@@ -242,11 +227,18 @@ describe("editable result grid", () => {
       fireEvent.click(screen.getByRole("button", { name: "Submit" }));
     });
     expect(backend.applyEdits).toHaveBeenCalledWith("pg", "public", "users", [
-      { kind: "update", key: [{ column: "id", value: "1" }], values: [{ column: "name", value: "Bob" }] },
+      {
+        kind: "update",
+        key: [
+          { column: "id", value: "1" },
+          { column: "name", value: "Ann" },
+        ],
+        values: [{ column: "name", value: "Bob" }],
+      },
     ]);
     // The generated statement is in the console's Output log, and the grid refreshed.
     const output = useDatabase.getState().output.map((l) => l.text);
-    expect(output).toContain("UPDATE public.users SET name = 'Bob' WHERE id = '1'");
+    expect(output).toContain("UPDATE public.users SET name = 'Bob' WHERE id = '1' AND name = 'Ann'");
     await screen.findByRole("gridcell", { name: "Ann" });
     expect(useDatabase.getState().results[0]!.id).toBe(tab.id);
   });
@@ -466,7 +458,14 @@ describe("editable result grid", () => {
     fireEvent.keyDown(input, { key: "Enter" });
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Submit" })));
     expect(backend.applyEdits).toHaveBeenCalledWith("pg", "s2", "users", [
-      { kind: "update", key: [{ column: "id", value: "1" }], values: [{ column: "name", value: "Changed" }] },
+      {
+        kind: "update",
+        key: [
+          { column: "id", value: "1" },
+          { column: "name", value: "Ann" },
+        ],
+        values: [{ column: "name", value: "Changed" }],
+      },
     ]);
     expect(backend.execute.mock.calls.at(-1)?.[5]).toBe("s2");
   });
@@ -770,8 +769,7 @@ describe("read-only results with a reason", () => {
     await act(async () => render(<ResultsView />));
     expect(await screen.findByRole("note")).toHaveTextContent(expected);
     fireEvent.doubleClick(screen.getByRole("gridcell", { name: String(rows[0]![0]) }));
-    expect((screen.getByRole("textbox") as HTMLTextAreaElement).readOnly).toBe(true);
-    expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.queryByRole("button", { name: "Submit" })).toBeNull();
     expect(backend.applyEdits).not.toHaveBeenCalled();
   });
@@ -844,7 +842,14 @@ describe("result grid keyboard Submit / Revert (#2332)", () => {
       expect(getContext()).toMatchObject({ dbTableEditorFocus: true, dbTableEditorChanges: true });
       await act(async () => activeTableEditor()!.submit());
       expect(backend.applyEdits).toHaveBeenCalledWith("pg", "public", "users", [
-        { kind: "update", key: [{ column: "id", value: "1" }], values: [{ column: "name", value: "Bob" }] },
+        {
+          kind: "update",
+          key: [
+            { column: "id", value: "1" },
+            { column: "name", value: "Ann" },
+          ],
+          values: [{ column: "name", value: "Bob" }],
+        },
       ]);
 
       fireEvent.doubleClick(await screen.findByRole("gridcell", { name: "Ann" }));
@@ -1059,6 +1064,31 @@ describe("result tab reuse (IDEA: new results replace the console's unpinned tab
     expect(runNumber(titles()[0]!)).toBe(runNumber(titles()[1]!) + 1);
   });
 
+  it("keeps earlier results when opening new tabs, up to the configured limit", async () => {
+    const { settings } = useProject.getState();
+    useProject.setState({
+      settings: {
+        ...settings,
+        database: { ...settings?.database, openResultsInNewTab: true, maxResultTabs: 2 },
+      } as typeof settings,
+    });
+    try {
+      await runIn("a.sql", "SELECT 1");
+      const [first] = ids();
+      await runIn("a.sql", "SELECT 2");
+      const [, second] = ids();
+      expect(strip()).toEqual(["a.sql:SELECT 1", "a.sql:SELECT 2"]);
+      expect(ids()[0]).toBe(first);
+
+      await runIn("a.sql", "SELECT 3");
+      expect(strip()).toEqual(["a.sql:SELECT 2", "a.sql:SELECT 3"]);
+      expect(ids()[0]).toBe(second);
+      expect(useDatabase.getState().activeResult).toBe(ids()[1]);
+    } finally {
+      useProject.setState({ settings });
+    }
+  });
+
   it("opens one tab per result set of a batch, numbered per execution, and a single run replaces them all", async () => {
     await runIn("a.sql", "SELECT 1; SELECT 2; SELECT 3");
     const n = runNumber(titles()[0]!);
@@ -1224,9 +1254,31 @@ describe("result tab reuse (IDEA: new results replace the console's unpinned tab
     },
   );
 
-  it("keeps the grids from a fast DDL batch when refreshing schema metadata", async () => {
+  it("preserves a completed result when the connection drops during a later statement", async () => {
+    backend.stream.mockImplementationOnce(
+      async (_r, _id, statements: SqlStatement[], _max, _schema, _limit, channel) => {
+        channel.onmessage({ type: "started", index: 0 });
+        channel.onmessage({
+          type: "completed",
+          index: 0,
+          outcome: { statement: statements[0]!, result: result([{ name: "v" }], [["first"]]), error: null },
+        });
+        channel.onmessage({ type: "started", index: 1 });
+        throw new Error("Connection closed");
+      },
+    );
+
+    expect(await runIn("a.sql", "SELECT first; UPDATE t SET n = 3")).toHaveLength(1);
+    expect(strip()).toContain("a.sql:SELECT first");
+    expect(useDatabase.getState().output.map((line) => line.text)).toContain(
+      "SQL result delivery was incomplete. The final execution status is unknown.",
+    );
+    expect(backend.execute).not.toHaveBeenCalled();
+  });
+
+  it("refreshes metadata after a DDL statement with a leading comment and keeps its batch results", async () => {
     useDatabase.setState({ sources: [{ id: "pg", name: "Local", driver: "sqlite" }] });
-    const outcomes = await runIn("a.sql", "CREATE TABLE saved (id INT); SELECT saved");
+    const outcomes = await runIn("a.sql", "/* migration */ CREATE TABLE saved (id INT); SELECT saved");
     expect(outcomes).toHaveLength(2);
     expect(strip()).toContain("a.sql:SELECT saved");
     expect(backend.schemas).toHaveBeenCalledExactlyOnceWith("pg");
@@ -1369,89 +1421,6 @@ describe("result tab reuse (IDEA: new results replace the console's unpinned tab
     }
   });
 
-  it("sends the batch once without opening a stream on an older paired desktop", async () => {
-    usePairedHost.setState({ host: false, commands: ["db_execute"] }, true);
-    try {
-      await runIn("a.sql", "SELECT 1; SELECT 2");
-      expect(backend.stream).not.toHaveBeenCalled();
-      expect(backend.execute).toHaveBeenCalledOnce();
-      expect(strip()).toEqual(["a.sql:SELECT 1", "a.sql:SELECT 2"]);
-    } finally {
-      usePairedHost.setState(null, true);
-    }
-  });
-
-  it.each([
-    { started: false, stopped: false },
-    { started: true, stopped: false },
-    { started: false, stopped: true },
-  ])(
-    "uses the legacy remote command only before progress or Stop (started: $started, stopped: $stopped)",
-    async ({ started, stopped }) => {
-      const { commands } = await vi.importActual<typeof import("@/platform/ipc")>("@/platform/ipc");
-      let failStream!: () => void;
-      const invoke = vi.fn(
-        async (
-          name: string,
-          args: { cmd: string; args: string; onChannel: { onmessage: (frame: ChannelFrame) => void } },
-        ) => {
-          expect(name).toBe("remote_invoke");
-          const { statements, onProgress } = JSON.parse(args.args) as {
-            statements: SqlStatement[];
-            onProgress?: { $channel: number };
-          };
-          if (args.cmd === "db_execute_stream") {
-            if (started)
-              args.onChannel.onmessage({
-                id: onProgress!.$channel,
-                data: JSON.stringify({ type: "started", index: 0 }),
-              });
-            if (stopped) await new Promise<void>((resolve) => (failStream = resolve));
-            throw { kind: "protocol", message: "command db_execute_stream is not available remotely", data: null };
-          }
-          expect(args.cmd).toBe("db_execute");
-          return JSON.stringify(
-            statements.map((statement) => ({
-              statement,
-              result: result([{ name: "v" }], [[statement.text]]),
-              error: null,
-            })),
-          );
-        },
-      );
-      vi.stubGlobal("__TAURI_INTERNALS__", { invoke });
-      enableRemote({
-        target: { kind: "wsl", distro: "Ubuntu" },
-        root: "/remote",
-        host: "Ubuntu",
-        os: "linux",
-        commands: ["db_execute_stream", "db_execute"],
-      });
-      backend.stream.mockImplementationOnce(commands.dbExecuteStream);
-      backend.execute.mockImplementation(commands.dbExecute);
-      const pending = runIn("a.sql", "SELECT 1; SELECT 2");
-      try {
-        if (stopped) {
-          await vi.waitFor(() => expect(failStream).toBeTypeOf("function"));
-          cancelConsole("a.sql");
-          failStream();
-        }
-        await pending;
-        const legacy = !started && !stopped;
-        expect(invoke.mock.calls.map(([_name, args]) => args.cmd)).toEqual(
-          legacy ? ["db_execute_stream", "db_execute"] : ["db_execute_stream"],
-        );
-        expect(strip()).toEqual(legacy ? ["a.sql:SELECT 1", "a.sql:SELECT 2"] : []);
-        if (stopped) expect(useDatabase.getState().output.map((line) => line.text)).toContain("Cancelled");
-      } finally {
-        failStream?.();
-        await pending;
-        disableRemote();
-        vi.unstubAllGlobals();
-      }
-    },
-  );
-
   it("keeps PostgreSQL transaction modes and pending writes separate across consoles", async () => {
     useDatabase.setState({
       sources: [{ id: "pg", name: "Local", driver: "postgres", options: { transaction: "manual" } }],
@@ -1478,13 +1447,13 @@ describe("result tab reuse (IDEA: new results replace the console's unpinned tab
     expect(consoleHasPending(useDatabase.getState(), "pg", "a.sql")).toBe(false);
   });
 
-  it("refuses a manual query on an older host and when the previous transaction is lost", async () => {
+  it("refuses a manual query when the console mode cannot be set and when the previous transaction is lost", async () => {
     useDatabase.setState({
       sources: [{ id: "pg", name: "Local", driver: "postgres", options: { transaction: "manual" } }],
     });
     backend.setConsoleManualCommit.mockResolvedValueOnce({
       status: "error",
-      error: { kind: "protocol", message: "command db_set_console_manual_commit is not available remotely" },
+      error: { kind: "protocol", message: "Cannot set the console to manual commit" },
     });
     await runIn("a.sql", "INSERT INTO t VALUES (1)");
     expect(backend.execute).not.toHaveBeenCalled();
@@ -1746,88 +1715,5 @@ describe("a console request in flight", () => {
       await pending;
     });
     expect(screen.queryByText(/Executing/)).toBeNull();
-  });
-
-  it("does not block console execution on cold completion metadata", async () => {
-    show("SELECT 1", [{ name: "id" }], [["1"]]);
-    backend.completion.mockImplementation(() => new Promise(() => {}));
-    useDatabase.setState({
-      sources: [{ id: "ch", name: "ClickHouse", driver: "clickhouse", readOnly: true }],
-      completion: {},
-      results: [],
-      activeResult: null,
-      consoles: { "console.sql": "ch" },
-      consoleSchemas: {},
-    });
-    await act(async () => render(<ResultsView />));
-    await act(async () => {
-      await executeConsole("console.sql", "SHOW CREATE TABLE default.events", 0, 32);
-    });
-    expect(backend.completion).not.toHaveBeenCalled();
-    expect(backend.execute).toHaveBeenCalledWith(
-      expect.any(Number),
-      "ch",
-      [{ from: 0, to: 32, text: "SHOW CREATE TABLE default.events" }],
-      0,
-      500,
-      null,
-      expect.any(Number),
-      "console.sql",
-      null,
-    );
-  });
-
-  it("stops immediately when cancelled while loading default completion metadata", async () => {
-    show("SELECT 1", [{ name: "id" }], [["1"]]);
-    backend.completion.mockImplementation(() => new Promise(() => {}));
-    useDatabase.setState({
-      completion: {},
-      results: [],
-      activeResult: null,
-      consoles: { "console.sql": "pg" },
-      consoleSchemas: {},
-    });
-    await act(async () => render(<ResultsView />));
-    let pending!: Promise<unknown>;
-    await act(async () => {
-      pending = executeConsole("console.sql", "SELECT 1", 0, 8);
-      await vi.waitFor(() => expect(backend.completion).toHaveBeenCalledOnce());
-    });
-    const stopButton = screen.getByRole("button", { name: "Stop" });
-    await act(async () => {
-      fireEvent.click(stopButton);
-      await pending;
-    });
-    expect(backend.cancel).toHaveBeenCalledTimes(1);
-    expect(backend.execute).not.toHaveBeenCalled();
-    expect(useDatabase.getState().running["console.sql"]).toBeUndefined();
-    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
-  });
-
-  it("stops immediately when cancelled while waiting on console session setup", async () => {
-    show("SELECT 1", [{ name: "id" }], [["1"]]);
-    useDatabase.setState({
-      sources: [{ id: "pg", name: "Local", driver: "postgres", options: { transaction: "manual" } }],
-      results: [],
-      activeResult: null,
-      consoles: { "console.sql": "pg" },
-    });
-    backend.setConsoleManualCommit.mockImplementation(() => new Promise(() => {}));
-    await act(async () => render(<ResultsView />));
-    let pending!: Promise<unknown>;
-    await act(async () => {
-      pending = executeConsole("console.sql", "SELECT 1", 0, 8);
-      await vi.waitFor(() => expect(backend.setConsoleManualCommit).toHaveBeenCalled());
-    });
-    expect(useDatabase.getState().running["console.sql"]).toBeTypeOf("number");
-    const stopButton = screen.getByRole("button", { name: "Stop" });
-    await act(async () => {
-      fireEvent.click(stopButton);
-      await pending;
-    });
-    expect(backend.cancel).toHaveBeenCalledTimes(1);
-    expect(backend.execute).not.toHaveBeenCalled();
-    expect(useDatabase.getState().running["console.sql"]).toBeUndefined();
-    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
   });
 });

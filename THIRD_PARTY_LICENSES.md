@@ -61,8 +61,7 @@ icon set, copied unmodified (some renamed) from JetBrains' open-source repositor
   `icons/expui/gradleLoadChanges` → `build/gradleLoadChanges`,
   `icons/expui/gradle`, `icons/gradleSubproject` → `gradle/`);
   `platform/external-system-impl` (`icons/newui/task` → `externalSystem/task`);
-  `platform/dvcs-impl` (`icons/new/cherryPick` → `vcs/cherryPick`);
-  `grid/core-impl` (`icons/expui/tableHeatmap{,_dark}` → `grid/`, at intellij-community commit `542a2419e789`).
+  `platform/dvcs-impl` (`icons/new/cherryPick` → `vcs/cherryPick`).
   Copyright 2000-2026 JetBrains s.r.o. and contributors. Apache License 2.0 (below).
 - [intellij-plugins](https://github.com/JetBrains/intellij-plugins) (each plugin
   carries its own licence): `protobuf/protoeditor-core` (`newui/protoFile` →
@@ -172,8 +171,7 @@ Svelte, …). Those using the page-with-corner-badge layout (`goMod`, `goWork`,
 expui `fileTypes/h.svg`; that outline is modified from the original by JetBrains.
 `goTest` adds a scaled copy of the Apache-2.0 expui `nodes/test.svg` as its badge.
 `src/ui/openidea/runConfigurations/springBoot*.svg` (the Spring Boot run configuration
-leaf) and `src/ui/openidea/fileTypes/springConfig*.svg` (the badge-free leaf for Spring
-configuration files) are OpenIDEA's own drawings.
+leaf) is OpenIDEA's own drawing.
 
 The lettering in `src-tauri/icons/source/openidea-wordmark*.svg` is outlined from
 Inter Tight (Copyright 2022 The Inter Project Authors, SIL Open Font License 1.1,

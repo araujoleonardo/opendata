@@ -1,0 +1,8 @@
+[[configurations]]
+id = "npm:tauri"
+name = "pnpm run tauri"
+kind = "npm"
+command = "pnpm"
+args = ["run", "tauri", "dev"]
+debug-adapter = "js-debug"
+params = { arguments = "dev", command = "run", packageDir = "", packageManager = "pnpm", script = "tauri" }

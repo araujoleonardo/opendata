@@ -13,7 +13,7 @@ import { writeDesktopText } from "@/platform/desktopFiles";
 import { formatMessage, tx, useTx } from "@/platform/i18n";
 import { useEditorPrefs } from "@/platform/editorSettings";
 import { BUNDLED_MONO_FAMILY, monoFontFamily } from "@/platform/fonts";
-import { formatBinding, shortcutLabel } from "@/platform/keymap";
+import { shortcutLabel } from "@/platform/keymap";
 import { basename, relativeDir, useProject } from "@/platform/project";
 import type { RootFolder } from "@/platform/languageSettings";
 import { currentRoots, useEffectiveRoots, type ProjectFileSet } from "@/platform/projectRoots";
@@ -311,7 +311,7 @@ export function UsagesView() {
   if (!search)
     return (
       <EmptyState>
-        {tx`Use Find Usages (${shortcutLabel("find.usages") ?? formatBinding("Alt+F7")}) on a symbol to see its usages here`}
+        <T>Use Find Usages (⌥F7) on a symbol to see its usages here</T>
       </EmptyState>
     );
   const total = usageCount(search.groups);
@@ -342,13 +342,6 @@ export function UsagesView() {
     }
   };
   const isExcluded = (n: Node) => nodeUsages(n, files).every((u) => excluded.has(usageKey(u)));
-  // Jump to Source (F4, row menu): a file opens its first usage still in the results; the summary has no source.
-  const jumpTarget = (n: Node): Usage | undefined =>
-    n.kind === "usage"
-      ? n.usage
-      : n.kind === "file"
-        ? (n.group.usages.find((u) => !excluded.has(usageKey(u))) ?? n.group.usages[0])
-        : undefined;
 
   const renderNode = (n: Node, _state: TreeRowState) => {
     if (n.kind === "summary")
@@ -474,27 +467,10 @@ export function UsagesView() {
             }
             renderNode={renderNode}
             multiSelect={false}
-            onSelectionChange={(_sel, node) => {
-              setLead(node);
-              // Autoscroll to Source (off by default, as in IDEA): show the usage without leaving the list.
-              if (node?.kind === "usage" && useUsagesOptions.getState().autoscroll) openUsage(node.usage, false);
-            }}
+            onSelectionChange={(_sel, node) => setLead(node)}
             onContextMenu={(n, _sel, e) => {
               if (!n) return;
-              const jumpTo = jumpTarget(n);
               showContextMenu(e, [
-                ...(jumpTo
-                  ? [
-                      {
-                        id: "jumpToSource",
-                        label: "Jump to Source",
-                        icon: "edit-source",
-                        shortcut: "F4",
-                        run: () => openUsage(jumpTo, true),
-                      },
-                      { kind: "separator" as const },
-                    ]
-                  : []),
                 {
                   id: "exclude",
                   label: isExcluded(n) ? "Include" : "Exclude",
@@ -509,10 +485,6 @@ export function UsagesView() {
             }}
             onActivate={(n) => {
               const u = n.kind === "usage" ? n.usage : n.kind === "file" ? n.group.usages[0] : undefined;
-              if (u) openUsage(u, true);
-            }}
-            onJumpToSource={(n) => {
-              const u = jumpTarget(n);
               if (u) openUsage(u, true);
             }}
             empty={
@@ -533,7 +505,6 @@ export function UsagesView() {
 /** The Find Usages tool window's ⋮ menu entries. */
 export function useUsagesHeaderMenu(): MenuItem[] {
   const preview = useUsagesOptions((s) => s.preview);
-  const autoscroll = useUsagesOptions((s) => s.autoscroll);
   const openInNewTab = useUsagesOptions((s) => s.openInNewTab);
   return [
     {
@@ -541,12 +512,6 @@ export function useUsagesHeaderMenu(): MenuItem[] {
       label: "Preview Source",
       checked: preview,
       run: () => useUsagesOptions.setState({ preview: !preview }),
-    },
-    {
-      id: "autoscroll",
-      label: "Autoscroll to Source",
-      checked: autoscroll,
-      run: () => useUsagesOptions.setState({ autoscroll: !autoscroll }),
     },
     {
       id: "openInNewTab",

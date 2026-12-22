@@ -12,6 +12,7 @@ import { flushSync } from "react-dom";
 import clsx from "clsx";
 import { editorsFor, getNavigationHistory } from "@/editor/api";
 import { call, commands, type OutlineItem } from "@/platform/ipc";
+import { hasFileType } from "@/platform/fileTypes";
 import { monoFontFamily } from "@/platform/fonts";
 import { shortcutLabel } from "@/platform/keymap";
 import { useProject } from "@/platform/project";
@@ -58,7 +59,6 @@ import {
   switcherPaths,
   switcherSelection,
   switcherToolWindows,
-  withListedEditors,
   type RecentFileItem,
 } from "./model";
 import { showSearchEverywhere } from "../everywhere/store";
@@ -76,7 +76,7 @@ function textAfterCaret(target: EventTarget): boolean {
 export function RecentPopupsOverlay() {
   const open = useRecentPopup((s) => s.open);
   const session = useRecentPopup((s) => s.session);
-  if (open === "files") return <RecentFilesDialog key={session} />;
+  if (open === "files" || open === "sql") return <RecentFilesDialog key={session} sqlOnly={open === "sql"} />;
   if (open === "locations") return <RecentLocationsDialog />;
   return null;
 }
@@ -134,12 +134,15 @@ function rememberFilesSize(size: { w: number; h: number }) {
 // ---------------------------------------------------------------------------
 // ⌘E — Recent Files; ⌃⇥ — Switcher (open editors only, no speed search)
 
-function RecentFilesDialog() {
+const SQL_EXTENSIONS = new Set(["sql", "ddl", "dml", "psql", "pgsql", "mysql"]);
+
+function RecentFilesDialog({ sqlOnly }: { sqlOnly: boolean }) {
   const editedOnly = useRecentPopup((s) => s.editedOnly);
   const switcher = useRecentPopup((s) => s.switcher);
   const step = useRecentPopup((s) => s.step);
   const edited = useTracking((s) => s.edited);
   const root = useProject((s) => s.project?.root ?? null);
+  const fileSettings = useProject((s) => (sqlOnly ? s.settings?.files : undefined));
   const viewRoots = useProjectViewRoots((s) => s.roots);
   const labelled = useMemo(
     () =>
@@ -150,14 +153,10 @@ function RecentFilesDialog() {
   );
   const toolWindows = useContributions((s) => s.toolWindows);
   const [paths, setPaths] = useState<string[] | null>(null);
-  const editorKinds = useContributions((s) => s.editorKinds);
-  const listedKinds = useMemo(
-    () => new Set([...editorKinds.values()].filter((k) => k.listedInRecent).map((k) => k.kind)),
-    [editorKinds],
+  // Switcher: the open editor tabs (files and others), when the editor service lists them.
+  const [tabs] = useState<OpenEditorTab[] | null>(() =>
+    switcher ? (maybeEditorService()?.openTabs?.() ?? null) : null,
   );
-  // The open editor tabs (files and others), when the editor service lists them: the Switcher
-  // shows all of them, Recent Files the kinds listed in it (agent sessions).
-  const [tabs] = useState<OpenEditorTab[] | null>(() => maybeEditorService()?.openTabs?.() ?? null);
   const [removed, setRemoved] = useState<ReadonlySet<string>>(() => new Set());
   const [query, setQuery] = useState("");
   const [column, setColumn] = useState<"files" | "tools">("files");
@@ -176,10 +175,9 @@ function RecentFilesDialog() {
   // The current editor: a file path, or the key of a non-file editor (Switcher lists those too).
   const activePath = useMemo(() => {
     const top = tabs?.[0];
-    const shown = top && (switcher || listedKinds.has(top.input.kind));
-    if (shown && top.lastActive > 0 && top.input.kind !== "file" && top.input.kind !== "virtual") return top.input.key;
+    if (top && top.lastActive > 0 && top.input.kind !== "file" && top.input.kind !== "virtual") return top.input.key;
     return maybeEditorService()?.activePath() ?? null;
-  }, [tabs, switcher, listedKinds]);
+  }, [tabs]);
 
   useEffect(() => {
     let alive = true;
@@ -198,21 +196,22 @@ function RecentFilesDialog() {
   const originVersion = useLibrarySourceOrigins((s) => s.version);
   const files = useMemo(() => {
     void originVersion;
-    if (switcher && tabs)
-      return switcherItems(paths ?? [], tabs, query, root, labelled).filter((f) => !removed.has(f.path));
-    const recent = filterRecentFiles(
-      (paths ?? []).filter((p) => !removed.has(p)),
-      query,
-      { root, labelled, edited, editedOnly },
-    );
-    // Sessions are never "edited files": the edited-only view leaves them out.
-    return tabs && !editedOnly
-      ? withListedEditors(recent, tabs, listedKinds, query).filter((f) => !removed.has(f.path))
-      : recent;
-  }, [paths, tabs, switcher, listedKinds, removed, query, root, labelled, edited, editedOnly, originVersion]);
+    return tabs
+      ? switcherItems(paths ?? [], tabs, query, root, labelled).filter((f) => !removed.has(f.path))
+      : filterRecentFiles(
+          (paths ?? []).filter(
+            (p) => !removed.has(p) && (!sqlOnly || hasFileType(p, ["sql"], SQL_EXTENSIONS, fileSettings, root)),
+          ),
+          query,
+          { root, labelled, edited, editedOnly },
+        );
+  }, [paths, tabs, removed, query, root, labelled, edited, editedOnly, originVersion, sqlOnly, fileSettings]);
   const sharedNames = useMemo(() => sharedFileNames(files), [files]);
   const fileRows = useMemo(() => files.map((f) => ({ ...f, key: f.path })), [files]);
-  const tools = useMemo(() => switcherToolWindows(toolWindows.values(), !!root, query), [toolWindows, root, query]);
+  const tools = useMemo(
+    () => (sqlOnly ? [] : switcherToolWindows(toolWindows.values(), !!root, query)),
+    [sqlOnly, toolWindows, root, query],
+  );
   const fIndex = files.length
     ? Math.min(fileIndex ?? initialFileIndex(files, activePath, query), files.length - 1)
     : -1;
@@ -250,10 +249,7 @@ function RecentFilesDialog() {
     void openInListOrder(
       chosen,
       fileRows[fIndex],
-      (f, options) =>
-        f.editor
-          ? (maybeEditorService()?.openInput(f.editor.input, options) ?? Promise.resolve())
-          : openLocation(f.path, null, options),
+      (f, options) => openLocation(f.path, null, options),
       side,
       () => new Promise((resolve) => afterClose(resolve)),
     );
@@ -276,7 +272,7 @@ function RecentFilesDialog() {
       ? await maybeEditorService()?.closeInput?.(item.path)
       : await maybeEditorService()?.closePath?.(item.path);
     if (closed === false) return;
-    if (!switcher && !item.editor) void call(commands.removeRecent(item.path)).catch(() => {});
+    if (!switcher) void call(commands.removeRecent(item.path)).catch(() => {});
     setRemoved((r) => new Set(r).add(item.path));
     setFileIndex(fIndex);
     setFileSelection({ lead: fIndex, anchor: fIndex, keys: null });
@@ -336,7 +332,7 @@ function RecentFilesDialog() {
       void removeSelected();
       return;
     }
-    if (e.key === "Tab" || ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !query)) {
+    if (!sqlOnly && (e.key === "Tab" || ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !query))) {
       e.preventDefault();
       e.stopPropagation();
       setFileSelection(SINGLE_FIRST);
@@ -362,9 +358,15 @@ function RecentFilesDialog() {
     }
   };
 
-  const recentShortcut = shortcutLabel("navigate.recentFiles");
+  const recentShortcut = shortcutLabel(sqlOnly ? "navigate.recentSqlFiles" : "navigate.recentFiles");
   const locationsShortcut = shortcutLabel("navigate.recentLocations");
-  const title = switcher ? "Switcher" : editedOnly ? "Recently Edited Files" : "Recent Files";
+  const title = sqlOnly
+    ? "Recent SQL Files"
+    : switcher
+      ? "Switcher"
+      : editedOnly
+        ? "Recently Edited Files"
+        : "Recent Files";
   const footerPath = (selected?.editor ? selected.rel : selected?.path) ?? (selectedTool ? "" : (root ?? ""));
   return (
     <Dialog
@@ -408,7 +410,7 @@ function RecentFilesDialog() {
             <Checkbox
               checked={editedOnly}
               onChange={() => {
-                showRecentPopup("files");
+                showRecentPopup(sqlOnly ? "sql" : "files");
                 inputRef.current?.focus();
               }}
               label={
@@ -426,34 +428,36 @@ function RecentFilesDialog() {
         data-autofocus={switcher ? "" : undefined}
         onKeyDown={switcher ? onKeyDown : undefined}
       >
-        <div className={styles.tools}>
-          <List
-            items={tools}
-            getKey={(t) => t.tw.id}
-            activeIndex={effectiveColumn === "tools" ? tIndex : -1}
-            onActiveChange={(i) => {
-              setFileSelection(SINGLE_FIRST);
-              setToolIndex(i);
-              setColumn("tools");
-            }}
-            onActivate={(t) => openTool(t.tw)}
-            focusable={false}
-            aria-label="Tool windows"
-            renderItem={(t) => <ToolRow tw={t.tw} title={t.title} indices={t.indices} />}
-          />
-          {!switcher && (
-            <button
-              type="button"
-              className={styles.locationsLink}
-              onClick={() => afterClose(() => showRecentPopup("locations"))}
-            >
-              <span className={styles.name}>
-                <T>Recent Locations</T>
-              </span>
-              {locationsShortcut && <span className={styles.shortcut}>{locationsShortcut}</span>}
-            </button>
-          )}
-        </div>
+        {!sqlOnly && (
+          <div className={styles.tools}>
+            <List
+              items={tools}
+              getKey={(t) => t.tw.id}
+              activeIndex={effectiveColumn === "tools" ? tIndex : -1}
+              onActiveChange={(i) => {
+                setFileSelection(SINGLE_FIRST);
+                setToolIndex(i);
+                setColumn("tools");
+              }}
+              onActivate={(t) => openTool(t.tw)}
+              focusable={false}
+              aria-label="Tool windows"
+              renderItem={(t) => <ToolRow tw={t.tw} title={t.title} indices={t.indices} />}
+            />
+            {!switcher && (
+              <button
+                type="button"
+                className={styles.locationsLink}
+                onClick={() => afterClose(() => showRecentPopup("locations"))}
+              >
+                <span className={styles.name}>
+                  <T>Recent Locations</T>
+                </span>
+                {locationsShortcut && <span className={styles.shortcut}>{locationsShortcut}</span>}
+              </button>
+            )}
+          </div>
+        )}
         <div className={styles.files}>
           <List
             items={files}
@@ -474,7 +478,9 @@ function RecentFilesDialog() {
                       ? tx("No edited files")
                       : query
                         ? tx("No matching files")
-                        : tx("No recent files")}
+                        : sqlOnly
+                          ? tx("No recent SQL files")
+                          : tx("No recent files")}
                 </span>
               )
             }

@@ -17,7 +17,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-const SERVICE: &str = "ai.l0ng.openidea";
+const SERVICE: &str = "dev.opendata.app";
+/// Previous OpenIDEA keychain namespace, read as a transparent migration fallback.
+const LEGACY_SERVICE: &str = "ai.l0ng.openidea";
 
 /// Serialises read-modify-write of the index files (several stores may share one).
 static LOCK: Mutex<()> = Mutex::new(());
@@ -111,6 +113,10 @@ fn service(id: &str) -> String {
     format!("{SERVICE}/{id}")
 }
 
+fn legacy_service(id: &str) -> String {
+    format!("{LEGACY_SERVICE}/{id}")
+}
+
 fn new_id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
@@ -157,6 +163,10 @@ impl SecretFile {
                     match self.vault.get(&service(&index.id), key) {
                         Ok(secret) => Some(secret),
                         Err(StoreError::NoEntry) => {
+                            if let Ok(secret) = self.vault.get(&legacy_service(&index.id), key) {
+                                let _ = self.vault.set(&service(&index.id), key, &secret);
+                                return Some(secret);
+                            }
                             // Removed outside the app: stop listing it.
                             index.keys.remove(key);
                             self.write_logged(&index);

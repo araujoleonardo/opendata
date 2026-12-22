@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hoverActionsAt, setHoverActions } from "./hoverActions";
-import type { HoverAction } from "./ipc";
+import { hoverActionsAt, setHoverActions, type HoverAction } from "./hoverActions";
 
 const action = (line: number, startLine: number, endLine: number, label: string): HoverAction => ({
   line,

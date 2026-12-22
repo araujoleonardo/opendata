@@ -1,11 +1,11 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { EditorState, Prec } from "@codemirror/state";
-import { EditorView, keymap, placeholder } from "@codemirror/view";
+import { EditorView, keymap } from "@codemirror/view";
 import { foldKeymap } from "@codemirror/language";
 import { setDiagnostics } from "@codemirror/lint";
+import { openSearchPanel, searchKeymap } from "@codemirror/search";
 import { findLanguageDescription, loadSupport } from "@/editor/core/cm/languages";
 import { baseExtensions, compartments } from "@/editor/core/cm/setup";
-import { usePaneFind } from "@/editor/core/view/paneFind";
 import { tx } from "@/platform/i18n";
 import { Dialog, T, Button, type DialogButton } from "@/ui";
 import { formatJson, jsonErrorOf, JSON_INLINE_LIMIT, type JsonError } from "./jsonValue";
@@ -19,13 +19,9 @@ export interface JsonEditorApi {
 
 const jsonLanguage = findLanguageDescription("JSON", "value.json");
 
-/**
- * A standalone value using the same editor setup as file editors: JSON support, or with `plain`
- * a soft-wrapped text value (no parsing, no reformat).
- */
+/** A standalone value using the same editor setup and JSON support as file editors. */
 export function JsonValueEditor(props: {
   initial: string;
-  plain?: boolean;
   validate: boolean;
   emptyIsNull?: boolean;
   readOnly?: boolean;
@@ -35,20 +31,13 @@ export function JsonValueEditor(props: {
   onSubmit?: () => void;
   onOpenWindow?: () => void;
 }) {
-  const rootRef = useRef<HTMLDivElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
-  const viewRef = useRef<EditorView | null>(null);
   const current = useRef(props);
   current.current = props;
-  // The IDE's find bar, as in file editors.
-  const find = usePaneFind(`dbValue:${useId()}`, rootRef, () => viewRef.current);
-  const findRef = useRef(find);
-  findRef.current = find;
 
   useEffect(() => {
-    const root = rootRef.current;
     const host = hostRef.current;
-    if (!root || !host) return;
+    if (!host) return;
     let alive = true;
     let worker: Worker | null = null;
     const report = (text: string, error: JsonError | null, pending = false) => {
@@ -73,11 +62,10 @@ export function JsonValueEditor(props: {
         );
       });
     };
-    const plain = !!props.plain;
     const analyze = (text: string, format = false) => {
       worker?.terminate();
       worker = null;
-      if (plain || (text === "" && current.current.emptyIsNull)) {
+      if (text === "" && current.current.emptyIsNull) {
         report(text, null);
         return;
       }
@@ -109,7 +97,7 @@ export function JsonValueEditor(props: {
       }
     };
     const reformat = () => {
-      if (!current.current.readOnly && !plain) analyze(view.state.doc.toString(), true);
+      if (!current.current.readOnly) analyze(view.state.doc.toString(), true);
       return true;
     };
     const view = new EditorView({
@@ -119,9 +107,9 @@ export function JsonValueEditor(props: {
         extensions: baseExtensions({
           ctx: {
             doc: -1,
-            path: plain ? "value.txt" : "value.json",
-            language: plain ? "plaintext" : "json",
-            uiMode: plain ? null : "JSON",
+            path: "value.json",
+            language: "json",
+            uiMode: "JSON",
             readOnly: !!props.readOnly,
             virtual: true,
           },
@@ -130,7 +118,7 @@ export function JsonValueEditor(props: {
           language: null,
           docLength: props.initial.length,
           indent: { tabSize: 2, insertSpaces: true },
-          wrapOverride: plain,
+          wrapOverride: false,
           contributions: [],
           extra: [
             Prec.highest(
@@ -142,12 +130,11 @@ export function JsonValueEditor(props: {
                     return true;
                   },
                 },
+                ...searchKeymap,
                 ...foldKeymap,
               ]),
             ),
-            find.keys(0),
             EditorView.editable.of(!props.readOnly),
-            plain && props.emptyIsNull ? placeholder("<null>") : [],
             Prec.highest(EditorView.contentAttributes.of({ "aria-label": props.ariaLabel, tabindex: "0" })),
             EditorView.updateListener.of((update) => {
               if (update.docChanged) analyze(update.state.doc.toString());
@@ -156,14 +143,15 @@ export function JsonValueEditor(props: {
         }),
       }),
     });
-    if (jsonLanguage && !plain)
+    if (jsonLanguage)
       void loadSupport(jsonLanguage).then((support) => {
         if (alive && support) view.dispatch({ effects: compartments.language.reconfigure(support) });
       });
-    viewRef.current = view;
-    const unregisterActions = registerValueEditorActions(root, {
-      reformat: plain ? undefined : reformat,
-      find: () => findRef.current.open(false),
+    const unregisterActions = registerValueEditorActions(host, {
+      reformat,
+      find: () => {
+        openSearchPanel(view);
+      },
       openWindow: props.onOpenWindow ? () => current.current.onOpenWindow?.() : undefined,
       readOnly: !!props.readOnly,
     });
@@ -175,18 +163,12 @@ export function JsonValueEditor(props: {
       worker?.terminate();
       props.onReady?.(null);
       view.destroy();
-      viewRef.current = null;
     };
     // The parent re-keys the editor when its cell value changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.initial]);
 
-  return (
-    <div ref={rootRef} className={styles.valueEditor} data-db-value-editor onKeyDown={find.onKeyDown}>
-      {find.panel()}
-      <div ref={hostRef} className={styles.valueEditorView} />
-    </div>
-  );
+  return <div ref={hostRef} className={styles.valueEditor} data-db-value-editor />;
 }
 
 const VALUE_WINDOW_SIZE_KEY = "openidea.database.valueWindowSize";

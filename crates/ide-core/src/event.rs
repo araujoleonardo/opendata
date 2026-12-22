@@ -18,17 +18,6 @@ pub struct IndexScan {
     pub paused: bool,
 }
 
-/// A Compose animation tracked by `PreviewAnimationClock` during an active Android Preview session.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct AndroidPreviewAnimationItem {
-    pub id: String,
-    pub label: String,
-    #[serde(rename = "type")]
-    pub kind: String,
-    pub states: Vec<String>,
-}
-
 /// The execution target recorded with an MCP agent run.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -91,25 +80,6 @@ pub enum McpUiRequest {
         #[specta(type = specta_typescript::Unknown)]
         config: serde_json::Value,
     },
-    /// Sets one line breakpoint in the window's own list, by absolute editor path. The window
-    /// applies the edit to its current list, so a user's pending edit is not overwritten.
-    SetBreakpoint { path: String, breakpoint: McpBreakpoint },
-    /// Removes breakpoints from the window's own list. With no path, removes every line
-    /// breakpoint; with a path but no line, removes all of that file's breakpoints.
-    RemoveBreakpoints { path: Option<String>, line: Option<u32> },
-    /// Flushes the editor's pending breakpoint syncs before an agent reads the backend list.
-    FlushBreakpoints,
-}
-
-/// A line breakpoint in an MCP request, with a 1-based line like every other MCP tool.
-#[derive(Clone, Debug, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct McpBreakpoint {
-    pub line: u32,
-    pub enabled: bool,
-    pub condition: Option<String>,
-    pub hit_condition: Option<String>,
-    pub log_message: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Type)]
@@ -134,8 +104,6 @@ pub enum IdeEvent {
     McpBackgroundProjectsChanged,
     /// A phone paired with this desktop, connected, disconnected or was removed.
     MobileDevicesChanged,
-    /// The list of remote hosts paired with this desktop over iroh P2P changed.
-    IrohHostsChanged,
     /// The embedded web server started or stopped (any window may show its state).
     WebServerStatusChanged,
     /// Agent automations, run history, or session schedules changed on the host.
@@ -160,25 +128,9 @@ pub enum IdeEvent {
         root: crate::IpcPath,
         trusted: bool,
     },
-    /// Trust decisions changed: the files open without a project may have gained or lost it.
-    FileTrustChanged,
     /// What the project's Android SDK is, or what it lacks, may have changed (Settings › Android).
     AndroidSdkChanged {
         root: crate::IpcPath,
-    },
-    /// A Compose animation was subscribed or unsubscribed in an active Android Preview session.
-    AndroidPreviewAnimation {
-        root: crate::IpcPath,
-        subscribed: bool,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[specta(optional)]
-        animation: Option<AndroidPreviewAnimationItem>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[specta(optional)]
-        animation_id: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[specta(optional)]
-        max_duration_ms: Option<u64>,
     },
     /// The project's direnv environment (`.envrc`) could not be loaded, or a file it is read
     /// from changed and it can be reloaded.
@@ -197,14 +149,6 @@ pub enum IdeEvent {
     /// The running Unity Editor's com.unity.pipeline service changed state.
     UnityPipeline {
         state: UnityPipelineState,
-    },
-    /// The Unity Test Runner's current run started, progressed or finished.
-    UnityTests {
-        run: UnityTestRun,
-    },
-    /// New output captured from the running Unity Editor's Console.
-    UnityConsole {
-        entries: Vec<UnityConsoleEntry>,
     },
     /// Files or directories changed on disk (after debouncing, ignore rules applied).
     FsChanged {
@@ -321,19 +265,6 @@ pub enum IdeEvent {
     MailmapChanged {
         root: crate::IpcPath,
     },
-    /// The Git Log's Branch and Paths filters were set (by an MCP tool); the window of the
-    /// project at `root` replaces each filter it is given and keeps the others.
-    VcsLogFilterChanged {
-        root: crate::IpcPath,
-        /// Branch names; an empty list shows every branch.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[specta(optional)]
-        branches: Option<Vec<String>>,
-        /// Repository roots or file/directory paths of the Paths filter; an empty list clears it.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[specta(optional)]
-        paths: Option<Vec<crate::IpcPath>>,
-    },
     LanguageServer {
         server: ServerId,
         name: String,
@@ -444,15 +375,6 @@ pub enum IdeEvent {
     /// File-open confirmation prompt `id` was answered or cancelled.
     FileApiConfirmDone {
         id: u64,
-    },
-    /// The kernel of an open notebook changed state (`starting`, `idle`, `busy`,
-    /// `dead`); `message` says why it failed to start or died.
-    NotebookKernel {
-        /// Backend document incarnation; stale queued events cannot target a reopen.
-        id: String,
-        path: crate::IpcPath,
-        state: String,
-        message: Option<String>,
     },
 }
 
@@ -585,131 +507,6 @@ pub enum UnityRecompileResult {
     },
 }
 
-/// Which Unity Editor view to capture.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub enum UnityScreenshotView {
-    Game,
-    Scene,
-}
-
-/// A Unity Editor screenshot stored in the IDE-managed temporary folder.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct UnityScreenshot {
-    pub view: UnityScreenshotView,
-    pub path: crate::IpcPath,
-    pub width: u32,
-    pub height: u32,
-}
-
-/// Which Unity test suite to run.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub enum UnityTestMode {
-    EditMode,
-    PlayMode,
-}
-
-/// A single Unity test's outcome.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub enum UnityTestOutcome {
-    Passed,
-    Failed,
-    Skipped,
-    Inconclusive,
-}
-
-/// Aggregate counts for a Unity test run.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct UnityTestSummary {
-    pub total: u32,
-    pub passed: u32,
-    pub failed: u32,
-    pub skipped: u32,
-    pub inconclusive: u32,
-}
-
-/// A source location reported for a Unity test failure.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct UnityTestLocation {
-    pub file: String,
-    pub line: u32,
-    pub column: u32,
-}
-
-/// The result of one Unity test.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct UnityTestCase {
-    pub full_name: String,
-    pub status: UnityTestOutcome,
-    pub duration_ms: u64,
-    pub message: Option<String>,
-    pub stack_trace: Option<String>,
-    pub location: Option<UnityTestLocation>,
-}
-
-/// The lifecycle state of a Unity test run.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub enum UnityTestRunStatus {
-    Running,
-    Completed,
-    Cancelled,
-    Failed,
-}
-
-/// A snapshot of the current or last Unity test run.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct UnityTestRun {
-    pub mode: UnityTestMode,
-    pub filter: Option<String>,
-    pub status: UnityTestRunStatus,
-    pub summary: UnityTestSummary,
-    pub results: Vec<UnityTestCase>,
-    pub duration_ms: u64,
-    pub message: Option<String>,
-}
-
-/// The severity of a captured Unity Editor Console entry.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub enum UnityConsoleLevel {
-    #[default]
-    Log,
-    Warning,
-    Error,
-}
-
-/// A workspace source location parsed from a Unity Console stack trace or log message.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct UnityConsoleLocation {
-    pub file: String,
-    pub line: u32,
-    pub column: u32,
-}
-
-/// One entry captured from the Unity Editor Console.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct UnityConsoleEntry {
-    /// Unity's console sequence number; repeated polls of the same entry share it.
-    pub seq: u64,
-    pub level: UnityConsoleLevel,
-    pub message: String,
-    pub stack_trace: Option<String>,
-    /// Unity's capture time (UTC, as reported by the pipeline).
-    pub timestamp: Option<String>,
-    /// The first `Assets/` or `Packages/` frame of the entry, when it has one.
-    pub location: Option<UnityConsoleLocation>,
-}
-
 /// See [`IdeEvent::Direnv`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
@@ -804,9 +601,6 @@ pub enum DebugEvent {
     Terminated,
     Exited {
         code: i32,
-        /// The signal the IDE stopped the program with, when its adapter did not report
-        /// `exited` itself (java-debug on a launch Stop).
-        signal: Option<i32>,
     },
     /// java-debug's `hotcodereplace` event: `change_type` is `BUILD_COMPLETE` (classes
     /// changed and can be reloaded), `STARTING`, `END`, `WARNING` or `ERROR`.
@@ -940,13 +734,6 @@ mod tests {
             json!({"kind": "jvmBackend", "state": {"kind": "degraded", "detail": "x"}})
         );
         assert_eq!(serde_json::to_value(DebugEvent::Capabilities).unwrap(), json!({"kind": "capabilities"}));
-    }
-
-    #[test]
-    fn exited_event_signal_is_optional() {
-        let exited = |code, signal| serde_json::to_value(DebugEvent::Exited { code, signal }).unwrap();
-        assert_eq!(exited(0, None), json!({"kind": "exited", "code": 0, "signal": null}));
-        assert_eq!(exited(143, Some(15)), json!({"kind": "exited", "code": 143, "signal": 15}));
     }
 
     #[test]

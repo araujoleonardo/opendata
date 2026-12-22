@@ -12,7 +12,7 @@ blake3.workspace = true
 ide-vfs.workspace = true
 ide-core.workspace = true
 ide-ai.workspace = true
-ide-http.workspace = true
+ide-net.workspace = true
 reqwest.workspace = true
 ide-mcp.workspace = true
 ide-jsonrpc.workspace = true
@@ -22,7 +22,6 @@ ide-tools = { path = "../ide-tools" }
 serde.workspace = true
 serde_json.workspace = true
 specta.workspace = true
-specta-typescript.workspace = true
 sqlx.workspace = true
 tokio.workspace = true
 toml.workspace = true
@@ -40,6 +39,4 @@ sha1 = "0.10"
 rustix = { version = "1", features = ["fs"] }
 
 [dev-dependencies]
-# The Subversion tests only: the crate itself knows working copies through `ide-vcs`.
-ide-svn.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

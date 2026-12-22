@@ -192,33 +192,6 @@ impl LogIndex {
         shallow: &HashSet<ObjectId>,
         cancel: &ide_core::CancellationToken,
     ) -> IdeResult<Vec<Vec<String>>> {
-        self.branches_reaching_batch(repo, commits, shallow, cancel, false, false)
-    }
-
-    /// The branches whose own first-parent line reaches each commit: the spine a branch stands
-    /// for, without the side branches merged into it. This is what colours the graph, so a small
-    /// branch that was merged into `main` keeps its own colour instead of taking `main`'s.
-    pub fn mainline_branches_batch(
-        &mut self,
-        repo: &gix::Repository,
-        commits: &[ObjectId],
-        shallow: &HashSet<ObjectId>,
-        cancel: &ide_core::CancellationToken,
-    ) -> IdeResult<Vec<Vec<String>>> {
-        // A remote's symbolic `HEAD` names the branch it points at and is what the graph colours
-        // that stretch by, so it is kept here; the details panel lists branches only.
-        self.branches_reaching_batch(repo, commits, shallow, cancel, true, true)
-    }
-
-    fn branches_reaching_batch(
-        &mut self,
-        repo: &gix::Repository,
-        commits: &[ObjectId],
-        shallow: &HashSet<ObjectId>,
-        cancel: &ide_core::CancellationToken,
-        first_parent: bool,
-        symbolic: bool,
-    ) -> IdeResult<Vec<Vec<String>>> {
         if commits.is_empty() {
             return Ok(Vec::new());
         }
@@ -227,7 +200,7 @@ impl LogIndex {
         let platform = repo.references().map_err(gx)?;
         for reference in platform.all().map_err(gx)? {
             let Ok(mut reference) = reference else { continue };
-            if !symbolic && reference.target().try_name().is_some() {
+            if reference.target().try_name().is_some() {
                 continue;
             }
             let full = reference.name().as_bstr().to_owned();
@@ -264,8 +237,7 @@ impl LogIndex {
                     if !expanded {
                         stack.push((node, true));
                         if let Some((parents, _)) = self.nodes.get(&node) {
-                            let walked = if first_parent { &parents[..parents.len().min(1)] } else { &parents[..] };
-                            for &p in walked.iter().rev() {
+                            for &p in parents.iter().rev() {
                                 if !reaches.contains_key(&p) {
                                     stack.push((p, false));
                                 }
@@ -279,8 +251,7 @@ impl LogIndex {
                             }
                         }
                         if let Some((parents, _)) = self.nodes.get(&node) {
-                            let walked = if first_parent { &parents[..parents.len().min(1)] } else { &parents[..] };
-                            for &p in walked {
+                            for &p in parents {
                                 mask |= reaches.get(&p).copied().unwrap_or(0);
                             }
                         }
@@ -417,7 +388,6 @@ impl LogIndex {
                 graph_dashed: Vec::new(),
                 dashed: Vec::new(),
                 on_current_branch: None,
-                containing_branches: Vec::new(),
                 author: text(author.name),
                 email: text(author.email),
                 committer: text(committer.name),
@@ -693,7 +663,7 @@ mod tests {
         assert_eq!(repo.log(&canonical).unwrap().len(), 2);
 
         // A watcher event is authoritative even when the writer preserves size and mtime.
-        let file = ide_core::canonicalize(dir).unwrap().join(".mailmap");
+        let file = dunce::canonicalize(dir).unwrap().join(".mailmap");
         let modified = std::fs::metadata(&file).unwrap().modified().unwrap();
         std::fs::write(&file, "Different Name <different@example.com> Variant Name <variant@example.com>\n").unwrap();
         std::fs::File::options().write(true).open(&file).unwrap().set_modified(modified).unwrap();

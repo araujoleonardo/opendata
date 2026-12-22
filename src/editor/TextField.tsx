@@ -8,30 +8,14 @@
 import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, type CSSProperties, type RefObject } from "react";
 import { Annotation, Compartment, EditorState, Prec } from "@codemirror/state";
 import { EditorView, keymap, placeholder as cmPlaceholder, type ViewUpdate } from "@codemirror/view";
-import { defaultKeymap, history, redo, standardKeymap, undo } from "@codemirror/commands";
+import { defaultKeymap, history, redo, undo } from "@codemirror/commands";
 import { embeddedEditorExtensions } from "./api";
 import { editorHistoryKeymap } from "./core/cm/baseKeymap";
 import { caretStyles } from "./core/cm/theme";
 import { imeSyllableSpaces } from "./core/cm/imeCommit";
-import type { Action } from "@/platform/actions";
-import { FIELD_EDIT_EVENT, fieldEditChange } from "@/platform/fieldEdit";
 
 /** Marks a transaction the field itself made (an external value or a host echo): no `onChange`. */
 export const fieldEcho = Annotation.define<boolean>();
-
-/** An editor action's text-field edit (Toggle Case …) on the field, as one undoable change. */
-function runFieldEdit(view: EditorView, fieldEdit: NonNullable<Action["fieldEdit"]>): boolean {
-  if (view.state.readOnly) return false;
-  const { from, to } = view.state.selection.main;
-  const change = fieldEditChange(view.state.doc.toString(), from, to, fieldEdit);
-  if (!change) return false;
-  view.dispatch({
-    changes: { from: change.from, to: change.to, insert: change.text },
-    selection: { anchor: change.from, head: change.from + change.text.length },
-    userEvent: "input.type",
-  });
-  return true;
-}
 
 /** Created once: every `EditorView.theme` call mounts new CSS rules into the document. */
 const FIELD_THEME = EditorView.theme({
@@ -76,8 +60,6 @@ export interface TextFieldProps {
   autoFocus?: boolean;
   /** Whether long lines wrap (a textarea-like field always does). */
   wrap?: boolean;
-  /** Only a text field's keys (`standardKeymap`), not the code editor's line moves and copies. */
-  textKeys?: boolean;
   /** Reported on the editor as `aria-invalid` (a failed check at the field). */
   invalid?: boolean;
   /** Listbox controlled while a completion popup is open. */
@@ -87,7 +69,7 @@ export interface TextFieldProps {
   /** The editor's content gained the focus. */
   onFocus?: () => void;
   /** The editor's content lost the focus. */
-  onBlur?: (event: FocusEvent) => void;
+  onBlur?: () => void;
   /** Runs after Vim has had the key; return true when the key was handled. */
   onKeyDown?: (event: KeyboardEvent, view: EditorView) => boolean | void;
   /** Runs before Vim and the editor's keys (a completion list open at the field); true when handled. */
@@ -115,7 +97,6 @@ export const TextField = forwardRef<TextFieldHandle, TextFieldProps>(function Te
     spellCheck,
     autoFocus,
     wrap = true,
-    textKeys = false,
     invalid,
     onFocus,
     onBlur,
@@ -133,7 +114,6 @@ export const TextField = forwardRef<TextFieldHandle, TextFieldProps>(function Te
   const view = useRef<EditorView | null>(null);
   const wrapCompartment = useRef(new Compartment());
   const readOnlyCompartment = useRef(new Compartment());
-  const placeholderCompartment = useRef(new Compartment());
   // The handlers change every render; the view is built once and reads them through refs.
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
@@ -167,7 +147,7 @@ export const TextField = forwardRef<TextFieldHandle, TextFieldProps>(function Te
               keydown: (event, current) => onKeyDownFirstRef.current?.(event, current) === true,
             }),
           ),
-          placeholderCompartment.current.of(placeholder ? cmPlaceholder(placeholder) : []),
+          ...(placeholder ? [cmPlaceholder(placeholder)] : []),
           embeddedEditorExtensions(path),
           EditorView.updateListener.of((update) => {
             if (!update.docChanged) {
@@ -198,15 +178,15 @@ export const TextField = forwardRef<TextFieldHandle, TextFieldProps>(function Te
               if (view.current === current) onFocusRef.current?.();
               return false;
             },
-            blur(event, current) {
+            blur(_event, current) {
               // A view being destroyed (unmount, or React re-running the effect) blurs on removal:
               // only the live field's blur counts.
-              if (view.current === current) onBlurRef.current?.(event);
+              if (view.current === current) onBlurRef.current?.();
               return false;
             },
           }),
           // Field shortcuts such as Mod-Enter must run before CodeMirror's insertBlankLine.
-          keymap.of([...(textKeys ? standardKeymap : defaultKeymap), ...editorHistoryKeymap]),
+          keymap.of([...defaultKeymap, ...editorHistoryKeymap]),
           EditorView.editorAttributes.of({ "data-editor-text-field": "" }),
           EditorView.contentAttributes.of({
             "aria-label": ariaLabel ?? "",
@@ -218,14 +198,7 @@ export const TextField = forwardRef<TextFieldHandle, TextFieldProps>(function Te
       }),
     });
     view.current = editor;
-    // Editor actions' text-field edits from the keyboard dispatcher.
-    const onFieldEdit = (event: Event) => {
-      const fieldEdit = (event as CustomEvent<NonNullable<Action["fieldEdit"]>>).detail;
-      if (runFieldEdit(editor, fieldEdit)) event.preventDefault();
-    };
-    editor.contentDOM.addEventListener(FIELD_EDIT_EVENT, onFieldEdit);
     return () => {
-      editor.contentDOM.removeEventListener(FIELD_EDIT_EVENT, onFieldEdit);
       view.current = null;
       editor.destroy();
     };
@@ -242,20 +215,11 @@ export const TextField = forwardRef<TextFieldHandle, TextFieldProps>(function Te
   }, [readOnly]);
 
   useLayoutEffect(() => {
-    view.current?.dispatch({
-      effects: placeholderCompartment.current.reconfigure(placeholder ? cmPlaceholder(placeholder) : []),
-    });
-  }, [placeholder]);
-
-  useLayoutEffect(() => {
     const editor = view.current;
-    if (!editor) return;
-    // The document splits lines on CRLF too, so compare and place the caret in its own terms.
-    const text = editor.state.toText(value);
-    if (editor.state.doc.eq(text)) return;
+    if (!editor || editor.state.doc.toString() === value) return;
     editor.dispatch({
-      changes: { from: 0, to: editor.state.doc.length, insert: text },
-      selection: { anchor: text.length },
+      changes: { from: 0, to: editor.state.doc.length, insert: value },
+      selection: { anchor: value.length },
       annotations: fieldEcho.of(true),
     });
   }, [value]);

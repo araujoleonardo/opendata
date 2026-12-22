@@ -11,7 +11,7 @@ use parking_lot::{Mutex, RwLock};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-pub const SERVICE_LABEL: &str = "ai.l0ng.openidea.scheduler";
+pub const SERVICE_LABEL: &str = "dev.opendata.app.scheduler";
 pub const SYSTEMD_UNIT_NAME: &str = "openidea-scheduler.service";
 const WINDOWS_SCRIPT_NAME: &str = "openidea-scheduler.cmd";
 const OVERRIDE_ENV: &str = "OPENIDEA_BOOT_SERVICE_DIR";

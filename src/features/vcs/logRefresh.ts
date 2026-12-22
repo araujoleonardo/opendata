@@ -1,13 +1,9 @@
 import { refreshLogDetails } from "./logDetails";
 import { logState, reloadLog, useGitLog } from "./logStore";
-import { clearGitRefCaches, useVcs } from "./store";
+import { useVcs } from "./store";
 
 export function invalidateLogRefs() {
-  clearGitRefCaches();
-  useVcs.setState((s) => ({
-    refsVersion: s.refsVersion + 1,
-    repoRefsVersion: Object.fromEntries(s.roots.map((r) => [r, (s.repoRefsVersion[r] ?? 0) + 1])),
-  }));
+  useVcs.setState((s) => ({ refsVersion: s.refsVersion + 1 }));
 }
 
 export function refreshLogView(id = useGitLog.getState().shownLog) {

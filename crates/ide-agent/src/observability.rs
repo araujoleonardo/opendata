@@ -982,9 +982,8 @@ fn lexical_path_key(path: &Path) -> String {
 /// Resolves a catalog path once (indexing both its lexical spelling and canonical symlink target).
 fn catalog_path_keys(path: &Path) -> [String; 2] {
     let lexical = lexical_path_key(path);
-    let canonical = ide_core::canonicalize(path)
-        .map(|p| p.to_string_lossy().replace('\\', "/"))
-        .unwrap_or_else(|_| lexical.clone());
+    let canonical =
+        dunce::canonicalize(path).map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_else(|_| lexical.clone());
     [lexical, canonical]
 }
 
@@ -2938,7 +2937,6 @@ mod tests {
             commands: Vec::new(),
             usage: Some(AgentUsage { used: 42_000, size: 200_000, cost: None }),
             queue: Vec::new(),
-            steering: Vec::new(),
             capabilities: AgentCapabilities::default(),
             resets_ms: None,
             retry: None,
@@ -3155,7 +3153,6 @@ mod tests {
                     steered: false,
                     recovery: None,
                     retry_attempt: None,
-                    turn_summary: None,
                     turn_tokens: Some(AgentTokens { input: 2000, cached: 500, output: 800 }),
                     turn_diffs: Vec::new(),
                 },
@@ -3171,8 +3168,6 @@ mod tests {
                     started_ms: Some(1_001_000.0),
                     ended_ms: Some(1_002_200.0),
                     command: None,
-                    raw_command: None,
-                    compaction: None,
                     description: None,
                     attribution: Some(Box::new(AgentToolAttribution {
                         raw_name: "mcp__openidea__dengliu_kubernetes__inspect_resource".into(),
@@ -3197,8 +3192,6 @@ mod tests {
                     started_ms: Some(1_003_000.0),
                     ended_ms: Some(1_003_150.0),
                     command: None,
-                    raw_command: None,
-                    compaction: None,
                     description: None,
                     attribution: Some(Box::new(AgentToolAttribution {
                         raw_name: "Read".into(),
@@ -3219,8 +3212,6 @@ mod tests {
                     started_ms: Some(1_004_000.0),
                     ended_ms: Some(1_005_000.0),
                     command: None,
-                    raw_command: None,
-                    compaction: None,
                     description: None,
                     attribution: Some(Box::new(AgentToolAttribution {
                         raw_name: "mcp__github__get_pr".into(),
@@ -3388,7 +3379,6 @@ mod tests {
             steered: false,
             recovery: None,
             retry_attempt: None,
-            turn_summary: None,
             turn_tokens: None,
             turn_diffs: Vec::new(),
         }];
@@ -3405,8 +3395,6 @@ mod tests {
                 started_ms: Some(1_000.0 + f64::from(i) * 20.0),
                 ended_ms: Some(1_010.0 + f64::from(i) * 20.0),
                 command: None,
-                raw_command: None,
-                compaction: None,
                 description: None,
                 attribution: Some(Box::new(AgentToolAttribution {
                     raw_name: "Read".into(),
@@ -3429,7 +3417,6 @@ mod tests {
                 steered: false,
                 recovery: None,
                 retry_attempt: None,
-                turn_summary: None,
                 turn_tokens: None,
                 turn_diffs: Vec::new(),
             },
@@ -3445,8 +3432,6 @@ mod tests {
                 started_ms: Some(3_000.0),
                 ended_ms: Some(3_500.0),
                 command: None,
-                raw_command: None,
-                compaction: None,
                 description: None,
                 attribution: Some(Box::new(AgentToolAttribution {
                     raw_name: "Read".into(),
@@ -3504,7 +3489,6 @@ mod tests {
                     steered: false,
                     recovery: None,
                     retry_attempt: None,
-                    turn_summary: None,
                     turn_tokens: None,
                     turn_diffs: Vec::new(),
                 },
@@ -3520,8 +3504,6 @@ mod tests {
                     started_ms: Some(1_100.0),
                     ended_ms: Some(1_200.0),
                     command: None,
-                    raw_command: None,
-                    compaction: None,
                     description: None,
                     attribution: None,
                 },
@@ -3534,7 +3516,6 @@ mod tests {
                     steered: false,
                     recovery: None,
                     retry_attempt: None,
-                    turn_summary: None,
                     turn_tokens: None,
                     turn_diffs: Vec::new(),
                 },
@@ -3568,8 +3549,6 @@ mod tests {
                     started_ms: Some(3_200.0),
                     ended_ms: Some(3_600.0),
                     command: None,
-                    raw_command: None,
-                    compaction: None,
                     description: None,
                     attribution: Some(Box::new(AgentToolAttribution {
                         raw_name: "mcp__github__list_prs".into(),
@@ -3633,7 +3612,6 @@ mod tests {
                     steered: false,
                     recovery: None,
                     retry_attempt: None,
-                    turn_summary: None,
                     turn_tokens: None,
                     turn_diffs: Vec::new(),
                 },
@@ -3649,8 +3627,6 @@ mod tests {
                     started_ms: Some(1_000.0),
                     ended_ms: Some(7_000.0),
                     command: None,
-                    raw_command: None,
-                    compaction: None,
                     description: None,
                     attribution: None,
                 },
@@ -3666,8 +3642,6 @@ mod tests {
                     started_ms: Some(2_000.0),
                     ended_ms: Some(8_000.0),
                     command: None,
-                    raw_command: None,
-                    compaction: None,
                     description: None,
                     attribution: Some(Box::new(AgentToolAttribution {
                         raw_name: "mcp__openidea__dengliu_kubernetes__inspect_resource".into(),
@@ -3702,7 +3676,6 @@ mod tests {
                     steered: false,
                     recovery: None,
                     retry_attempt: None,
-                    turn_summary: None,
                     turn_tokens: None,
                     turn_diffs: Vec::new(),
                 },
@@ -3741,8 +3714,6 @@ mod tests {
                         started_ms: Some(2_100.0),
                         ended_ms: Some(2_400.0),
                         command: None,
-                        raw_command: None,
-                        compaction: None,
                         description: None,
                         attribution: None,
                     }],
@@ -3800,7 +3771,6 @@ mod tests {
                     steered: false,
                     recovery: None,
                     retry_attempt: None,
-                    turn_summary: None,
                     turn_tokens: None,
                     turn_diffs: Vec::new(),
                 },
@@ -3818,8 +3788,6 @@ mod tests {
                     started_ms: Some(1_100.0),
                     ended_ms: Some(2_500.0),
                     command: None,
-                    raw_command: None,
-                    compaction: None,
                     description: None,
                     attribution: Some(Box::new(AgentToolAttribution {
                         raw_name: "mcp__openidea__read_file".into(),
@@ -3842,8 +3810,6 @@ mod tests {
                     started_ms: Some(1_500.0),
                     ended_ms: Some(1_700.0),
                     command: None,
-                    raw_command: None,
-                    compaction: None,
                     description: None,
                     attribution: Some(Box::new(AgentToolAttribution {
                         raw_name: "mcp__openidea__read_file".into(),
@@ -3867,8 +3833,6 @@ mod tests {
                     started_ms: Some(2_600.0),
                     ended_ms: Some(2_900.0),
                     command: None,
-                    raw_command: None,
-                    compaction: None,
                     description: None,
                     attribution: None,
                 },
@@ -3889,8 +3853,6 @@ mod tests {
                     started_ms: Some(1_200.0),
                     ended_ms: Some(1_300.0),
                     command: None,
-                    raw_command: None,
-                    compaction: None,
                     description: None,
                     attribution: None,
                 }],

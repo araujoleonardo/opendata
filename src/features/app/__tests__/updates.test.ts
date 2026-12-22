@@ -75,7 +75,6 @@ const {
   INSTALL_TASK_ID,
   UPDATE_KEY,
 } = await import("../updates");
-const { emitLocalUpdateInstall } = await import("@/platform/updateInstall");
 const { provideNotificationService } = await import("@/workbench/contributions");
 const { updateSource } = await import("@/platform/updateSource");
 const { useProject } = await import("@/platform/project");
@@ -106,13 +105,13 @@ describe("Install and Restart", () => {
   it("runs as a background task with download progress, then restarts", async () => {
     const done = installUpdate("0.1.22");
     expect(notes.at(-1)).toMatchObject({
-      title: "Downloading OpenIDEA 0.1.22",
+      title: "Downloading OpenData 0.1.22",
       key: UPDATE_KEY,
       sticky: true,
       userInitiated: true,
     });
     expect(notes.at(-1)!.actions![0]!.label).toBe("Cancel");
-    expect(task(INSTALL_TASK_ID)).toMatchObject({ title: "Downloading OpenIDEA 0.1.22", fraction: null, done: false });
+    expect(task(INSTALL_TASK_ID)).toMatchObject({ title: "Downloading OpenData 0.1.22", fraction: null, done: false });
     expect(task(INSTALL_TASK_ID)?.cancel).toBeTypeOf("function");
 
     channel!.onmessage({ type: "downloading", downloaded: 21 * 1024 * 1024, total: 84 * 1024 * 1024 });
@@ -127,7 +126,7 @@ describe("Install and Restart", () => {
     expect(appRestart).toHaveBeenCalledTimes(1);
     expect(recordInstalledUpdate).toHaveBeenCalledWith("0.1.22", null);
     const installed = notes.at(-1)!;
-    expect(installed).toMatchObject({ title: "OpenIDEA 0.1.22 is installed", key: UPDATE_KEY, sticky: true });
+    expect(installed).toMatchObject({ title: "OpenData 0.1.22 is installed", key: UPDATE_KEY, sticky: true });
     installed.actions![0]!.run();
     expect(appRestart).toHaveBeenCalledTimes(2);
   });
@@ -165,7 +164,7 @@ describe("Install and Restart", () => {
       ok({ enabled: true, update: { version: "0.1.22", currentVersion: "0.1.21", notes: null, date: null } }),
     );
     await checked;
-    expect(notes.map((n) => n.title)).toEqual(["OpenIDEA 0.1.22 is available", "Downloading OpenIDEA 0.1.22"]);
+    expect(notes.map((n) => n.title)).toEqual(["OpenData 0.1.22 is available", "Downloading OpenData 0.1.22"]);
 
     install.resolve(ok(null));
     await tick();
@@ -310,8 +309,8 @@ describe("Check for Updates", () => {
               outcome === "error"
                 ? "Update check failed"
                 : outcome === "available"
-                  ? "OpenIDEA 0.1.22 is available"
-                  : "OpenIDEA 0.1.21 is up to date";
+                  ? "OpenData 0.1.22 is available"
+                  : "OpenData 0.1.21 is up to date";
             const surface =
               windowKind === "project" && mode === "logged"
                 ? within(screen.getByRole("list", { name: "Timeline" }))
@@ -340,14 +339,14 @@ describe("Check for Updates", () => {
     check.resolve(ok({ enabled: true, update: null }));
     await first;
     expect(task(CHECK_TASK_ID)?.done).toBe(true);
-    expect(notes.at(-1)).toMatchObject({ title: "OpenIDEA 0.1.21 is up to date" });
+    expect(notes.at(-1)).toMatchObject({ title: "OpenData 0.1.21 is up to date" });
   });
 
   it.each([
     [ok({ enabled: false, update: null }), "Automatic updates are not configured"],
     [
       ok({ enabled: true, update: { version: "0.1.22", currentVersion: "0.1.21", notes: null, date: null } }),
-      "OpenIDEA 0.1.22 is available",
+      "OpenData 0.1.22 is available",
     ],
     [
       { status: "error", error: { kind: "unavailable", message: "offline" } } as Result<UpdateCheck>,
@@ -372,7 +371,7 @@ describe("Check for Updates", () => {
     expect(appUpdateAnnouncement).not.toHaveBeenCalled();
     await notifyUpdate({ version: "0.1.22", currentVersion: "0.1.21", notes: null, date: null });
     expect(appUpdateAnnouncement).toHaveBeenCalledWith("0.1.22", true);
-    expect(notes.at(-1)?.title).toBe("OpenIDEA 0.1.22 is available");
+    expect(notes.at(-1)?.title).toBe("OpenData 0.1.22 is available");
   });
 
   it("suppresses an already announced automatic version but still answers a manual check", async () => {
@@ -382,7 +381,7 @@ describe("Check for Updates", () => {
     expect(notes).toHaveLength(0);
     await notifyUpdate(update, true);
     expect(appUpdateAnnouncement).toHaveBeenLastCalledWith("0.1.22", false);
-    expect(notes.at(-1)).toMatchObject({ title: "OpenIDEA 0.1.22 is available", userInitiated: true });
+    expect(notes.at(-1)).toMatchObject({ title: "OpenData 0.1.22 is available", userInitiated: true });
   });
 
   it("shows the check in a balloon where there is no status bar (the welcome screen)", async () => {
@@ -390,7 +389,7 @@ describe("Check for Updates", () => {
     expect(notes[0]).toMatchObject({ level: "info", title: "Checking for updates…", key: UPDATE_KEY });
     check.resolve(ok({ enabled: true, update: null }));
     await done;
-    expect(notes.at(-1)).toMatchObject({ title: "OpenIDEA 0.1.21 is up to date", key: UPDATE_KEY });
+    expect(notes.at(-1)).toMatchObject({ title: "OpenData 0.1.21 is up to date", key: UPDATE_KEY });
   });
 
   it("marks the manual check's progress as the user's own request", async () => {
@@ -408,7 +407,7 @@ describe("Check for Updates", () => {
       update: { version: "0.1.22", currentVersion: "0.1.21", notes: null, date: null },
     });
     await tick();
-    expect(notes.at(-1)).toMatchObject({ title: "OpenIDEA 0.1.22 is available", userInitiated: false });
+    expect(notes.at(-1)).toMatchObject({ title: "OpenData 0.1.22 is available", userInitiated: false });
     dispose();
     expect(updateListeners.has("updateAvailable")).toBe(false);
   });
@@ -447,7 +446,7 @@ describe("Check for Updates", () => {
       expect(useNotifications.getState().items[0]).toMatchObject({
         key: UPDATE_KEY,
         balloon: true,
-        title: "OpenIDEA 0.1.21 is up to date",
+        title: "OpenData 0.1.21 is up to date",
       });
     } finally {
       useNotifications.setState({ items: [] });
@@ -460,7 +459,7 @@ describe("Check for Updates", () => {
     expect(notes).toHaveLength(0);
     check.resolve(ok({ enabled: true, update: null }));
     await done;
-    expect(notes.at(-1)?.title).toBe("OpenIDEA 0.1.21 is up to date");
+    expect(notes.at(-1)?.title).toBe("OpenData 0.1.21 is up to date");
   });
 });
 
@@ -501,125 +500,5 @@ describe("progressText", () => {
       fraction: null,
     });
     expect(progressText({ type: "downloading", downloaded: 10, total: 5 }).fraction).toBe(1);
-  });
-});
-
-describe("Multi-window update observation", () => {
-  it("mirrors an install started in another window, allows cancelling it, and offers Restart when done", async () => {
-    const dispose = installUpdateChecks();
-    await tick();
-    try {
-      emitLocalUpdateInstall({
-        id: 1,
-        version: "0.1.56",
-        source: "cnb",
-        requestId: 77,
-        phase: "downloading",
-        downloaded: 21 * 1024 * 1024,
-        total: 84 * 1024 * 1024,
-      });
-      expect(task(INSTALL_TASK_ID)).toMatchObject({
-        title: "Downloading OpenIDEA 0.1.56",
-        message: "21.0 MB of 84.0 MB",
-        fraction: 0.25,
-        done: false,
-      });
-      expect(notes.at(-1)).toMatchObject({
-        title: "Downloading OpenIDEA 0.1.56",
-        key: UPDATE_KEY,
-        sticky: true,
-      });
-      expect(notes.at(-1)!.actions![0]!.label).toBe("Cancel");
-
-      // Cancelling from the observing window cancels the backend's shared requestId.
-      task(INSTALL_TASK_ID)!.cancel!();
-      expect(cancelRequest).toHaveBeenCalledWith(77);
-
-      // An automatic updateAvailable event while another window is installing is suppressed.
-      const beforeAvailable = notes.length;
-      updateListeners.get("updateAvailable")!({
-        update: { version: "0.1.56", currentVersion: "0.1.55", notes: null, date: null },
-      });
-      await tick();
-      expect(notes).toHaveLength(beforeAvailable);
-
-      // Entering installing removes Cancel and marks the task uncancellable.
-      emitLocalUpdateInstall({
-        id: 1,
-        version: "0.1.56",
-        source: "cnb",
-        requestId: 77,
-        phase: "installing",
-      });
-      expect(task(INSTALL_TASK_ID)).toMatchObject({
-        message: "Installing…",
-        fraction: null,
-        cancel: undefined,
-      });
-      expect(notes.at(-1)!.actions).toBeUndefined();
-
-      // Completing the install after the initiating window closed shows Restart in this window.
-      emitLocalUpdateInstall({
-        id: 1,
-        version: "0.1.56",
-        source: "cnb",
-        requestId: 77,
-        phase: "installed",
-      });
-      expect(task(INSTALL_TASK_ID)?.done).toBe(true);
-      const installedNote = notes.at(-1)!;
-      expect(installedNote).toMatchObject({
-        title: "OpenIDEA 0.1.56 is installed",
-        key: UPDATE_KEY,
-        sticky: true,
-      });
-      installedNote.actions![0]!.run();
-      expect(appRestart).toHaveBeenCalledTimes(1);
-    } finally {
-      dispose();
-    }
-  });
-
-  it("shows failure and cancellation from another window with Retry actions", async () => {
-    const dispose = installUpdateChecks();
-    await tick();
-    try {
-      emitLocalUpdateInstall({
-        id: 2,
-        version: "0.1.56",
-        source: "cnb",
-        requestId: 88,
-        phase: "downloading",
-        downloaded: 1024,
-        total: 4096,
-      });
-      emitLocalUpdateInstall({
-        id: 2,
-        version: "0.1.56",
-        source: "cnb",
-        requestId: 88,
-        phase: "failed",
-        message: "connection reset",
-      });
-      expect(task(INSTALL_TASK_ID)?.done).toBe(true);
-      expect(notes.at(-1)).toMatchObject({
-        level: "error",
-        title: "Could not install the update",
-        body: "connection reset",
-      });
-      expect(notes.at(-1)!.actions!.map((a) => a.label)).toEqual(["Retry", "Retry with GitHub"]);
-
-      emitLocalUpdateInstall({
-        id: 3,
-        version: "0.1.56",
-        source: "github",
-        requestId: 89,
-        phase: "cancelled",
-      });
-      expect(notes.at(-1)).toMatchObject({ level: "info", title: "Update cancelled", key: UPDATE_KEY });
-      expect(notes.at(-1)!.actions!.map((a) => a.label)).toEqual(["Retry with CNB"]);
-    } finally {
-      dispose();
-    }
   });
 });

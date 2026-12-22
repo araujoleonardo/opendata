@@ -56,7 +56,7 @@ export function closeVimActionList() {
 }
 
 /**
- * All user-facing actions sorted by OpenIDEA id, paired with any mapped IDEA
+ * All user-facing actions sorted by OpenData id, paired with any mapped IDEA
  * action ids and active shortcuts, filtered case-insensitively by whitespace-separated terms.
  */
 export function vimActionEntries(

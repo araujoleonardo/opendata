@@ -119,7 +119,7 @@ describe("the page", () => {
 
   it("shows the version and the notes, with its checkbox on by default", () => {
     render(<WhatsNewPage input={input("- Fixed a crash")} />);
-    expect(screen.getByText("OpenIDEA 0.1.41")).toBeInTheDocument();
+    expect(screen.getByText("OpenData 0.1.41")).toBeInTheDocument();
     expect(document.body.textContent).toContain("Fixed a crash");
     expect(screen.getByRole("checkbox")).toBeChecked();
   });
@@ -141,39 +141,45 @@ describe("the page", () => {
   });
 
   it("shows the notes in the configured language when the manifest carries it", async () => {
-    await setLocale("zh");
-    appReleaseNotes.mockResolvedValueOnce({ status: "ok", data: { en: "## From the manifest", zh: "## 来自清单" } });
+    await setLocale("pt");
+    appReleaseNotes.mockResolvedValueOnce({
+      status: "ok",
+      data: { en: "## From the manifest", pt: "## Do manifesto" },
+    });
     render(<WhatsNewPage input={input(null)} />);
-    await waitFor(() => expect(document.body.textContent).toContain("来自清单"));
+    await waitFor(() => expect(document.body.textContent).toContain("Do manifesto"));
     expect(document.body.textContent).not.toContain("From the manifest");
   });
 
   it("shows the manifest's English notes when the configured language has no translation", async () => {
-    await setLocale("zh");
-    appReleaseNotes.mockResolvedValueOnce({ status: "ok", data: { en: "## From the manifest", ko: "## 새 소식" } });
+    await setLocale("pt");
+    appReleaseNotes.mockResolvedValueOnce({ status: "ok", data: { en: "## From the manifest", es: "## Novedades" } });
     render(<WhatsNewPage input={input(null)} />);
     await waitFor(() => expect(document.body.textContent).toContain("From the manifest"));
-    expect(document.body.textContent).not.toContain("새 소식");
+    expect(document.body.textContent).not.toContain("Novedades");
   });
 
   it("shows the recorded translation of the configured language without reading the manifest", async () => {
-    await setLocale("zh");
-    render(<WhatsNewPage input={input("- Fixed a crash", { zh: "- 修复了一个崩溃" })} />);
-    expect(document.body.textContent).toContain("修复了一个崩溃");
+    await setLocale("pt");
+    render(<WhatsNewPage input={input("- Fixed a crash", { pt: "- Corrigida uma falha" })} />);
+    expect(document.body.textContent).toContain("Corrigida uma falha");
     expect(appReleaseNotes).not.toHaveBeenCalled();
   });
 
   it("shows English recorded notes while it reads the manifest for the missing language", async () => {
-    await setLocale("zh");
-    appReleaseNotes.mockResolvedValueOnce({ status: "ok", data: { en: "- Fixed a crash", zh: "- 修复了一个崩溃" } });
+    await setLocale("pt");
+    appReleaseNotes.mockResolvedValueOnce({
+      status: "ok",
+      data: { en: "- Fixed a crash", pt: "- Corrigida uma falha" },
+    });
     render(<WhatsNewPage input={input("- Fixed a crash")} />);
     expect(document.body.textContent).toContain("Fixed a crash");
-    await waitFor(() => expect(document.body.textContent).toContain("修复了一个崩溃"));
+    await waitFor(() => expect(document.body.textContent).toContain("Corrigida uma falha"));
     expect(appReleaseNotes).toHaveBeenCalledWith("0.1.41", "github");
   });
 
   it("keeps the English recorded notes when the manifest has no translation either", async () => {
-    await setLocale("zh");
+    await setLocale("pt");
     appReleaseNotes.mockResolvedValueOnce({ status: "ok", data: { en: "- Fixed a crash" } });
     render(<WhatsNewPage input={input("- Fixed a crash")} />);
     await waitFor(() => expect(appReleaseNotes).toHaveBeenCalledWith("0.1.41", "github"));

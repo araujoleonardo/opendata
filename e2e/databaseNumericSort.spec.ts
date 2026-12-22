@@ -9,8 +9,8 @@ async function seedResult(page: Page, values: string[], type: string) {
     async ({ values, type }) => {
       const storePath = "/src/features/database/store.ts";
       const contributionsPath = "/src/workbench/contributions.ts";
-      const { useDatabase, RESULTS_VIEW } = await import(storePath);
-      const { showServiceView } = await import(contributionsPath);
+      const { useDatabase } = await import(storePath);
+      const { toolWindowService } = await import(contributionsPath);
       const text = "SELECT value FROM exact_numbers";
       useDatabase.setState({
         loaded: true,
@@ -41,7 +41,7 @@ async function seedResult(page: Page, values: string[], type: string) {
         ],
         activeResult: 1,
       });
-      showServiceView(RESULTS_VIEW);
+      toolWindowService().show("databaseOutput", false);
     },
     { values, type },
   );

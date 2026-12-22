@@ -105,8 +105,6 @@ export interface VcsSettingsValid {
   createChangelistsAutomatically: boolean;
   /** Off: diffs the user opens show in a separate window. */
   diffAsEditorTab: boolean;
-  /** The plugin whose merge editor resolves conflicts; empty for the built-in one. */
-  mergeEditor: string;
   limitHistory: boolean;
   historyLimit: number;
   git: GitSettingsValid;
@@ -150,7 +148,6 @@ export interface LogLevelColorsValid {
 export interface BuildSettingsValid {
   openToolWindow: BuildToolWindowWhen;
   focusToolWindow: BuildToolWindowWhen;
-  javacHeapMb?: number;
   /** Build an Xcode project in the background until it has a build log for code insight. */
   xcodeIndexBuild: boolean;
   /** Extra javac arguments for projects built from their Project Structure. */
@@ -237,7 +234,6 @@ export interface TerminalSettingsValid {
   rightClickPaste: boolean;
   overrideIdeShortcuts: boolean;
   shellIntegration: boolean;
-  useProjectSdks: boolean;
   highlightHyperlinks: boolean;
   runCommandsUsingIde: boolean;
   optionAsMeta: boolean;
@@ -339,7 +335,6 @@ export const DEFAULT_WORKFLOW: WorkflowSettings = {
     showDirtyDirectories: false,
     createChangelistsAutomatically: false,
     diffAsEditorTab: true,
-    mergeEditor: "",
     limitHistory: true,
     historyLimit: 1000,
     git: {
@@ -485,7 +480,6 @@ export const DEFAULT_WORKFLOW: WorkflowSettings = {
     rightClickPaste: false,
     overrideIdeShortcuts: true,
     shellIntegration: true,
-    useProjectSdks: false,
     highlightHyperlinks: true,
     runCommandsUsingIde: true,
     optionAsMeta: false,
@@ -540,7 +534,6 @@ export function validateVcs(raw: unknown): VcsSettingsValid {
     showDirtyDirectories: bool(v.showDirtyDirectories, d.showDirtyDirectories),
     createChangelistsAutomatically: bool(v.createChangelistsAutomatically, d.createChangelistsAutomatically),
     diffAsEditorTab: bool(v.diffAsEditorTab, d.diffAsEditorTab),
-    mergeEditor: text(v.mergeEditor, d.mergeEditor).trim(),
     limitHistory: bool(v.limitHistory, d.limitHistory),
     historyLimit: num(v.historyLimit, d.historyLimit, L.historyLimit, true),
     git: {
@@ -647,11 +640,6 @@ export function validateVcs(raw: unknown): VcsSettingsValid {
   };
 }
 
-/** The optional size is stored as a positive u32, never as free-form JVM arguments. */
-export function javacHeapMb(value: unknown): number | null {
-  return typeof value === "number" && Number.isInteger(value) && value > 0 && value <= 0xffff_ffff ? value : null;
-}
-
 export function validateBuild(raw: unknown): BuildSettingsValid {
   const d = DEFAULT_WORKFLOW.build;
   const v = obj(raw);
@@ -659,7 +647,6 @@ export function validateBuild(raw: unknown): BuildSettingsValid {
   return {
     openToolWindow: oneOf(v.openToolWindow, when, d.openToolWindow),
     focusToolWindow: oneOf(v.focusToolWindow, when, d.focusToolWindow),
-    javacHeapMb: javacHeapMb(v.javacHeapMb) ?? undefined,
     xcodeIndexBuild: bool(v.xcodeIndexBuild, d.xcodeIndexBuild),
     javacOptions: text(v.javacOptions, d.javacOptions),
   };
@@ -770,7 +757,6 @@ export function validateTerminal(raw: unknown): TerminalSettingsValid {
     rightClickPaste: bool(v.rightClickPaste, d.rightClickPaste),
     overrideIdeShortcuts: bool(v.overrideIdeShortcuts, d.overrideIdeShortcuts),
     shellIntegration: bool(v.shellIntegration, d.shellIntegration),
-    useProjectSdks: bool(v.useProjectSdks, d.useProjectSdks),
     highlightHyperlinks: bool(v.highlightHyperlinks, d.highlightHyperlinks),
     runCommandsUsingIde: bool(v.runCommandsUsingIde, d.runCommandsUsingIde),
     optionAsMeta: bool(v.optionAsMeta, d.optionAsMeta),
@@ -919,6 +905,20 @@ export function hiddenMenuEntries(settings: WorkflowSettings = workflowSettings(
   return otherVcs ? ["vcs.cloneProject"] : ["git", "vcs.cloneProject"];
 }
 
+export function desktopHiddenMenuEntries(otherVcs: boolean): string[] {
+  return [
+    "build",
+    "run",
+    "deployment",
+    "file.projectStructure",
+    "file.newProject",
+    "code.saveAsLiveTemplate",
+    "http.newRequest",
+    "http.showToolWindow",
+    ...hiddenMenuEntries(undefined, otherVcs),
+  ];
+}
+
 /** Calls `listener` whenever a section changes (deep-compared by JSON), not initially. */
 export function onWorkflowSettingsChange<T>(
   select: (s: WorkflowSettings) => T,
@@ -945,8 +945,6 @@ export const EXTERNAL_TOOL_MACROS: ReadonlyArray<{ name: string; description: st
   { name: "$FileName$", description: "Name of the current file" },
   { name: "$FileNameWithoutExtension$", description: "File name without extension" },
   { name: "$FileExt$", description: "Extension of the current file" },
-  { name: "$FileFQPackage$", description: "Package name" },
-  { name: "$ModuleFileDir$", description: "Module file directory" },
   { name: "$FileRelativePath$", description: "Path of the current file relative to the project" },
   { name: "$FileDirRelativeToProjectRoot$", description: "Directory of the current file relative to the project" },
   { name: "$ProjectFileDir$", description: "Project root directory" },
@@ -955,58 +953,4 @@ export const EXTERNAL_TOOL_MACROS: ReadonlyArray<{ name: string; description: st
   { name: "$ColumnNumber$", description: "Caret column number (1-based)" },
   { name: "$SelectedText$", description: "Text selected in the editor" },
   { name: "$Prompt$", description: "Asks for a value when the tool runs" },
-  { name: "$WORKSPACE_DIR$", description: "" },
-  { name: "$PROJECT_DIR$", description: "" },
-  { name: "$USER_HOME$", description: "" },
-  { name: "$FILE$", description: "" },
-  { name: "$AffectedModuleNames$", description: "" },
-  { name: "$Classpath$", description: "" },
-  { name: "$ClasspathEntry$", description: "" },
-  { name: "$ClipboardContent$", description: "" },
-  { name: "$ContentRoot$", description: "" },
-  { name: "$FileClass$", description: "" },
-  { name: "$FileDirName$", description: "" },
-  { name: "$FileDirPathFromParent(dir)$", description: "" },
-  { name: "$FileDirRelativeToSourcepath$", description: "" },
-  { name: "$FileEncoding$", description: "" },
-  { name: "$FileNameWithoutAllExtensions$", description: "" },
-  { name: "$FilePackage$", description: "" },
-  { name: "$FileParentDir$", description: "" },
-  { name: "$FilePathRelativeToProjectRoot$", description: "" },
-  { name: "$FilePathRelativeToSourcepath$", description: "" },
-  { name: "$FilePrompt$", description: "" },
-  { name: "$FileRelativeDir$", description: "" },
-  { name: "$IsMake$", description: "" },
-  { name: "$JavaDocPath$", description: "" },
-  { name: "$JDKPath$", description: "" },
-  { name: "$ModuleFilePath$", description: "" },
-  { name: "$ModuleName$", description: "" },
-  { name: "$ModuleSdkPath$", description: "" },
-  { name: "$ModuleSourcePath$", description: "" },
-  { name: "$OSName$", description: "" },
-  { name: "$OutputPath$", description: "" },
-  { name: "$Password$", description: "" },
-  { name: "$Projectpath$", description: "" },
-  { name: "$RemoteProjectFileDir$", description: "" },
-  { name: "$SelectionEndColumn$", description: "" },
-  { name: "$SelectionEndLine$", description: "" },
-  { name: "$SelectionStartColumn$", description: "" },
-  { name: "$SelectionStartLine$", description: "" },
-  { name: "$Sourcepath$", description: "" },
-  { name: "$SourcepathEntry$", description: "" },
-  { name: "$TempDir$", description: "" },
-  { name: "$UnixSeparators(path)$", description: "" },
-  { name: "$MODULE_DIR$", description: "" },
-  { name: "$MODULE_WORKING_DIR$", description: "" },
 ];
-
-/** Agents › IDE MCP Server limits on the Run tool window's agent tabs. */
-export function agentRunSettings(): AgentRunSettingsValid {
-  return validateAgentRuns(obj(useProject.getState().settings).mcpServer);
-}
-
-/** React hook over {@link agentRunSettings}. */
-export function useAgentRunSettings(): AgentRunSettingsValid {
-  const raw = useProject((p) => obj(p.settings).mcpServer);
-  return validateAgentRuns(raw);
-}

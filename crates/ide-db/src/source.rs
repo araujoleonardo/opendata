@@ -372,9 +372,6 @@ pub struct DataSource {
     /// An app-wide driver profile id; classpaths never come from a project.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub jdbc_driver: String,
-    /// JDK home the JDBC driver process runs on, on the database host; empty: detect one.
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub jdk_home: String,
     pub host: String,
     pub port: Option<u16>,
     pub database: String,
@@ -413,13 +410,10 @@ pub struct DataSource {
     /// Stored app-wide and listed in every project. Implied by the file it is read from,
     /// so not written to it.
     pub global: bool,
-    /// Plugin id owning this source; absent for user-managed sources.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub plugin_owner: Option<String>,
-    /// Id private to the owner, never used as a connection target.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub plugin_source_id: Option<String>,
 }
+
+// All DbManagers of the same root share data-sources.toml. Never hold this across an await.
+pub(crate) static EDIT: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
 impl Default for DataSource {
     fn default() -> Self {
@@ -428,7 +422,6 @@ impl Default for DataSource {
             name: String::new(),
             driver: DbDriver::Sqlite,
             jdbc_driver: String::new(),
-            jdk_home: String::new(),
             host: "localhost".into(),
             port: None,
             database: String::new(),
@@ -454,8 +447,6 @@ impl Default for DataSource {
             snowflake: None,
             duck_lake: None,
             global: false,
-            plugin_owner: None,
-            plugin_source_id: None,
         }
     }
 }
@@ -601,7 +592,6 @@ impl DataSource {
             || self.url != DUCKDB_URL
             || self.url_only
             || !self.read_only
-            || self.plugin_owner.is_some()
         {
             return Err(IdeError::invalid("Existing DuckLake catalogs require a read-only DuckDB JDBC data source"));
         }
@@ -855,7 +845,7 @@ pub fn save_global(dir: &Path, sources: &[DataSource]) -> IdeResult<()> {
 }
 
 pub fn import_global(dir: &Path, imported: Vec<DataSource>) -> IdeResult<u32> {
-    let _guard = crate::plugin::EDIT.lock();
+    let _guard = EDIT.lock();
     let mut sources = load_global(dir)?;
     let before = sources.len();
     let key = |source: &DataSource| {
@@ -874,13 +864,8 @@ pub fn import_global(dir: &Path, imported: Vec<DataSource>) -> IdeResult<u32> {
     let mut known: HashSet<_> = sources.iter().map(key).collect();
     let mut ids: HashSet<_> = sources.iter().map(|source| source.id.clone()).collect();
     for mut source in imported {
-        if source.plugin_owner.is_some()
-            || source.plugin_source_id.is_some()
-            || source.external_tunnel.is_some()
-            || source.ssh.is_some()
-            || source.duck_lake.is_some()
-        {
-            return Err(IdeError::invalid("imported data sources cannot include plugins or tunnels"));
+        if source.external_tunnel.is_some() || source.ssh.is_some() || source.duck_lake.is_some() {
+            return Err(IdeError::invalid("imported data sources cannot include tunnels"));
         }
         let jetbrains_id = source.id.strip_prefix("jetbrains-").and_then(|id| uuid::Uuid::parse_str(id).ok());
         source.id = jetbrains_id.map_or_else(|| uuid::Uuid::new_v4().to_string(), |id| format!("jetbrains-{id}"));
@@ -1137,22 +1122,6 @@ mod tests {
         assert_eq!(s.ssl, DbSslMode::Require);
         assert!(s.introspection.all_databases && s.introspection.all_schemas);
         assert_eq!((s.color, s.url_only, s.options.transaction), (None, false, DbTxMode::Auto));
-    }
-
-    #[test]
-    fn a_jdk_home_is_optional_and_a_new_one_reconnects() {
-        let tmp = tempfile::tempdir().unwrap();
-        let old = DataSource { id: "a".into(), name: "a".into(), driver: DbDriver::Jdbc, ..Default::default() };
-        save(tmp.path(), std::slice::from_ref(&old)).unwrap();
-        // Unset is not written, so the file is what the previous version wrote.
-        let text = std::fs::read_to_string(project_dir::path(tmp.path(), FILE)).unwrap();
-        assert!(!text.contains("jdkHome"), "{text}");
-        assert_eq!(load(tmp.path()).unwrap(), vec![old.clone()]);
-
-        let chosen = DataSource { jdk_home: "/opt/jdk-21".into(), ..old.clone() };
-        assert!(!old.same_except_visibility(&chosen));
-        save(tmp.path(), std::slice::from_ref(&chosen)).unwrap();
-        assert_eq!(load(tmp.path()).unwrap(), vec![chosen]);
     }
 
     #[test]

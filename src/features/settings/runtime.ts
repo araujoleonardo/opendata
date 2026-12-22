@@ -9,12 +9,10 @@
  * through `settingsChanged`, which re-reads the effective settings.
  */
 import { LOCALES } from "@/platform/i18n";
-import { registerActions } from "@/platform/actions";
 import { installMonoStack } from "@/platform/fonts";
 import { isTauri, onIdeEvent } from "@/platform/ipc";
 import { applyKeymapSettings } from "@/platform/keymap";
 import { loadSettings, useProject } from "@/platform/project";
-import { quickListToAction, type QuickListValid } from "./quickLists";
 import { contributedThemeAppearance, useContributedThemes } from "@/platform/themes";
 import { currentThemeChoice, useThemeOverride } from "@/workbench/theme";
 import {
@@ -46,27 +44,13 @@ export function applyRuntimeSettings(
 }
 
 /** Subscribes to settings changes; returns the unsubscribe function. */
-export function trackRuntimeSettings(
-  opts: { probeSystemHotkeys?: boolean; registerQuickLists?: boolean } = {},
-): () => void {
+export function trackRuntimeSettings(opts: { probeSystemHotkeys?: boolean } = {}): () => void {
   let last: unknown = undefined;
-  let disposeQuickLists = () => {};
-  let lastQuickListsKey = "";
-  const shouldRegisterQuickLists = opts.registerQuickLists !== false;
-  const syncQuickLists = (lists: readonly QuickListValid[]) => {
-    if (!shouldRegisterQuickLists) return;
-    const key = JSON.stringify(lists);
-    if (key === lastQuickListsKey) return;
-    lastQuickListsKey = key;
-    disposeQuickLists();
-    disposeQuickLists = lists.length ? registerActions(lists.map(quickListToAction)) : () => {};
-  };
   const run = (settings: unknown) => {
     if (!settings || settings === last) return;
     last = settings;
     try {
       applyRuntimeSettings(settings, document.documentElement, opts);
-      syncQuickLists(validateSettings(settings).quickLists);
     } catch (e) {
       console.error("applying settings failed", e);
     }
@@ -107,8 +91,5 @@ export function trackRuntimeSettings(
   if (isTauri() && !useProject.getState().settings) {
     loadSettings().catch((e) => console.warn("cannot load settings", e));
   }
-  return () => {
-    disposeQuickLists();
-    unsubs.forEach((u) => u());
-  };
+  return () => unsubs.forEach((u) => u());
 }

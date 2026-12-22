@@ -1,5 +1,14 @@
 /** Hover actions of the open editors, for the editor context menu. */
-import type { HoverAction } from "@/platform/ipc";
+export type HoverAction = {
+  line: number;
+  startLine: number;
+  endLine: number;
+  icon: string | null;
+  label: string;
+  tooltip: string | null;
+  command: string;
+  argument: string | null;
+};
 
 export type HoverActionEntry = { plugin: string; action: HoverAction };
 

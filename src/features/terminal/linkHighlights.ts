@@ -10,7 +10,7 @@
  */
 import type { IBuffer, IBufferLine, IDecoration, IDisposable, ILink, IMarker, Terminal } from "@xterm/xterm";
 import { workflowSettings } from "@/platform/workflowSettings";
-import { findTerminalLinks, findUrlLinks, type TerminalLink } from "./links";
+import { findTerminalLinks, type TerminalLink } from "./links";
 
 export const LINK_DECORATION_CLASS = "openidea-terminal-link";
 
@@ -187,7 +187,10 @@ export function installLinkHighlights(term: Terminal, color: () => string): Link
       const wrapped = wrappedLine(buf, y);
       let found = wrapped ? urls.get(wrapped.first) : undefined;
       if (wrapped && !found) {
-        found = linksOf(wrapped, findUrlLinks(wrapped.text));
+        found = linksOf(
+          wrapped,
+          findTerminalLinks(wrapped.text).filter((l) => l.kind === "url"),
+        );
         urls.set(wrapped.first, found);
       }
       const want = (found ?? []).flatMap((l) => l.segments.filter((s) => s.row === y));

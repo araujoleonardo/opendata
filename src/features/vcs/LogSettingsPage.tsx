@@ -22,7 +22,6 @@ const BRANCHES: { key: Flag; label: string }[] = [
 const COLUMNS: { key: Flag; label: string }[] = [
   { key: "showAuthor", label: "Author" },
   { key: "showHash", label: "Hash" },
-  { key: "showRevision", label: "Revision" },
   { key: "showDate", label: "Date" },
   { key: "showGitHubChecks", label: "GitHub Commit Checks" },
 ];

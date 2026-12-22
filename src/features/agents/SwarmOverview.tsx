@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import type { AgentSwarm, SwarmPost } from "@/bindings";
 import { formatMessage, useTx } from "@/platform/i18n";
-import { Button, T } from "@/ui";
-import { loadEntries, openTask, useAgents } from "./store";
-import { stateOfMember } from "./swarm";
+import { T } from "@/ui";
+import { loadEntries, useAgents } from "./store";
 import { SwarmAvatar } from "./SwarmAvatar";
 import { workAt, workLabels, workThreads, type TrackedItem } from "./swarmWork";
 import styles from "./Swarm.module.css";
@@ -46,7 +45,6 @@ export function SwarmOverview({
 }) {
   const tx = useTx();
   const [owner, setOwner] = useState("");
-  const tasks = useAgents((s) => s.tasks);
   const entries = useAgents((s) => s.entries.get(swarm.coordinator));
   useEffect(() => {
     if (!entries) void loadEntries(swarm.coordinator);
@@ -154,17 +152,8 @@ export function SwarmOverview({
         {worker && (
           <div className={styles.assignment}>
             <SwarmAvatar name={worker.name} />
-            <div className={styles.assignmentBody}>
-              <div className={styles.assignmentHead}>
-                <strong>{worker.name}</strong>
-                <span className={styles.statusDot} data-state={stateOfMember(worker, tasks)} />
-                <span className={styles.spacer} />
-                {worker.task && (
-                  <Button size="small" variant="ghost" onClick={() => worker.task && openTask(worker.task)}>
-                    <T>Open Conversation</T>
-                  </Button>
-                )}
-              </div>
+            <div>
+              <strong>{worker.name}</strong>
               <p>{reports.get(worker.name)?.text ?? worker.owns}</p>
             </div>
           </div>
@@ -176,7 +165,6 @@ export function SwarmOverview({
           {team.map((m) => (
             <button type="button" key={m.name} aria-pressed={owner === m.name} onClick={() => setOwner(m.name)}>
               <SwarmAvatar name={m.name} />
-              <span className={styles.statusDot} data-state={stateOfMember(m, tasks)} />
               {m.name}
             </button>
           ))}

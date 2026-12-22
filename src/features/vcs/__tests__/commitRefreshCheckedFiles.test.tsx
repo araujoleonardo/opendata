@@ -39,7 +39,6 @@ describe("Commit inclusion across a refresh", () => {
       repo: "/p",
       roots: ["/p"],
       status: files,
-      statusLoaded: true,
       remoteBusy: null,
     });
   });

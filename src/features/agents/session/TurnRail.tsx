@@ -12,7 +12,6 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { formatSentAt, userMessageText } from "../conversation";
-import { historyPage } from "../historyPage";
 import styles from "../Session.module.css";
 import { swarmNotice } from "../swarm";
 
@@ -63,21 +62,12 @@ export function formatTurnTag(turn: Pick<TurnMarker, "turnNumber" | "steered" | 
   return turn.steered && turn.subIndex ? `#${turn.turnNumber}.${turn.subIndex}` : `#${turn.turnNumber}`;
 }
 
-/** Builds navigable turn markers across both unloaded earlier pages and loaded entries. */
-export function buildUserTurns(entries: AgentEntry[] | null, offset: number): TurnMarker[] {
+/** Builds navigable turn markers across the loaded entries. */
+export function buildUserTurns(entries: AgentEntry[] | null): TurnMarker[] {
   if (!entries) return [];
   const list: TurnMarker[] = [];
   let turnNumber = 0;
   let subIndex = 0;
-  for (const [rowIndex, preview] of historyPage(entries)?.earlier ?? []) {
-    if (swarmNotice(preview) !== null) continue;
-    turnNumber += 1;
-    list.push({
-      rowIndex,
-      turnNumber,
-      preview: formatTurnPreview(preview),
-    });
-  }
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i]!;
     if (!isVisibleUserMessage(entry)) continue;
@@ -88,7 +78,7 @@ export function buildUserTurns(entries: AgentEntry[] | null, offset: number): Tu
       subIndex += 1;
     }
     list.push({
-      rowIndex: offset + i,
+      rowIndex: i,
       turnNumber: Math.max(1, turnNumber),
       preview: formatTurnPreview(entry.text),
       sentMs: entry.sentMs ?? null,

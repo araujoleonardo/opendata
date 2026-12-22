@@ -8,6 +8,7 @@ use ide_core::event::NotifyLevel;
 use ide_core::remote_settings::SshConfiguration;
 use ide_core::{IdeError, IdeEvent, IdeResult};
 use ide_ssh::secrets::LegacyPasswordAction;
+use ide_ssh::{FsConnection, RemoteEntry, RemoteFs};
 
 /// Test Connection: connects with `config` as edited (not necessarily saved).
 #[command(trust = always)]
@@ -17,25 +18,13 @@ pub async fn ssh_test(host: &Host, config: SshConfiguration, secret: Option<Stri
 
 /// Remembers the password / passphrase of configuration `id` (`None` forgets it).
 #[command(trust = always)]
-pub async fn ssh_set_secret(host: &Host, window: &str, id: String, secret: Option<String>, save: bool) {
-    let ssh = host.ssh.clone();
-    let sink = host.window_sink(window);
-    match tokio::task::spawn_blocking(move || ssh.set_secret(&id, secret, save)).await {
-        Ok(Ok(())) => {}
-        Ok(Err(e)) => {
-            sink.emit(IdeEvent::Notify {
-                level: NotifyLevel::Warning,
-                title: "Could not save credential".into(),
-                body: Some(e.message),
-            });
-        }
-        Err(_) => {
-            sink.emit(IdeEvent::Notify {
-                level: NotifyLevel::Warning,
-                title: "Could not save credential".into(),
-                body: None,
-            });
-        }
+pub fn ssh_set_secret(host: &Host, window: &str, id: String, secret: Option<String>, save: bool) {
+    if let Err(e) = host.ssh.set_secret(&id, secret, save) {
+        host.window_sink(window).emit(IdeEvent::Notify {
+            level: NotifyLevel::Warning,
+            title: "Could not save credential".into(),
+            body: Some(e.message),
+        });
     }
 }
 
@@ -50,27 +39,14 @@ pub async fn ssh_legacy_passwords(host: &Host, action: LegacyPasswordAction) -> 
 
 /// Whether a password is saved under `key` (an FTP deployment server's).
 #[command(trust = always)]
-pub async fn ssh_password_saved(host: &Host, key: String) -> bool {
-    let ssh = host.ssh.clone();
-    match tokio::task::spawn_blocking(move || ssh.password_saved(&key)).await {
-        Ok(saved) => saved,
-        Err(e) => {
-            tracing::warn!("ssh_password_saved: {e}");
-            false
-        }
-    }
+pub fn ssh_password_saved(host: &Host, key: String) -> bool {
+    host.ssh.password_saved(&key)
 }
 
 /// Whether connecting with configuration `id` needs a password first.
 #[command(trust = always)]
-pub async fn ssh_needs_secret(host: &Host, id: String) -> IdeResult<bool> {
-    let ssh = host.ssh.clone();
-    tokio::task::spawn_blocking(move || {
-        let config = ssh.config(&id)?;
-        Ok(ssh.needs_secret(&config))
-    })
-    .await
-    .map_err(|e| IdeError::internal(e.to_string()))?
+pub fn ssh_needs_secret(host: &Host, id: String) -> IdeResult<bool> {
+    Ok(host.ssh.needs_secret(&host.ssh.config(&id)?))
 }
 
 /// Trusts the host key that failed the last connection of configuration `id`.
@@ -79,8 +55,25 @@ pub async fn ssh_trust_host(host: &Host, id: String) -> IdeResult<()> {
     host.ssh.trust_host(&id).await
 }
 
+/// Entries of a folder on an SFTP or local filesystem (`~`: its home directory).
+#[command(trust = always)]
+pub async fn remote_list(host: &Host, connection: FsConnection, path: String) -> IdeResult<Vec<RemoteEntry>> {
+    let fs = match connection {
+        FsConnection::Sftp { ssh } => {
+            let session = host.ssh.session(&ssh).await?;
+            RemoteFs::new(session.sftp().await?)
+        }
+        FsConnection::Local => RemoteFs::Local,
+        #[allow(unreachable_patterns)]
+        _ => return Err(IdeError::invalid("Unsupported remote filesystem")),
+    };
+    let resolved = fs.resolve(&path).await?;
+    fs.list(&resolved).await
+}
+
 ide_command::domain!(
     ssh:
+    remote_list,
     ssh_legacy_passwords,
     ssh_needs_secret,
     ssh_password_saved,

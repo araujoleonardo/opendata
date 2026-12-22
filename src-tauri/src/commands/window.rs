@@ -9,8 +9,9 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Emitter, State, WebviewWindow, Window};
+use tauri::{AppHandle, State, WebviewWindow, Window};
 
 /// Opens `path` in a new window (`new_window`) or tells the caller to open it
 /// itself (`current`). A project already open in some window is focused instead.
@@ -40,7 +41,7 @@ pub async fn window_open_project(
 
 /// Loose `files` opened from a window without a local project: a file inside a local project
 /// open in some window goes to that window, the others to the LightEdit window (this one,
-/// another, or a new one from a remote project window). Returns the files this window opens
+/// another, or a new one). Returns the files this window opens
 /// itself, in LightEdit.
 #[desktop_command(trust = always)]
 #[tauri::command]
@@ -65,29 +66,6 @@ pub async fn window_open_file_in_new_window(
     file: PathBuf,
 ) -> IdeResult<OpenOutcome> {
     windows::open_file_in_new_window(&app, project, file)
-}
-
-/// [`window_open_project`] for folder `path` of `target` (an SSH host or a WSL distribution;
-/// Remote Development); a new window connects itself.
-#[desktop_command(trust = always)]
-#[tauri::command]
-#[specta::specta]
-pub async fn window_open_remote(
-    app: AppHandle,
-    window: WebviewWindow,
-    target: crate::remote_dev::RemoteTarget,
-    path: String,
-    new_window: bool,
-    in_tab: bool,
-) -> IdeResult<OpenOutcome> {
-    let tab_anchor = in_tab.then(|| window.label());
-    let outcome = windows::open_remote_window(&app, &target, &path, new_window, tab_anchor)?;
-    if (tab_anchor.is_some() || crate::window_groups::open_in_tab_enabled(&app))
-        && !matches!(outcome, OpenOutcome::Current)
-    {
-        crate::window_groups::persist(&app).await?;
-    }
-    Ok(outcome)
 }
 
 /// Opens an empty (welcome) window; returns its label.
@@ -156,21 +134,6 @@ pub async fn window_open_editor(
     windows::open_editor_window(&app, &window, editor, background)
 }
 
-/// Opens this window's Sync with Deployed window comparing `paths` with `server` (or hands them
-/// to the open one). `background` (`#rrggbb`) paints a new window until its page has loaded.
-#[desktop_command(trust = always)]
-#[tauri::command]
-#[specta::specta]
-pub async fn window_open_deployment(
-    app: AppHandle,
-    window: WebviewWindow,
-    server: String,
-    paths: Vec<PathBuf>,
-    background: Option<String>,
-) -> IdeResult<()> {
-    windows::open_deployment_window(&app, &window, server, paths, background)
-}
-
 /// Opens this window's New Project window (or focuses it). `background` (`#rrggbb`) paints a new
 /// window until its page has loaded.
 #[desktop_command(trust = always)]
@@ -196,15 +159,6 @@ pub async fn window_open_clone(
     background: Option<String>,
 ) -> IdeResult<()> {
     windows::open_clone_window(&app, &window, url, background)
-}
-
-/// Opens this window's Remote Development window (or focuses it). `background` (`#rrggbb`)
-/// paints a new window until its page has loaded.
-#[desktop_command(trust = always)]
-#[tauri::command]
-#[specta::specta]
-pub async fn window_open_connect(app: AppHandle, window: WebviewWindow, background: Option<String>) -> IdeResult<()> {
-    windows::open_connect_window(&app, &window, background)
 }
 
 /// Focuses the next / previous window (⌘` / ⇧⌘`).
@@ -255,16 +209,6 @@ pub fn window_flash_taskbar(window: WebviewWindow, flash: bool) -> IdeResult<()>
         .map_err(|e| IdeError::internal(e.to_string()))
 }
 
-/// Asks for attention on this window's taskbar button (macOS: one bounce of the Dock icon) unless
-/// an OpenIDEA window is focused. `window_flash_taskbar(false)` stops it.
-#[desktop_command(trust = always)]
-#[tauri::command]
-#[specta::specta]
-pub fn window_request_attention(app: AppHandle, window: WebviewWindow) -> IdeResult<()> {
-    crate::events::flash_taskbar_unless_focused(&app, Some(window.label()));
-    Ok(())
-}
-
 /// Appearance › Smooth scrolling for this window's web view (Linux only)
 #[desktop_command(trust = always)]
 #[tauri::command]
@@ -306,7 +250,6 @@ pub fn window_take_launch(window: WebviewWindow, windows: State<'_, WindowsState
 #[serde(rename_all = "camelCase")]
 pub struct SettingsWindowInit {
     pub launch: Option<Launch>,
-    pub remote: Option<crate::remote_dev::RemoteSession>,
     pub project: Option<ide_host::ops::project::ProjectInfo>,
     pub global_settings: ide_core::settings::Settings,
     pub updates: bool,
@@ -325,18 +268,9 @@ pub fn window_take_settings_init(
 ) -> SettingsWindowInit {
     let owner = AppState::owner_window(window.label());
     let launch = windows.take_launch(window.label());
-    let (remote, project) = if let Some(c) = state.remote_dev.get(owner) {
-        // Leave `project` empty on remote sessions: the Settings page tree renders immediately
-        // from local client settings, and `projectCurrent()` fills in project-scoped settings
-        // right after first paint without keeping a shadow cache in sync.
-        (Some(c.snapshot()), None)
-    } else {
-        let project = state.project(owner).ok().filter(|p| !p.light).map(|p| ide_host::ops::project::info(&p));
-        (None, project)
-    };
+    let project = state.project(owner).ok().filter(|p| !p.light).map(|p| ide_host::ops::project::info(&p));
     SettingsWindowInit {
         launch,
-        remote,
         project,
         global_settings: state
             .host
@@ -361,8 +295,6 @@ pub struct OpenProject {
     pub root: PathBuf,
     /// Open in the calling window.
     pub current: bool,
-    /// Where the project lives when the window is connected to a remote host (`root` is then a path there).
-    pub remote: Option<crate::remote_dev::RemoteTarget>,
 }
 
 /// Projects open in project windows, in window order (title bar project widget).
@@ -378,18 +310,11 @@ pub fn window_open_projects(
         .into_iter()
         .filter_map(|label| {
             let current = label == window.label();
-            // A remote window's project lives on the server: it has no local project here.
-            if let Some(c) = state.remote_dev.get(&label) {
-                let root = PathBuf::from(&c.root);
-                let name = c.root.trim_end_matches('/').rsplit('/').next().unwrap_or_default().to_owned();
-                return Some(OpenProject { name, root, current, remote: Some(c.target.clone()) });
-            }
             let project = state.project(&label).ok().filter(|p| !p.light)?;
             Some(OpenProject {
                 name: project.root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
                 root: project.root.clone(),
                 current,
-                remote: None,
             })
         })
         .collect())
@@ -426,14 +351,9 @@ pub fn window_close_context(app: AppHandle, window: Window, windows: State<'_, W
     );
     // Members of a tab group asking to close together are one window closing: the first of them
     // is the last window left (the frontend may return it to the welcome screen); the others just close.
-    let dormant = if windows.is_whole_window_close(window.label()) {
-        windows.dormant_count_outside_group(window.label())
-    } else {
-        windows.dormant_count()
-    };
     let count = match pending.first() {
-        Some(keeper) if pending.len() > 1 && keeper == window.label() => all.len() - pending.len() + 1 + dormant,
-        _ => all.len() + dormant,
+        Some(keeper) if pending.len() > 1 && keeper == window.label() => all.len() - pending.len() + 1,
+        _ => all.len(),
     };
     let quitting = windows.quitting();
     let has_document_windows = !windows::document_windows(&app, window.label()).is_empty();
@@ -561,7 +481,6 @@ pub fn menu_set_remote_recent(
     projects: Vec<menu::RemoteRecent>,
 ) {
     if menu::store_remote_recent(&menu_state, projects) {
-        state.mobile.projects_changed();
         menu::install(&app, &menu_state, &state.recent.list());
     }
 }
@@ -740,7 +659,7 @@ fn configure_updater_client(
     builder: reqwest::ClientBuilder,
     proxy: &ide_core::proxy_settings::ProxySettings,
 ) -> reqwest::ClientBuilder {
-    ide_http::client::with_proxy(builder, proxy).connect_timeout(UPDATER_CONNECT_TIMEOUT)
+    ide_net::client::with_proxy(builder, proxy).connect_timeout(UPDATER_CONNECT_TIMEOUT)
 }
 
 pub(crate) fn updater(app: &AppHandle, source: UpdateSource) -> IdeResult<Option<tauri_plugin_updater::Updater>> {
@@ -784,7 +703,7 @@ pub(crate) async fn check_update(app: &AppHandle, source: UpdateSource) -> IdeRe
     let update = tokio::time::timeout(std::time::Duration::from_secs(60), updater.check())
         .await
         .map_err(|e| IdeError::unavailable(e.to_string()))?
-        .map_err(|e| IdeError::unavailable(ide_http::client::describe(&e)))?;
+        .map_err(|e| IdeError::unavailable(ide_net::client::describe(&e)))?;
     Ok(UpdateCheck {
         enabled: true,
         update: update.map(|u| UpdateInfo {
@@ -812,23 +731,16 @@ pub fn app_update_window_ready(
 #[desktop_command(trust = always)]
 #[tauri::command]
 #[specta::specta]
-pub fn app_update_status(app: AppHandle, window: WebviewWindow, state: State<'_, AppState>) -> IdeResult<UpdateStatus> {
-    if let Some(snapshot) = state.updates.replay_install_snapshot() {
-        let _ = app.emit_to(window.label(), crate::updates::UPDATE_INSTALL_EVENT, &snapshot);
-    }
+pub fn app_update_status(state: State<'_, AppState>) -> IdeResult<UpdateStatus> {
     Ok(state.updates.state.lock().policy.status.clone())
 }
 
 #[desktop_command(trust = always)]
 #[tauri::command]
 #[specta::specta]
-pub fn app_update_announcement(
-    window: WebviewWindow,
-    state: State<'_, AppState>,
-    version: String,
-    automatic: bool,
-) -> IdeResult<bool> {
-    Ok(state.updates.claim_announcement(window.label(), &version, automatic))
+pub fn app_update_announcement(state: State<'_, AppState>, version: String, automatic: bool) -> IdeResult<bool> {
+    let claimed = state.updates.state.lock().policy.announce(&version);
+    Ok(!automatic || claimed)
 }
 
 /// Progress of [`app_install_update`], streamed to the UI's background task.
@@ -843,7 +755,7 @@ pub enum UpdateProgress {
 
 /// Limits download events to one per whole percent (or per 256 KiB without a length).
 #[derive(Default)]
-pub(crate) struct ProgressThrottle {
+struct ProgressThrottle {
     last_step: Option<u64>,
 }
 
@@ -851,7 +763,7 @@ impl ProgressThrottle {
     const UNKNOWN_STEP: u64 = 256 * 1024;
 
     /// Converts the downloader's absolute byte count into a throttled event.
-    pub(crate) fn report(&mut self, downloaded: u64, total: Option<u64>) -> Option<UpdateProgress> {
+    fn report(&mut self, downloaded: u64, total: Option<u64>) -> Option<UpdateProgress> {
         let step = match total {
             Some(t) if t > 0 => downloaded.min(t) * 100 / t,
             _ => downloaded / Self::UNKNOWN_STEP,
@@ -864,34 +776,86 @@ impl ProgressThrottle {
     }
 }
 
+/// Set while an update is being downloaded or installed (by any window).
+static INSTALLING: AtomicBool = AtomicBool::new(false);
+
+struct InstallingGuard;
+
+impl InstallingGuard {
+    fn acquire() -> Option<Self> {
+        (!INSTALLING.swap(true, Ordering::SeqCst)).then_some(Self)
+    }
+}
+
+impl Drop for InstallingGuard {
+    fn drop(&mut self) {
+        INSTALLING.store(false, Ordering::SeqCst);
+    }
+}
+
 /// Runs the platform installer on a verified package, dropping its download checkpoint
 /// first. On Windows the NSIS installer replaces this process and ends it, so the code
 /// after `install` — including a later `remove_file` — never runs there, and the package
 /// (about 64 MB) would stay in the update cache for good.
-pub(crate) fn install_verified(
-    path: &Path,
-    bytes: Vec<u8>,
-    install: impl FnOnce(Vec<u8>) -> IdeResult<()>,
-) -> IdeResult<()> {
+fn install_verified(path: &Path, bytes: Vec<u8>, install: impl FnOnce(Vec<u8>) -> IdeResult<()>) -> IdeResult<()> {
     let _ = std::fs::remove_file(path);
     install(bytes)
 }
 
-/// Downloads and installs the available update, streaming progress to `on_progress` and
-/// broadcasting app-wide status to every open window. Cancellable through `request` until
-/// the download completes; a waiting window then restarts with `app_restart`, the others
-/// offer it. One install runs at a time; concurrent callers join it.
+/// Downloads and installs the available update, streaming progress to `on_progress`.
+/// Cancellable through `request` until the download completes; the UI then restarts
+/// with `app_restart`. One install runs at a time.
 #[desktop_command(trust = always)]
 #[tauri::command]
 #[specta::specta]
 pub async fn app_install_update(
     app: AppHandle,
-    window: WebviewWindow,
+    state: State<'_, AppState>,
     source: UpdateSource,
     request: RequestId,
     on_progress: Channel<UpdateProgress>,
 ) -> IdeResult<()> {
-    crate::updates::install_update(&app, window.label(), source, request, on_progress).await
+    let _guard =
+        InstallingGuard::acquire().ok_or_else(|| IdeError::unavailable("an update is already being installed"))?;
+    let token = state.host.begin_request(request);
+    let result = async {
+        let mut throttle = ProgressThrottle::default();
+        let progress = on_progress.clone();
+        let downloaded = tokio::select! {
+            result = crate::updates::download_update(&app, source, &token, move |done, total| {
+                if let Some(p) = throttle.report(done, total) {
+                    let _ = progress.send(p);
+                }
+            }) => result?,
+            _ = token.cancelled() => return Err(IdeError::cancelled()),
+        };
+        let crate::updates::DownloadedUpdate { update, bytes, path } = downloaded;
+        if token.is_cancelled() {
+            return Err(IdeError::cancelled());
+        }
+        let _ = on_progress.send(UpdateProgress::Installing);
+        tauri::async_runtime::spawn_blocking(move || {
+            install_verified(&path, bytes, |bytes| {
+                #[cfg(windows)]
+                if update.target.ends_with("-portable") {
+                    let exe = tauri::utils::platform::current_exe()?;
+                    return ide_tools::portable_update::install(&exe, &bytes);
+                }
+                if crate::updates::installs_rpm(std::env::consts::OS, tauri::utils::platform::bundle_type()) {
+                    return crate::updates::install_rpm(&bytes);
+                }
+                update.install(bytes).map_err(|e| {
+                    tracing::error!(target = %update.target, error = %e, "update install failed");
+                    IdeError::internal(e.to_string())
+                })
+            })
+        })
+        .await
+        .map_err(|e| IdeError::internal(e.to_string()))?
+    }
+    .await;
+    state.host.end_request(request);
+    result
 }
 
 /// Release notes of `version` from the update manifest (`latest.json`), read
@@ -911,7 +875,7 @@ pub async fn app_release_notes(
     source: UpdateSource,
 ) -> IdeResult<Option<BTreeMap<String, String>>> {
     let endpoints = update_endpoints(&app, source);
-    let client = ide_http::client::shared()?;
+    let client = ide_net::client::shared()?;
     for endpoint in endpoints {
         // A hanging endpoint must not leave the page on "Fetching release notes…".
         let fetched = tokio::time::timeout(std::time::Duration::from_secs(15), async {
@@ -1120,10 +1084,10 @@ mod tests {
         }
     }
 
-    /// The constants are the URLs the release and nightly scripts publish to.
     #[test]
-    fn channel_endpoints_match_the_build_configuration() {
-        assert!(include_str!("../../tauri.conf.json").contains(STABLE_ENDPOINT));
+    fn fork_build_has_no_default_update_endpoint() {
+        let config: serde_json::Value = serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
+        assert_eq!(config["plugins"]["updater"]["endpoints"], serde_json::json!([]));
         assert!(include_str!("../../../scripts/nightly-prepare.ts").contains(NIGHTLY_ENDPOINT));
     }
 
@@ -1152,22 +1116,11 @@ mod tests {
     }
 
     #[test]
-    fn only_one_install_starts_while_second_window_joins() {
-        let mut coord = crate::updates::InstallCoordinator::default();
-        let first = coord.begin_or_join("main", Some("0.1.56".into()), UpdateSource::Cnb, RequestId(1));
-        let first_id = match first {
-            crate::updates::InstallHandle::Started { id, .. } => id,
-            _ => panic!("expected first install to start"),
-        };
-        assert!(matches!(
-            coord.begin_or_join("project-2", Some("0.1.56".into()), UpdateSource::Cnb, RequestId(2)),
-            crate::updates::InstallHandle::Joined { id, .. } if id == first_id
-        ));
-        let _ = coord.finish(first_id, Err(IdeError::cancelled()));
-        assert!(matches!(
-            coord.begin_or_join("project-2", Some("0.1.56".into()), UpdateSource::Cnb, RequestId(3)),
-            crate::updates::InstallHandle::Started { .. }
-        ));
+    fn only_one_install_at_a_time() {
+        let first = InstallingGuard::acquire().expect("first install starts");
+        assert!(InstallingGuard::acquire().is_none());
+        drop(first);
+        assert!(InstallingGuard::acquire().is_some());
     }
 }
 
@@ -1199,8 +1152,6 @@ ide_command::desktop_domain!(
     window_new,
     window_open_clone,
     window_open_comparison,
-    window_open_connect,
-    window_open_deployment,
     window_open_diff,
     window_open_editor,
     window_open_file_in_new_window,
@@ -1208,10 +1159,8 @@ ide_command::desktop_domain!(
     window_open_files,
     window_open_project,
     window_open_projects,
-    window_open_remote,
     window_open_settings,
     window_ready_to_close,
-    window_request_attention,
     window_set_smooth_scrolling,
     window_set_titlebar_height,
     window_start_dictation,

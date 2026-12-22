@@ -77,8 +77,6 @@ interface ProblemsOptions extends ProblemOrder {
   autoscroll: boolean;
   /** Source preview in the Problems tool window. */
   preview: boolean;
-  /** A file's problems under the inspection that reported them. */
-  groupByInspection: boolean;
 }
 
 function loadOptions(): Partial<ProblemsOptions> {
@@ -92,7 +90,6 @@ function loadOptions(): Partial<ProblemsOptions> {
 export const useProblemsOptions = create<ProblemsOptions>(() => ({
   autoscroll: false,
   preview: false,
-  groupByInspection: false,
   ...DEFAULT_PROBLEM_ORDER,
   ...loadOptions(),
 }));
@@ -115,13 +112,6 @@ export function useProblemsHeaderMenu(): MenuItem[] {
     { kind: "header", label: "Sort By" },
     { id: "bySeverity", label: "Severity", checked: o.bySeverity, run: toggle("bySeverity") },
     { id: "byName", label: "Name", checked: o.byName, run: toggle("byName") },
-    { kind: "separator" },
-    {
-      id: "groupByInspection",
-      label: "Group by Inspection",
-      checked: o.groupByInspection,
-      run: toggle("groupByInspection"),
-    },
     { kind: "separator" },
     { id: "preview", label: "Show Preview", checked: o.preview, run: toggle("preview") },
     { id: "autoscroll", label: "Autoscroll to Source", checked: o.autoscroll, run: toggle("autoscroll") },
@@ -147,16 +137,7 @@ async function setTscWatch(on: boolean) {
 const group = (s: Severity): "error" | "warning" | "info" => (s === "hint" ? "info" : s);
 
 type FileNode = { kind: "file"; key: string; path: string; items: Diagnostic[]; error: boolean };
-type DiagNode = { kind: "diag"; key: string; path: string; d: Diagnostic };
-type GroupNode = {
-  kind: "group";
-  key: string;
-  path: string;
-  inspection: InspectionRef;
-  items: Diagnostic[];
-  children: DiagNode[];
-};
-type Node = FileNode | GroupNode | DiagNode;
+type Node = FileNode | { kind: "diag"; key: string; path: string; d: Diagnostic };
 
 /** The inspection that reported `d` (for Disable inspection / Change Severity). */
 export function diagInspection(map: ProblemsMap, path: string, d: Diagnostic): InspectionRef | null {
@@ -167,14 +148,6 @@ const inspectionMenu = (inspection: InspectionRef | null): MenuItem[] =>
   inspection ? [{ kind: "separator" }, ...problemControls(inspection)] : [];
 
 const plural = (n: number, word: string) => (n ? `${n} ${word}${n === 1 ? "" : "s"}` : "");
-
-/** "2 errors, 1 warning" for a file's or an inspection's problems. */
-function severityCounts(items: readonly Diagnostic[]): string {
-  const c = countSeverities(items);
-  return [plural(c.error, "error"), plural(c.warning, "warning"), plural(c.info + c.hint, "info")]
-    .filter(Boolean)
-    .join(", ");
-}
 
 const SEVERITY_ICON: Record<Severity, string> = { error: "error", warning: "warning", info: "info", hint: "info" };
 
@@ -227,54 +200,16 @@ export function buildProblemNodes(
   return files.sort((a, b) => Number(!a.error) - Number(!b.error) || a.path.localeCompare(b.path));
 }
 
-const diagNodes = new WeakMap<FileNode, { flat: DiagNode[]; grouped?: Node[] }>();
+const diagNodes = new WeakMap<FileNode, Node[]>();
 
-function diagChildren(map: ProblemsMap, n: FileNode, byInspection: boolean): Node[] {
+function diagChildren(n: FileNode): Node[] {
   let children = diagNodes.get(n);
   if (!children) {
-    children = { flat: n.items.map((d, i) => ({ kind: "diag", key: `${n.path}\u0000${i}`, path: n.path, d })) };
+    children = n.items.map((d, i) => ({ kind: "diag", key: `${n.path}\u0000${i}`, path: n.path, d }));
     diagNodes.set(n, children);
   }
-  if (!byInspection) return children.flat;
-  return (children.grouped ??= inspectionGroups(map, n.path, children.flat));
+  return children;
 }
-
-/**
- * IDEA's Group by Inspection: one node per inspection, in the order of its first problem;
- * problems without an inspection stay right under the file.
- */
-function inspectionGroups(map: ProblemsMap, path: string, diags: DiagNode[]): Node[] {
-  const producers = new Map<Diagnostic, string>();
-  for (const [source, items] of map.get(path) ?? []) for (const d of items) producers.set(d, source);
-  const groups = new Map<string | null, { inspection: InspectionRef | null; children: DiagNode[] }>();
-  for (const n of diags) {
-    const inspection = diagnosticInspection(producers.get(n.d) ?? producerOf(n.d), n.d);
-    const id = inspection?.id ?? null;
-    const group = groups.get(id);
-    if (group) group.children.push(n);
-    else groups.set(id, { inspection, children: [n] });
-  }
-  return [...groups.values()].flatMap(({ inspection, children }): Node[] =>
-    inspection
-      ? [
-          {
-            kind: "group",
-            key: `${path}${GROUP_KEY}${inspection.id}`,
-            path,
-            inspection,
-            items: children.map((c) => c.d),
-            children,
-          },
-        ]
-      : children,
-  );
-}
-
-const GROUP_KEY = "\u0000inspection\u0000";
-
-/** Keys of `file`'s inspection nodes. */
-const groupKeys = (map: ProblemsMap, file: FileNode): string[] =>
-  diagChildren(map, file, true).flatMap((c) => (c.kind === "group" ? [c.key] : []));
 
 function open(path: string, d: Diagnostic, focus = true): Promise<void> {
   return editorService().openFile(path, {
@@ -381,7 +316,6 @@ export function ProblemsView() {
   const map = useProblems((s) => s.map);
   const { tab, show } = useProblemsView();
   const options = useProblemsOptions();
-  const byInspection = options.groupByInspection;
   const current = useCurrentPath();
   const root = useProject((s) => s.project?.root ?? "");
   const sideDocked = useToolWindowPanelAnchor("problems", "bottom") !== "bottom";
@@ -425,47 +359,30 @@ export function ProblemsView() {
     }
   };
 
-  // Inspection nodes start expanded; only the open files' ones are listed (Tree needs no more).
-  const expanded = useMemo(() => {
-    const keys = new Set<string>();
-    for (const r of roots) {
-      if (collapsed.has(r.key)) continue;
-      keys.add(r.key);
-      if (byInspection) for (const key of groupKeys(map, r)) if (!collapsed.has(key)) keys.add(key);
-    }
-    return keys;
-  }, [map, roots, byInspection, collapsed]);
+  const expanded = useMemo(
+    () => new Set(roots.filter((r) => !collapsed.has(r.key)).map((r) => r.key)),
+    [roots, collapsed],
+  );
 
   const getChildren = useCallback(
-    (n: Node): Node[] | undefined =>
-      n.kind === "file" ? diagChildren(map, n, byInspection) : n.kind === "group" ? n.children : undefined,
-    [map, byInspection],
+    (n: Node): Node[] | undefined => (n.kind === "file" ? diagChildren(n) : undefined),
+    [],
   );
 
   const renderNode = (n: Node, state: TreeRowState) => {
-    if (n.kind === "group") {
-      const counts = severityCounts(n.items);
-      return (
-        <span className={styles.row}>
-          <span className={clsx(styles.fileName, state.selected && styles.selectedText)} title={n.inspection.name}>
-            {n.inspection.name}
-          </span>
-          <span className={styles.count} title={counts}>
-            {counts}
-          </span>
-        </span>
-      );
-    }
     if (n.kind === "file") {
       const name = basename(n.path);
       const directory = relativeDir(root, n.path);
-      const counts = severityCounts(n.items);
+      const c = countSeverities(n.items);
+      const counts = [plural(c.error, "error"), plural(c.warning, "warning"), plural(c.info + c.hint, "info")]
+        .filter(Boolean)
+        .join(", ");
       return (
         <span className={styles.row}>
           <Icon name={fileIconName(name, n.path)} size={16} className={styles.fileIcon} />
           <span className={styles.fileLocation}>
             <span
-              className={clsx(styles.fileName, n.error && styles.fileError, state.selected && styles.selectedText)}
+              className={clsx(styles.fileName, c.error > 0 && styles.fileError, state.selected && styles.selectedText)}
               title={name}
             >
               {name}
@@ -514,19 +431,15 @@ export function ProblemsView() {
       handleRef={tree}
       roots={roots}
       getKey={(n) => n.key}
-      getLabel={(n) => (n.kind === "file" ? basename(n.path) : n.kind === "group" ? n.inspection.name : n.d.message)}
+      getLabel={(n) => (n.kind === "file" ? basename(n.path) : n.d.message)}
       getChildren={getChildren}
-      isExpandable={(n) => n.kind !== "diag"}
+      isExpandable={(n) => n.kind === "file"}
       expanded={expanded}
       onExpandedChange={(_next, node, isOpen) =>
         setCollapsed((prev) => {
           const s = new Set(prev);
           if (isOpen) s.delete(node.key);
-          else {
-            s.add(node.key);
-            // As Collapse All does: reopening the file shows its inspections closed.
-            if (node.kind === "file" && byInspection) for (const key of groupKeys(map, node)) s.add(key);
-          }
+          else s.add(node.key);
           return s;
         })
       }
@@ -561,9 +474,7 @@ export function ProblemsView() {
             disabled: n.kind !== "diag",
             run: () => copy(n),
           },
-          ...inspectionMenu(
-            n.kind === "diag" ? diagInspection(map, n.path, n.d) : n.kind === "group" ? n.inspection : null,
-          ),
+          ...inspectionMenu(n.kind === "diag" ? diagInspection(map, n.path, n.d) : null),
           ...menuGroupItems("problems", {
             paths: [t.path],
             line: t.d.range.start.line,
@@ -581,18 +492,12 @@ export function ProblemsView() {
       <ProblemsToolbar
         orientation={sideDocked ? "horizontal" : "vertical"}
         onCollapseAll={(collapse) =>
-          // Touch only the files shown and their inspections; the rest keep their state for the other tab.
+          // Touch only the files shown; the rest keep their state for the other tab.
           setCollapsed((prev) => {
             const s = new Set(prev);
-            for (const root of roots) {
-              if (!collapse) {
-                // Also the inspections collapsed while grouping was on, whether or not it still is.
-                s.delete(root.key);
-                for (const key of s) if (key.startsWith(`${root.key}${GROUP_KEY}`)) s.delete(key);
-                continue;
-              }
-              s.add(root.key);
-              if (byInspection) for (const key of groupKeys(map, root)) s.add(key);
+            for (const { key } of roots) {
+              if (collapse) s.add(key);
+              else s.delete(key);
             }
             return s;
           })

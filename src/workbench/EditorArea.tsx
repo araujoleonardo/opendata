@@ -20,6 +20,15 @@ const HINTS: Hint[] = [
   { label: "Drop files here to open them", pointer: true },
 ];
 
+const DATABASE_HINTS: Hint[] = [
+  { label: "New Data Source…", action: "db.newDataSource" },
+  { label: "Data Source from File…", action: "db.newDataSourceFromFile" },
+  { label: "Query Console", action: "db.openConsole" },
+  { label: "Recent SQL Files", action: "navigate.recentSqlFiles" },
+  { label: "Database", action: "db.showToolWindow" },
+  { label: "Project", action: "toolwindow.project" },
+];
+
 /** LightEdit has no project to navigate: only opening and creating files works there. */
 const LIGHT_EDIT_HINTS: Hint[] = [
   { label: "New File", action: "file.newUntitled" },
@@ -35,14 +44,16 @@ export function EmptyEditor() {
   const visible = useEffectiveVisible(useToolWindows());
   const touch = useFormFactor((s) => s.touch);
   const showProject = hasProject && actions.has("toolwindow.project") && !Object.values(visible).includes("project");
+  const hints = lightEdit ? LIGHT_EDIT_HINTS : hasProject ? DATABASE_HINTS : HINTS;
   return (
     <div className={styles.empty}>
       <dl className={styles.hints}>
-        {(lightEdit ? LIGHT_EDIT_HINTS : HINTS).map((h) => {
+        {hints.map((h) => {
           if (h.action === "toolwindow.project" && !showProject) return null;
           if (touch && h.pointer) return null;
           const keys = h.action ? (shortcutLabel(h.action) ?? h.fallback) : undefined;
           const runnable = !!h.action && actions.has(h.action);
+          if (hasProject && !lightEdit && !runnable) return null;
           return (
             <div key={h.label} className={styles.hint}>
               <dt>

@@ -83,7 +83,7 @@ function BranchSyncItem({
   const label = [commits, unfetched ? tx("Remote changes available to fetch") : ""].filter(Boolean).join("\n");
   return (
     <span
-      className={clsx(styles.item, styles[direction])}
+      className={clsx(styles.item, styles[direction], onSelect && styles.selectable)}
       role="img"
       aria-label={label}
       title={label}

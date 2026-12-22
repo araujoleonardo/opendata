@@ -114,25 +114,17 @@
     animation: none;
   }
 }
-/* The same project tint sits above the plain frame, window image or glass. By default it
-   follows the Project widget's icon, or the top-left corner without it (`projectGradient.ts`). */
+/* Islands frame; the project colour washes in from the Project widget's icon (IDEA project gradient),
+   or from the top-left corner while the toolbar has no Project widget (`projectGradient.ts`). */
 .framed {
   --workbench-background-image: var(--background-image);
-  --project-tint: color-mix(
-    in srgb,
-    var(--project-color, transparent) var(--project-gradient-strength, 22%),
-    transparent
-  );
-  --project-fade-height: 300px;
-  --project-gradient: radial-gradient(
-    600px var(--project-fade-height) at var(--project-gradient-x, 0) 0,
-    var(--project-tint),
-    transparent
-  );
-  background: var(--project-gradient), var(--bg-frame);
-}
-:global(:root[data-project-colors="full-width"]) .framed {
-  --project-gradient: linear-gradient(to bottom, var(--project-tint), transparent var(--project-fade-height));
+  background:
+    radial-gradient(
+      600px 300px at var(--project-gradient-x, 0) 0,
+      color-mix(in srgb, var(--project-color) var(--project-gradient-strength, 22%), transparent),
+      transparent
+    ),
+    var(--bg-frame);
 }
 
 /* Settings › Appearance › Background Image › Apply to: Entire window (#10067).
@@ -147,8 +139,12 @@
   );
   background-color: var(--bg-frame);
   background-image:
-    var(--project-gradient), linear-gradient(var(--background-image-tint), var(--background-image-tint)),
-    var(--workbench-background-image);
+    radial-gradient(
+      600px 300px at var(--project-gradient-x, 0) 0,
+      color-mix(in srgb, var(--project-color) var(--project-gradient-strength, 22%), transparent),
+      transparent
+    ),
+    linear-gradient(var(--background-image-tint), var(--background-image-tint)), var(--workbench-background-image);
   background-size: auto, auto, var(--background-image-size, cover);
   background-repeat: no-repeat, no-repeat, var(--background-image-repeat, no-repeat);
   background-position:
@@ -159,8 +155,13 @@
 }
 :global(:root[data-glass]) .framed {
   background:
-    var(--project-gradient), linear-gradient(var(--background-image-tint), var(--background-image-tint)),
-    var(--background-image, none), var(--bg-frame);
+    radial-gradient(
+      600px 300px at var(--project-gradient-x, 0) 0,
+      color-mix(in srgb, var(--project-color, transparent) var(--project-gradient-strength, 22%), transparent),
+      transparent
+    ),
+    linear-gradient(var(--background-image-tint), var(--background-image-tint)), var(--background-image, none),
+    var(--bg-frame);
   --background-image-surface: var(--glass-frame-tint);
   --background-image-tint: var(--glass-frame-tint);
   background-size: auto, auto, var(--background-image-size, cover), auto;
@@ -191,8 +192,7 @@
   border-radius: var(--island-radius);
 }
 
-/* Settings › Appearance › "Use project colors in main toolbar" off.
-   Clear only the project gradient so window-scoped background images and glass stay intact (#10681). */
+/* Settings › Appearance › "Use project colors in main toolbar" off. */
 :global(:root[data-project-colors="off"]) .framed {
-  --project-gradient: none;
+  background: var(--bg-frame);
 }

@@ -319,19 +319,4 @@ describe("MCP confirmations", () => {
     await handleMcpRequest(14, { type: "debugConfiguration", config });
     expect(mocks.respondValue).toHaveBeenCalledWith(14, false, "The debug session did not start", null);
   });
-  it("applies breakpoint edits in the window and reports errors", async () => {
-    const breakpoint = { line: 3, enabled: true, condition: null, hitCondition: null, logMessage: null };
-    const set = { type: "setBreakpoint", path: "/project/src/main.py", breakpoint } as const;
-    await handleMcpRequest(15, set);
-    expect(mocks.execute).toHaveBeenCalledWith("debug.mcpSetBreakpoint", set);
-    expect(mocks.respond).toHaveBeenCalledWith(15, true, null);
-    const remove = { type: "removeBreakpoints", path: "/project/src/main.py", line: 3 } as const;
-    await handleMcpRequest(16, remove);
-    expect(mocks.execute).toHaveBeenCalledWith("debug.mcpRemoveBreakpoints", remove);
-    mocks.execute.mockRejectedValueOnce(new Error("No project window"));
-    await handleMcpRequest(17, set);
-    expect(mocks.respond).toHaveBeenCalledWith(17, false, "No project window");
-    await handleMcpRequest(18, { type: "flushBreakpoints" });
-    expect(mocks.execute).toHaveBeenCalledWith("debug.mcpFlushBreakpoints", undefined);
-  });
 });

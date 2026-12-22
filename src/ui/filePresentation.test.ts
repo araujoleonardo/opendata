@@ -1,8 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { presentationBadge, presentationIcon } from "./filePresentation";
+import { presentationBadge, presentationIcon, type JvmPresentation } from "./filePresentation";
 import { iconMarkup, registerExternalIcons, setFileIconTheme } from "./icons";
 import type { RootFolder } from "@/platform/languageSettings";
-import type { JvmPresentation } from "@/platform/ipc";
 
 const roots: RootFolder[] = [
   { path: "src/main/java", kind: "source", detectedFrom: "pom.xml" },
@@ -49,12 +48,11 @@ describe("JVM file presentation", () => {
     "marks test classes: %s",
     (path) => expect(icon(path, type("class"))).toBe("jvm-test"),
   );
-  it("keeps files without declarations as file types and compiled classes as classes", () => {
+  it("keeps files without declarations and binaries as file types", () => {
     expect(icon("Foo.java", type(null))).toBe("file-java");
     expect(icon("FooTest.java", type(null))).toBe("file-java");
     expect(icon("Foo.kt")).toBe("file-kotlin");
-    // A compiled class without a known declaration still shows as a class (#10577).
-    expect(icon("Foo.class")).toBe("class");
+    expect(icon("Foo.class")).toBe("file-binary");
     expect(icon("Contest.java", type("class"))).toBe("class");
   });
   it.each([

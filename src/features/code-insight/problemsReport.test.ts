@@ -5,7 +5,6 @@ const state = vi.hoisted(() => ({
   trusted: true as boolean | undefined,
   projectChanged: () => {},
   trustChanged: () => {},
-  remoteChanged: () => {},
   report: vi.fn(),
 }));
 const reports = vi.hoisted(() => [] as [boolean, FileProblems[]][]);
@@ -27,16 +26,6 @@ vi.mock("@/platform/project", () => ({
       state.projectChanged = () => fn({ project: { root: "/p" } }, { project: null });
       state.trustChanged = () =>
         fn({ project: { root: "/p", trusted: true } }, { project: { root: "/p", trusted: false } });
-      return () => {};
-    },
-  },
-}));
-
-vi.mock("@/platform/remote", () => ({
-  isRemoteWindow: () => true,
-  useRemote: {
-    subscribe: (fn: (s: unknown, prev: unknown) => void) => {
-      state.remoteChanged = () => fn({ session: {} }, { session: {} });
       return () => {};
     },
   },
@@ -71,9 +60,9 @@ describe("reportProblems", () => {
     vi.useRealTimers();
   });
 
-  it.each(["projectChanged", "remoteChanged"] as const)("resends the full snapshot after %s", async (change) => {
+  it("resends the full snapshot after the project changes", async () => {
     await vi.advanceTimersByTimeAsync(1000);
-    state[change]();
+    state.projectChanged();
     await vi.advanceTimersByTimeAsync(1000);
     expect(summary()).toEqual([
       [true, [["/p/a.rs", 2]]],

@@ -202,7 +202,6 @@ mod rebase_editor;
 mod revision_documents;
 mod worktree_setup;
 pub use commands::*;
-pub mod p4;
 pub(crate) use rebase_editor::RebaseEditors;
 pub(crate) use revision_documents::RevisionDocuments;
 
@@ -216,7 +215,7 @@ fn check_worktree_away_from_project(
         let mut existing = path.to_path_buf();
         let mut tail = Vec::new();
         let mut real = loop {
-            match ide_core::canonicalize(&existing) {
+            match dunce::canonicalize(&existing) {
                 Ok(real) => break real,
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                     let Some(part) = existing.components().next_back() else { return Err(e) };
@@ -282,11 +281,6 @@ mod tests {
         let staged = vcs_status(&host, "main").await.unwrap();
         assert_eq!(staged.len(), 1);
         assert_eq!(staged[0].staged, Some(ide_vcs::ChangeKind::Added));
-
-        // Saving run configs bumps `run_configs_flight` epoch immediately.
-        let run_epoch = project.run_configs_flight.epoch();
-        crate::ops::run::save_configs(&host, "main", &[], &[]).unwrap();
-        assert_ne!(project.run_configs_flight.epoch(), run_epoch);
 
         host.close_project("main");
         host.wait_detached_closes();

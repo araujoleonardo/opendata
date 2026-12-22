@@ -55,6 +55,7 @@ pub(super) type Routes = Mutex<HashMap<String, CachedRoute>>;
 #[derive(Clone)]
 pub(super) struct Connection {
     pub(super) pool: Arc<Pool>,
+    pub(super) source: Arc<DataSource>,
     pub(super) console_transactions: Arc<crate::manual_session::ConsoleTransactions>,
     route: Option<RouteSlot>,
 }
@@ -64,7 +65,7 @@ impl Connection {
         routed_target(source, self.route.as_ref())
     }
 
-    pub(super) fn is_closed(&self) -> bool {
+    fn is_closed(&self) -> bool {
         self.pool.is_closed() || self.route.as_ref().and_then(|s| s.get()).is_some_and(Route::is_closed)
     }
 }
@@ -223,7 +224,7 @@ impl DbManager {
         if let Some(secs) = source.options.keep_alive_secs.filter(|s| *s > 0) {
             keep_alive(&pool, Duration::from_secs(secs.into()));
         }
-        Ok(Connection { pool, route, console_transactions: Default::default() })
+        Ok(Connection { pool, source: Arc::new(source), route, console_transactions: Default::default() })
     }
 
     async fn close_target(&self, id: &str, slot: Arc<ConnectionSlot>) {

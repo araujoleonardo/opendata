@@ -14,9 +14,6 @@ pub struct VcsSettings {
     pub create_changelists_automatically: bool,
     /// Diffs the user opens show in an editor tab; off, in a separate window.
     pub diff_as_editor_tab: bool,
-    /// The plugin whose `[[contributes.mergeEditor]]` resolves conflicts; empty for the
-    /// built-in merge editor, which also opens while that plugin is not enabled.
-    pub merge_editor: String,
     /// Stop file history (Show History) after `history_limit` commits.
     pub limit_history: bool,
     pub history_limit: u32,
@@ -125,7 +122,6 @@ impl Default for VcsSettings {
             show_dirty_directories: false,
             create_changelists_automatically: false,
             diff_as_editor_tab: true,
-            merge_editor: String::new(),
             limit_history: true,
             history_limit: 1000,
             git: GitSettings::default(),
@@ -463,28 +459,105 @@ impl Default for LogLevelColors {
     }
 }
 
-/// Database settings: Data Editor and Viewer, Query Execution and SQL Resolution Scopes.
+fn default_true() -> bool {
+    true
+}
+
+fn default_max_result_tabs() -> u32 {
+    12
+}
+
+fn default_page_size() -> u32 {
+    500
+}
+
+fn default_null_text() -> String {
+    "NULL".into()
+}
+
+fn default_csv_delimiter() -> String {
+    ",".into()
+}
+
+fn default_history_limit() -> u32 {
+    500
+}
+
+fn default_auto_introspect_hours() -> u32 {
+    24
+}
+
+/// Database › Query Execution: what runs when the caret is inside a statement.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum DatabaseExecuteScope {
+    #[default]
+    Statement,
+    All,
+    Ask,
+}
+
+/// Database › CSV Formats: when values are wrapped in quotes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum DatabaseCsvQuote {
+    #[default]
+    WhenNeeded,
+    Always,
+    Never,
+}
+
+/// Database settings: Query Execution, Data Editor and Viewer, CSV Formats, SQL Dialects and Resolution Scopes.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
 #[serde(default, rename_all = "camelCase")]
 pub struct DatabaseSettings {
-    /// Data grids shade every second row (IDEA's Data Editor and Viewer › Alternate row colors).
-    pub alternate_row_colors: bool,
-    /// Data grids shade numeric cells by value (IDEA's Table Color Mapping).
-    #[serde(deserialize_with = "crate::settings::or_default")]
-    #[specta(type = TableColorMapping)]
-    pub table_color_mapping: TableColorMapping,
-    /// The range a value is placed in for Table Color Mapping.
-    #[serde(deserialize_with = "crate::settings::or_default")]
-    #[specta(type = TableColorMappingScope)]
-    pub table_color_mapping_scope: TableColorMappingScope,
-    /// Table Color Mapping also shades the cells of boolean columns (IDEA's Color Boolean Columns).
-    pub color_boolean_columns: bool,
     /// A console's result sets show under the statements that produced them, in the editor,
     /// instead of in the output window's result tabs.
     pub in_editor_results: bool,
+    /// Keep earlier result tabs when a console opens a new result.
+    pub open_results_in_new_tab: bool,
     /// The tool window that receives SQL query output and plans.
     pub output_destination: DatabaseOutputDestination,
-    /// Languages & Frameworks › SQL Resolution Scopes: the data source SQL in a file or folder
+    /// What executes when invoking Run at the caret without a selection.
+    pub execute_scope: DatabaseExecuteScope,
+    /// Warn before running destructive statements (DELETE/UPDATE without WHERE, DROP, TRUNCATE).
+    #[serde(default = "default_true")]
+    pub confirm_unsafe_queries: bool,
+    /// Query execution timeout in seconds (0 disables the timeout).
+    pub query_timeout_sec: u32,
+    /// Maximum number of unpinned result tabs kept per console.
+    #[serde(default = "default_max_result_tabs")]
+    pub max_result_tabs: u32,
+    /// Default number of rows fetched per page in the table editor and query results.
+    #[serde(default = "default_page_size")]
+    pub page_size: u32,
+    /// Text shown in the grid for SQL NULL values.
+    #[serde(default = "default_null_text")]
+    pub null_text: String,
+    /// Submit cell edits immediately instead of batching them until Submit.
+    pub submit_immediately: bool,
+    /// Sort table pages server-side with ORDER BY when clicking column headers.
+    #[serde(default = "default_true")]
+    pub sort_via_order_by: bool,
+    /// Default field separator for CSV export and import.
+    #[serde(default = "default_csv_delimiter")]
+    pub csv_delimiter: String,
+    /// Treat the first row of CSV files as column headers.
+    #[serde(default = "default_true")]
+    pub csv_first_row_header: bool,
+    /// Quoting mode for CSV fields.
+    pub csv_quote_values: DatabaseCsvQuote,
+    /// Representation of SQL NULL values in CSV exports.
+    pub csv_null_text: String,
+    /// Maximum number of entries kept in query history.
+    #[serde(default = "default_history_limit")]
+    pub history_limit: u32,
+    /// Refresh saved catalogs automatically after this many hours.
+    #[serde(default = "default_auto_introspect_hours")]
+    pub auto_introspect_hours: u32,
+    /// Open the default database workspace directly on startup instead of the Welcome screen.
+    pub open_default_workspace_on_startup: bool,
+    /// Database › SQL Resolution Scopes: the data source SQL in a file or folder
     /// resolves against (completion, inspections, navigation), most specific path first.
     pub resolution_scopes: Vec<SqlResolutionScope>,
     pub global_sql_dialect: Option<SqlFileDialect>,
@@ -495,42 +568,30 @@ pub struct DatabaseSettings {
 impl Default for DatabaseSettings {
     fn default() -> Self {
         Self {
-            alternate_row_colors: false,
-            table_color_mapping: TableColorMapping::default(),
-            table_color_mapping_scope: TableColorMappingScope::default(),
-            color_boolean_columns: true,
             in_editor_results: false,
+            open_results_in_new_tab: false,
             output_destination: DatabaseOutputDestination::default(),
+            execute_scope: DatabaseExecuteScope::default(),
+            confirm_unsafe_queries: true,
+            query_timeout_sec: 0,
+            max_result_tabs: default_max_result_tabs(),
+            page_size: default_page_size(),
+            null_text: default_null_text(),
+            submit_immediately: false,
+            sort_via_order_by: true,
+            csv_delimiter: default_csv_delimiter(),
+            csv_first_row_header: true,
+            csv_quote_values: DatabaseCsvQuote::default(),
+            csv_null_text: String::new(),
+            history_limit: default_history_limit(),
+            auto_introspect_hours: default_auto_introspect_hours(),
+            open_default_workspace_on_startup: false,
             resolution_scopes: Vec::new(),
             global_sql_dialect: None,
             project_sql_dialect: None,
             sql_dialect_rules: Vec::new(),
         }
     }
-}
-
-/// Table Coloring Options › Table Color Mapping: how data grids shade numeric cells by value. The
-/// modes of IDEA's table heatmap, which is off until one is picked.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub enum TableColorMapping {
-    #[default]
-    Off,
-    /// One colour, strongest at the lowest value and faint at the highest.
-    Sequential,
-    /// Two colours, each strongest at its end of the range and gone at the middle.
-    Diverging,
-}
-
-/// Table Coloring Options › Options: the range a value is placed in.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub enum TableColorMappingScope {
-    /// The value's own column (IDEA's Each Column Independently).
-    Column,
-    /// All numeric columns of the table (IDEA's Whole Table, its default).
-    #[default]
-    Table,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -579,7 +640,7 @@ pub struct SqlResolutionScope {
     pub schema: String,
 }
 
-/// Build, Execution, Deployment › Compiler.
+/// Build, Execution, Deployment › Compiler (Build tool window behaviour).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
 #[serde(default, rename_all = "camelCase")]
 pub struct BuildSettings {
@@ -587,9 +648,6 @@ pub struct BuildSettings {
     pub open_tool_window: String,
     /// When to focus the Build tool window: `always` | `onError` | `never`.
     pub focus_tool_window: String,
-    /// Maximum heap (MB) for the IDE's resident javac server. Unset keeps the project's JVM options.
-    #[specta(optional)]
-    pub javac_heap_mb: Option<u32>,
     /// Build an Xcode project in the background when xcode-build-server has no build log to read
     /// yet, so cross-file code insight works before the first Run.
     pub xcode_index_build: bool,
@@ -603,7 +661,6 @@ impl Default for BuildSettings {
         Self {
             open_tool_window: "onError".into(),
             focus_tool_window: "never".into(),
-            javac_heap_mb: None,
             xcode_index_build: true,
             javac_options: String::new(),
         }
@@ -791,7 +848,6 @@ pub struct TerminalSettings {
     pub right_click_paste: bool,
     pub override_ide_shortcuts: bool,
     pub shell_integration: bool,
-    pub use_project_sdks: bool,
     pub highlight_hyperlinks: bool,
     /// Highlights typed commands the IDE recognises; Run Highlighted Command runs them with it.
     pub run_commands_using_ide: bool,
@@ -832,7 +888,6 @@ impl Default for TerminalSettings {
             right_click_paste: false,
             override_ide_shortcuts: true,
             shell_integration: true,
-            use_project_sdks: false,
             highlight_hyperlinks: true,
             run_commands_using_ide: true,
             option_as_meta: false,
@@ -927,18 +982,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn javac_heap_is_opt_in_and_can_be_cleared() {
-        let old: BuildSettings = serde_json::from_str("{}").unwrap();
-        assert_eq!(old.javac_heap_mb, None);
-        assert_eq!(serde_json::to_value(old).unwrap()["javacHeapMb"], serde_json::Value::Null);
-        let saved: BuildSettings = serde_json::from_str(r#"{"javacHeapMb":4096}"#).unwrap();
-        assert_eq!(saved.javac_heap_mb, Some(4096));
-        let cleared: BuildSettings = serde_json::from_str(r#"{"javacHeapMb":null}"#).unwrap();
-        assert_eq!(cleared.javac_heap_mb, None);
-        assert!(serde_json::from_str::<BuildSettings>(r#"{"javacHeapMb":-1}"#).is_err());
-    }
-
-    #[test]
     fn build_window_defaults_to_errors_and_keeps_saved_preferences() {
         let old: BuildSettings = serde_json::from_str(r#"{"xcodeIndexBuild":false}"#).unwrap();
         assert_eq!(old.open_tool_window, "onError");
@@ -948,14 +991,6 @@ mod tests {
             let saved: BuildSettings = serde_json::from_value(serde_json::json!({"openToolWindow": when})).unwrap();
             assert_eq!(saved.open_tool_window, when);
         }
-    }
-
-    #[test]
-    fn project_sdks_are_opt_in_for_existing_terminals() {
-        let old: TerminalSettings = serde_json::from_str(r#"{"shellIntegration":true}"#).unwrap();
-        assert!(!old.use_project_sdks);
-        let on: TerminalSettings = serde_json::from_str(r#"{"useProjectSdks":true}"#).unwrap();
-        assert_eq!(serde_json::to_value(on).unwrap()["useProjectSdks"], true);
     }
 
     #[test]

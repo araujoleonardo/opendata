@@ -6,7 +6,6 @@
 import { alsoInDiff } from "@/editor/lsp/lsp";
 import { registerActions } from "@/platform/actions";
 import { useProject } from "@/platform/project";
-import { useRemote } from "@/platform/remote";
 import {
   registerAgentContextSource,
   registerMenuGroup,
@@ -34,7 +33,6 @@ import {
 } from "./usages";
 import { viewContext, type CaretContext } from "./ipc";
 import { HierarchyTabs, HierarchyView } from "./HierarchyView";
-import { showBytecode } from "./bytecode";
 import { resetHierarchy, showHierarchy } from "./hierarchy";
 import { installServerEvents, linterCovers } from "./servers";
 import { ServerStatus } from "./ServerStatus";
@@ -72,13 +70,8 @@ export function activate(): () => void {
       resetProject();
     }
   });
-  const unsubRemote = useRemote.subscribe((s, prev) => {
-    if (!prev.session) return;
-    if (s.session !== prev.session || (s.lost !== null && prev.lost === null)) resetProject();
-  });
   const disposers = [
     unsubProject,
-    unsubRemote,
     installProblemsEvents(),
     registerAgentContextSource({
       id: "problems",
@@ -232,15 +225,6 @@ export function activate(): () => void {
         category: "Navigate",
         when: EDITOR_WHEN,
         run: () => showHierarchy("method"),
-      },
-      {
-        id: "view.showBytecode",
-        title: "Show Bytecode",
-        description: "Shows the javap output of the compiled class at the caret",
-        category: "View",
-        when: `${EDITOR_WHEN} && editorLangId == java`,
-        keywords: ["javap", "class file", "disassemble"],
-        run: () => showBytecode(),
       },
     ]),
   ];

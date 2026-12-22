@@ -2,7 +2,7 @@
 //! `OPENIDEA_TEST_MYSQL=host:port:user:password` names a throwaway server.
 
 use ide_core::{CancellationToken, IdeResult};
-use ide_db::{CellValue, DataSource, DbDriver, DbManager, DbOptions, DbProperty, DbReferentialAction, DbRowEdit};
+use ide_db::{CellValue, DataSource, DbDriver, DbManager, DbOptions, DbProperty, DbRowEdit};
 
 const SCHEMAS: [&str; 2] = ["oi_bin_meta", "oi_数据"];
 
@@ -360,7 +360,7 @@ async fn submits_binary_keys_and_values_as_bytes_and_a_missed_key_fails() -> Ide
         "DROP DATABASE IF EXISTS oi_binary",
         "CREATE DATABASE oi_binary",
         "CREATE TABLE oi_binary.files (id BINARY(16) PRIMARY KEY, name VARCHAR(20), data VARBINARY(8))",
-        "INSERT INTO oi_binary.files VALUES (UUID_TO_BIN('3f06af63-a93c-11e4-9797-00505690773f'), 'a', 0xCAFE), \
+        "INSERT INTO oi_binary.files VALUES (0x3F06AF63A93C11E4979700505690773F, 'a', 0xCAFE), \
          (0x01, 'b', NULL)",
     ] {
         db.execute("m", sql, 1, &c).await?;
@@ -489,12 +489,10 @@ async fn the_read_only_session_refuses_writes_and_server_side_escapes() -> IdeRe
     let tmp = tempfile::tempdir().unwrap();
     let Some(db) = manager(&tmp, "").await else { return Ok(()) };
     let c = CancellationToken::new();
-    let table = format!("openidea_ro_{}", uuid::Uuid::new_v4().simple());
-    for stmt in [
-        format!("DROP TABLE IF EXISTS {table}"),
-        format!("CREATE TABLE {table} (id INT PRIMARY KEY)"),
-        format!("INSERT INTO {table} VALUES (1)"),
-    ] {
+    let schema = format!("openidea_ro_{}", uuid::Uuid::new_v4().simple());
+    db.execute("m", &format!("CREATE DATABASE {schema}"), 1, &c).await?;
+    let table = format!("{schema}.fixture");
+    for stmt in [format!("CREATE TABLE {table} (id INT PRIMARY KEY)"), format!("INSERT INTO {table} VALUES (1)")] {
         db.execute("m", &stmt, 1, &c).await?;
     }
 
@@ -539,7 +537,7 @@ async fn the_read_only_session_refuses_writes_and_server_side_escapes() -> IdeRe
 
     let rows = db.execute("m", &format!("SELECT count(*) FROM {table}"), 1, &c).await?;
     assert_eq!(rows.rows, vec![vec![Some("1".into())]], "nothing else was written");
-    db.execute("m", &format!("DROP TABLE {table}"), 1, &c).await?;
+    db.execute("m", &format!("DROP DATABASE {schema}"), 1, &c).await?;
     Ok(())
 }
 
@@ -566,12 +564,10 @@ async fn the_read_only_connection_is_pinned_to_utf8mb4_whatever_the_source_chars
         .await?;
     assert_eq!(charsets.rows, vec![vec![Some("utf8mb4".into()), Some("utf8mb4".into())]]);
 
-    let table = format!("openidea_charset_{}", uuid::Uuid::new_v4().simple());
-    for stmt in [
-        format!("DROP TABLE IF EXISTS {table}"),
-        format!("CREATE TABLE {table} (id INT)"),
-        format!("INSERT INTO {table} VALUES (1)"),
-    ] {
+    let schema = format!("openidea_charset_{}", uuid::Uuid::new_v4().simple());
+    db.execute("m", &format!("CREATE DATABASE {schema}"), 1, &c).await?;
+    let table = format!("{schema}.fixture");
+    for stmt in [format!("CREATE TABLE {table} (id INT)"), format!("INSERT INTO {table} VALUES (1)")] {
         db.execute("m", &stmt, 1, &c).await?;
     }
     // Read as GBK, the `\` would be consumed as the second byte of a character, the string would
@@ -580,55 +576,7 @@ async fn the_read_only_connection_is_pinned_to_utf8mb4_whatever_the_source_chars
     db.execute_read_only_query("m", &payload, 1, &c).await?;
     let rows = db.execute("m", &format!("SELECT count(*) FROM {table}"), 1, &c).await?;
     assert_eq!(rows.rows, vec![vec![Some("1".into())]], "no hidden statement ran");
-    db.execute("m", &format!("DROP TABLE {table}"), 1, &c).await?;
-    Ok(())
-}
-
-/// With every pool slot checked out, cancel must not wait for another slot (see `Pool::cancel_query`).
-#[tokio::test]
-async fn cancelling_with_every_pool_slot_held_returns_promptly() -> IdeResult<()> {
-    use ide_core::error::ErrorKind;
-    use ide_db::{Held, Pool};
-    use std::time::{Duration, Instant};
-
-    let Some((host, port, user, password)) = server() else { return Ok(()) };
-    let source = DataSource {
-        driver: DbDriver::Mysql,
-        host,
-        port: Some(port),
-        user,
-        database: "mysql".into(),
-        ..Default::default()
-    };
-    let pool = Pool::connect(&source, Some(&password), None).await?;
-    let monitor = Pool::connect(&source, Some(&password), None).await?;
-    let _blockers = [Held::acquire(&pool).await?, Held::acquire(&pool).await?, Held::acquire(&pool).await?];
-    let mut runner = Held::acquire(&pool).await?;
-    let stop = CancellationToken::new();
-    let marker = "oi_full_pool_cancel";
-    let slow = format!("SELECT SLEEP(60) AS {marker}");
-    let activity = format!(
-        "SELECT count(*) FROM information_schema.processlist WHERE INFO LIKE '%{marker}%' \
-         AND INFO NOT LIKE '%information_schema.processlist%'"
-    );
-    let (outcome, cancel_at) = tokio::join!(runner.execute(&pool, &slow, 1, &stop), async {
-        for _ in 0..40 {
-            let live = monitor.rows(&activity, 1).await.unwrap();
-            if live[0][0].as_deref() == Some("1") {
-                let at = Instant::now();
-                stop.cancel();
-                return Some(at);
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-        stop.cancel();
-        None
-    });
-    let cancel_at = cancel_at.expect("the slow statement reached MySQL before cancellation");
-    assert!(cancel_at.elapsed() < Duration::from_secs(4), "cancel waited {:?} for a pool slot", cancel_at.elapsed());
-    assert_eq!(outcome.unwrap_err().kind, ErrorKind::Cancelled);
-    let active = monitor.rows(&activity, 1).await?;
-    assert_eq!(active, [[Some("0".into())]]);
+    db.execute("m", &format!("DROP DATABASE {schema}"), 1, &c).await?;
     Ok(())
 }
 
@@ -642,62 +590,5 @@ async fn the_session_does_not_add_pipes_as_concat() -> IdeResult<()> {
         "SELECT FIND_IN_SET('PIPES_AS_CONCAT', @@SESSION.sql_mode) = FIND_IN_SET('PIPES_AS_CONCAT', @@GLOBAL.sql_mode)";
     let r = db.execute("m", sql, 10, &CancellationToken::new()).await?;
     assert_eq!(r.rows, vec![vec![Some("1".to_owned())]]);
-    Ok(())
-}
-
-/// Modify Table reads a foreign key's name and actions, and the statements it generates drop the
-/// key by that name and add one with its actions.
-#[tokio::test]
-async fn foreign_keys_carry_their_name_and_actions() -> IdeResult<()> {
-    let tmp = tempfile::tempdir().unwrap();
-    let Some(db) = manager(&tmp, "").await else { return Ok(()) };
-    let c = CancellationToken::new();
-    for stmt in [
-        "DROP DATABASE IF EXISTS oi_fk",
-        "CREATE DATABASE oi_fk",
-        "CREATE TABLE oi_fk.customers (id INT PRIMARY KEY, region INT, UNIQUE KEY (region, id))",
-        "CREATE TABLE oi_fk.orders (id INT PRIMARY KEY, customer_id INT, region INT, \
-         CONSTRAINT orders_customer_fk FOREIGN KEY (customer_id) REFERENCES oi_fk.customers (id) \
-         ON DELETE CASCADE ON UPDATE SET NULL)",
-    ] {
-        db.execute("m", stmt, 10, &c).await?;
-    }
-    let key = |k: &ide_db::ForeignKey| {
-        (k.name.clone(), k.columns.join(","), k.ref_table.clone(), k.ref_columns.join(","), k.on_delete, k.on_update)
-    };
-    let details = db.table_details("m", "oi_fk", "orders").await?;
-    assert_eq!(
-        details.foreign_keys.iter().map(key).collect::<Vec<_>>(),
-        [(
-            Some("orders_customer_fk".into()),
-            "customer_id".into(),
-            "customers".into(),
-            "id".into(),
-            Some(DbReferentialAction::Cascade),
-            Some(DbReferentialAction::SetNull)
-        )]
-    );
-    for stmt in [
-        "alter table oi_fk.orders drop foreign key orders_customer_fk;",
-        "alter table oi_fk.orders add constraint orders_customers_fk foreign key (region, customer_id) \
-         references oi_fk.customers (region, id) on delete restrict;",
-    ] {
-        db.execute("m", stmt, 10, &c).await?;
-    }
-    let details = db.table_details("m", "oi_fk", "orders").await?;
-    assert_eq!(
-        details
-            .foreign_keys
-            .iter()
-            .map(|k| (k.name.clone(), k.columns.join(","), k.ref_columns.join(","), k.on_delete))
-            .collect::<Vec<_>>(),
-        [(
-            Some("orders_customers_fk".into()),
-            "region,customer_id".into(),
-            "region,id".into(),
-            Some(DbReferentialAction::Restrict)
-        )]
-    );
-    db.execute("m", "DROP DATABASE oi_fk", 10, &c).await?;
     Ok(())
 }

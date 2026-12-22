@@ -1,14 +1,14 @@
 /**
  * Last commit time of each branch of `repo`, for ordering the Containing branches
  * list. The branch list of the selected repository is reused when it is loaded;
- * another repository's list is read through the shared branch cache and refreshed
- * only when that repository's refs change.
+ * another repository's list is read once per VCS generation and kept.
  */
 import { useEffect, useMemo, useState } from "react";
-import { branchLines, knownGitBranches, refCacheKey, useVcs } from "../store";
+import { call, commands } from "@/platform/ipc";
+import { useVcs } from "../store";
 
 interface Cached {
-  token: string;
+  version: number;
   times: ReadonlyMap<string, number>;
 }
 
@@ -20,40 +20,33 @@ function timesOf(branches: readonly { name: string; lastCommitMs: number | null 
 }
 
 export function useBranchLastCommits(repo: string | null): ReadonlyMap<string, number> {
-  const refsVersion = useVcs((s) => s.refsVersion);
-  const serverKey = useVcs((s) => (repo ? s.serverRefsKeys[repo] : undefined));
-  const repoRefsVersion = useVcs((s) => (repo ? (s.repoRefsVersion[repo] ?? 0) : 0));
+  const version = useVcs((s) => s.version);
   const loaded = useVcs((s) => (repo && s.repo === repo && s.branchesLoaded ? s.branches : null));
   const loadedTimes = useMemo(() => (loaded ? timesOf(loaded) : null), [loaded]);
-  const token = serverKey !== undefined ? `${serverKey}#${repoRefsVersion}` : `v${refsVersion}`;
-  const [fetched, setFetched] = useState<{ repo: string; token: string; times: ReadonlyMap<string, number> } | null>(
+  const [fetched, setFetched] = useState<{ repo: string; version: number; times: ReadonlyMap<string, number> } | null>(
     null,
   );
   useEffect(() => {
     if (!repo || loaded) return;
     const hit = cache.get(repo);
-    if (hit?.token === token) return;
+    if (hit?.version === version) return;
     let cancelled = false;
     Promise.resolve()
-      .then(() => branchLines(repo, false))
+      .then(() => call(commands.vcsBranches(repo)))
       .then((branches) => {
-        if (cancelled) return;
-        const currentKey = refCacheKey(repo);
-        if (currentKey !== undefined && currentKey !== token) return;
         const times = timesOf(branches);
-        cache.set(repo, { token, times });
-        setFetched({ repo, token, times });
+        cache.set(repo, { version, times });
+        if (!cancelled) setFetched({ repo, version, times });
       })
       .catch(() => undefined);
     return () => {
       cancelled = true;
     };
-  }, [repo, token, loaded]);
+  }, [repo, version, loaded]);
   if (!repo) return EMPTY;
   if (loadedTimes) return loadedTimes;
   const hit = cache.get(repo);
-  if (hit?.token === token) return hit.times;
-  if (fetched?.repo === repo && fetched.token === token) return fetched.times;
-  const known = knownGitBranches(repo);
-  return known ? timesOf(known) : EMPTY;
+  if (hit?.version === version) return hit.times;
+  if (fetched?.repo === repo && fetched.version === version) return fetched.times;
+  return EMPTY;
 }

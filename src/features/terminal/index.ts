@@ -7,16 +7,13 @@ import { createElement } from "react";
 import { registerActions } from "@/platform/actions";
 import { commands, isTauri, onIdeEvent } from "@/platform/ipc";
 import { useProject } from "@/platform/project";
-import { isRemoteWindow, parseRemoteLocation, projectLocation } from "@/platform/remote";
 import { useSystemFontStore } from "@/platform/systemFonts";
 import { onWorkflowSettingsChange } from "@/platform/workflowSettings";
 import { useContributedSchemes } from "@/platform/themes";
 import {
   EDITOR_TAB_MIME,
   maybeEditorService,
-  notifyTabTitlesChanged,
   provideEmbeddedTerminal,
-  provideTerminalAgents,
   registerAgentContextSource,
   registerEditorDropHandler,
   registerEditorKind,
@@ -25,17 +22,15 @@ import {
   toolWindowService,
 } from "@/workbench/contributions";
 import { lazyComponent } from "@/ui";
-import { terminalAgentService } from "./agentSessions";
 import {
   CLI_KIND,
   CliDoneMark,
   TERMINAL_TAB_MIME,
+  cliData,
   cliEditorPayload,
-  cliTitle,
   moveEditorToTerminal,
   moveTerminalToEditor,
   openNewTerminalInEditor,
-  renameCli,
   splitCliTab,
   useClis,
 } from "./cli";
@@ -46,16 +41,15 @@ import { notifyTerminalVisibility } from "./outputGate";
 import type { SessionOptions } from "./session";
 
 /**
- * Loads the terminal when project `root` has live PTYs to show: a remote daemon's, or those the
- * project's other windows opened (a paired phone shares the desktop's project).
+ * Loads the terminal when project `root` has live PTYs to show: those the project's other
+ * windows opened.
  */
 function loadForLiveTerminals(root: string) {
   if (!isTauri()) return;
-  const remote = isRemoteWindow();
   void commands
     .termList()
     .then(async (list) => {
-      if (list.some((s) => remote || !s.shown) && useProject.getState().project?.root === root) {
+      if (list.some((s) => !s.shown) && useProject.getState().project?.root === root) {
         await loadTerminalRuntime();
       }
     })
@@ -184,8 +178,7 @@ export function activate(): () => void {
     registerEditorKind({
       kind: CLI_KIND,
       component: lazyComponent(() => loadTerminalRuntime().then((rt) => rt.CliEditor)),
-      title: cliTitle,
-      rename: renameCli,
+      title: (input) => cliData(input)?.name ?? "Terminal",
       icon: () => "terminal",
       // A finished command not seen yet (#3712).
       trailing: (input) => createElement(CliDoneMark, { inputKey: input.key }),
@@ -436,9 +429,6 @@ export function activate(): () => void {
         keywords: ["search", "scrollback"],
         run: () => {
           const rt = terminalRuntime();
-          // A focused terminal editor tab searches its own session.
-          const cli = rt?.cliSessionFromElement(document.activeElement);
-          if (cli) return rt?.openTerminalFind(cli);
           if (!rt?.activeSession()) return;
           toolWindowService().show(WINDOW);
           rt.openTerminalFind();
@@ -491,7 +481,6 @@ export function activate(): () => void {
       () => {
         terminalRuntime()?.applySettingsToAll();
         terminalRuntime()?.applySettingsToClis();
-        notifyTabTitlesChanged();
       },
     ),
     // Font "same as editor" follows Editor › Font.
@@ -527,7 +516,7 @@ export function activate(): () => void {
       if (!rt) return;
       for (const desktop of [false, true]) {
         const session = rt.sessionForTerminalId(e.terminal, desktop) ?? rt.cliSessionForTerminalId(e.terminal, desktop);
-        void session?.exited(e.code);
+        session?.exited(e.code);
       }
     }),
     (() => {
@@ -540,20 +529,17 @@ export function activate(): () => void {
     (() => {
       const root = useProject.getState().project?.root;
       if (root && !terminalRuntime()) loadForLiveTerminals(root);
-      let prevLocation = projectLocation(useProject.getState().project?.root);
+      let prevRoot = useProject.getState().project?.root;
       return useProject.subscribe((s) => {
-        const nextLocation = projectLocation(s.project?.root);
-        if (nextLocation === prevLocation) return;
-        const wasRemote =
-          !!prevLocation && (prevLocation.startsWith("phone:") || parseRemoteLocation(prevLocation) !== null);
-        prevLocation = nextLocation;
+        const nextRoot = s.project?.root;
+        if (nextRoot === prevRoot) return;
+        prevRoot = nextRoot;
         const rt = terminalRuntime();
         if (rt) {
           if (rt.useTerminalFind.getState().open) rt.closeTerminalFind();
-          rt.syncTerminalProject(s.project?.root ?? null, nextLocation);
-          // The editor drops the old project's tabs without `onClose`; their CLIs end with it locally,
-          // or detach without killing the remote daemon's PTYs.
-          rt.disposeAllClis(!wasRemote);
+          rt.syncTerminalProject(s.project?.root ?? null);
+          // The editor drops the old project's tabs without `onClose`; their CLIs end with it.
+          rt.disposeAllClis();
         } else if (s.project?.root) {
           loadForLiveTerminals(s.project.root);
         }
@@ -587,8 +573,6 @@ export function activate(): () => void {
 
   provideEmbeddedTerminal(async (host, options) => (await loadTerminalRuntime()).createEmbeddedTerminal(host, options));
   disposers.push(() => provideEmbeddedTerminal(undefined));
-  provideTerminalAgents(terminalAgentService);
-  disposers.push(() => provideTerminalAgents(undefined));
 
   return () => {
     disposers.reverse().forEach((d) => d());

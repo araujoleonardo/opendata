@@ -14,7 +14,7 @@
      - Bug fix: a test that fails on main and passes here, or exact repro steps
      - Visible UI: before/after screenshots, same state and size; each theme touched
      - Interaction (multi-step, drag, keyboard, focus): a recording
-     - Code intelligence / run / debug: language_smoke or smoke output on a fixture
+     - Code intelligence: the test output on the fixture used
      - Performance: before/after numbers on the same machine, and the results unchanged
      - Windows/Linux only: CI job plus a screenshot or log from a real machine
      - Settings / persisted data: starting from the previous version's data

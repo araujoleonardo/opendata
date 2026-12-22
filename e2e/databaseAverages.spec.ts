@@ -13,8 +13,8 @@ async function seedResult(page: Page, count: number, total: string, chart: boole
     async ({ count, total, chart }) => {
       const storePath = "/src/features/database/store.ts";
       const contributionsPath = "/src/workbench/contributions.ts";
-      const { useDatabase, RESULTS_VIEW } = await import(storePath);
-      const { showServiceView } = await import(contributionsPath);
+      const { useDatabase } = await import(storePath);
+      const { toolWindowService } = await import(contributionsPath);
       const values = [total, ...Array<string>(count - 1).fill("0"), null, null];
       const columns = [{ name: "value", typeName: "NUMERIC" }];
       if (chart) columns.unshift({ name: "category", typeName: "TEXT" });
@@ -49,7 +49,7 @@ async function seedResult(page: Page, count: number, total: string, chart: boole
         ],
         activeResult: 1,
       });
-      showServiceView(RESULTS_VIEW);
+      toolWindowService().show("databaseOutput", false);
     },
     { count, total, chart },
   );

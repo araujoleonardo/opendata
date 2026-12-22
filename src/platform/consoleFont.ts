@@ -1,6 +1,4 @@
-import { useProject } from "./project";
 import { resolveMonoFont, type EditorFontChoice, type MonoFontChoice } from "./fonts";
-import { useWorkflowSettings } from "./workflowSettings";
 import { fontWeightOf } from "./editorSettings";
 
 export interface ConsoleFont {
@@ -30,10 +28,4 @@ export function consoleFontOf(
     weight: useEditor ? fontWeightOf(editor?.fontWeight, 400) : 400,
     boldWeight: useEditor ? fontWeightOf(editor?.boldFontWeight, 700) : 700,
   };
-}
-
-export function useConsoleFont(): ConsoleFont {
-  const terminalFont = useWorkflowSettings((s) => s.terminal);
-  const editorFont = useProject((s) => s.settings?.editor);
-  return consoleFontOf(terminalFont, editorFont);
 }

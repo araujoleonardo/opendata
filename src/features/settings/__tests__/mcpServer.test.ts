@@ -12,7 +12,7 @@ const status: McpServerStatus = {
   project: "/p",
   url: "http://127.0.0.1:1234/mcp?project=/p",
   token: "secret",
-  stdioCommand: ["/Applications/OpenIDEA.app/Contents/MacOS/openidea", "--mcp-stdio", "--project", "/p"],
+  stdioCommand: ["/Applications/OpenData.app/Contents/MacOS/openidea", "--mcp-stdio", "--project", "/p"],
 };
 
 describe("MCP server settings", () => {
@@ -95,19 +95,5 @@ describe("MCP server settings", () => {
       headers: { Authorization: "Bearer secret" },
     });
     expect(httpConfig({ ...status, url: null, token: null })).toBeNull();
-  });
-  it("defaults toolProfile to all and contextualTools to false and validates overrides", () => {
-    expect(DEFAULT_SETTINGS.mcpServer).toMatchObject({ toolProfile: "all", contextualTools: false });
-    expect(validateSettings({}).mcpServer).toMatchObject({ toolProfile: "all", contextualTools: false });
-    expect(validateSettings({ mcpServer: { toolProfile: "ideOnly", contextualTools: true } }).mcpServer).toMatchObject({
-      toolProfile: "ideOnly",
-      contextualTools: true,
-    });
-    expect(validateSettings({ mcpServer: { toolProfile: "unknown", contextualTools: "yes" } }).mcpServer).toMatchObject(
-      {
-        toolProfile: "all",
-        contextualTools: false,
-      },
-    );
   });
 });

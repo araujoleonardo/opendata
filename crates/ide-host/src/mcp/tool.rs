@@ -4,8 +4,6 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
 
 /// The argument that names the project a call is for; the server routes the call by it.
 pub(crate) const PROJECT_PATH: &str = "projectPath";
@@ -24,34 +22,15 @@ pub struct Call {
     pub window: String,
     pub args: Value,
     pub cancel: CancellationToken,
-    pub confirm_wait_ms: Arc<AtomicU64>,
 }
 
 impl Call {
-    pub(crate) fn record_confirm_wait(&self, elapsed: Duration) {
-        let ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
-        self.confirm_wait_ms.fetch_add(ms, Ordering::Relaxed);
-    }
-
     pub fn opt_str(&self, name: &str) -> IdeResult<Option<String>> {
         self.args
             .get(name)
             .filter(|v| !v.is_null())
             .map(|v| v.as_str().map(str::to_owned).ok_or_else(|| IdeError::invalid(format!("{name} must be a string"))))
             .transpose()
-    }
-    pub fn str_map(&self, name: &str) -> IdeResult<Vec<(String, String)>> {
-        self.args
-            .get(name)
-            .and_then(Value::as_object)
-            .ok_or_else(|| IdeError::invalid(format!("{name} must be an object")))?
-            .iter()
-            .map(|(k, v)| {
-                v.as_str()
-                    .map(|v| (k.clone(), v.to_owned()))
-                    .ok_or_else(|| IdeError::invalid(format!("{name} must contain strings")))
-            })
-            .collect()
     }
     pub fn resolve_inside(&self, path: &str) -> IdeResult<PathBuf> {
         resolve_inside(self.root(), path).or_else(|e| {
@@ -90,18 +69,6 @@ impl Call {
     /// A window request that answers with a value, e.g. the debug session it started.
     pub async fn ask_value(&self, request: ide_core::event::McpUiRequest) -> IdeResult<Option<String>> {
         self.host.mcp_requests.ask_value(self, request).await
-    }
-    /// Whether the project has a window to show what the tool starts (not one loaded for MCP alone).
-    pub fn has_window(&self) -> bool {
-        self.host.mcp_requests.window_ready(&self.window)
-    }
-    /// Asks the user before a tool changes the project or starts a process, unless brave mode
-    /// is on — read from the IDE's own settings only, which a project's settings can't set.
-    pub async fn confirm(&self, subject: &str, detail: Option<String>) -> IdeResult<()> {
-        if self.host.global_settings.effective().mcp_server.run_without_confirmation {
-            return self.project.require_trust();
-        }
-        self.confirm_always(subject, detail).await
     }
     /// Always asks the user in an open trusted project window, even when brave mode
     /// (`mcpServer.runWithoutConfirmation`) is enabled. Used for persistent schedule mutations
@@ -209,19 +176,19 @@ impl Call {
                 let path = if path.is_absolute() { path } else { root.join(path) };
                 let (local, entry) =
                     ide_vfs::split_archive_path(&path).map_or((path.clone(), None), |(p, e)| (p, Some(e)));
-                let real = if let Ok(real) = ide_core::canonicalize(&local) {
+                let real = if let Ok(real) = dunce::canonicalize(&local) {
                     real
                 } else {
                     let parent =
                         local.ancestors().find(|p| p.exists()).ok_or_else(|| IdeError::not_found("path not found"))?;
                     normalize(
-                        &ide_core::canonicalize(parent)?
+                        &dunce::canonicalize(parent)?
                             .join(local.strip_prefix(parent).map_err(|e| IdeError::invalid(e.to_string()))?),
                     )
                 };
                 if !std::iter::once(root).chain(roots).any(|r| {
                     let r = ide_vfs::split_archive_path(&r).map_or(r.clone(), |(archive, _)| archive);
-                    ide_core::canonicalize(r).is_ok_and(|r| real.starts_with(r))
+                    dunce::canonicalize(r).is_ok_and(|r| real.starts_with(r))
                 }) {
                     return Err(IdeError::invalid(
                         "path is outside the project's content roots: ask the user before reading anything else outside the project",
@@ -249,7 +216,6 @@ pub enum ParamType {
     Integer,
     Boolean,
     StringList,
-    StringMap,
 }
 pub struct Param {
     name: &'static str,
@@ -298,7 +264,6 @@ impl Tool {
             ParamType::String => json!({"type":"string"}),
             ParamType::Integer => json!({"type":"integer"}),
             ParamType::Boolean => json!({"type":"boolean"}),
-            ParamType::StringMap => json!({"type":"object","additionalProperties":{"type":"string"}}),
             ParamType::StringList => json!({"type":"array","items":{"type":"string"}}),
         };
         schema["description"] = param.description.into();
@@ -354,12 +319,12 @@ pub fn resolve_inside(root: &Path, raw: &str) -> IdeResult<PathBuf> {
     let path = normalize(&path);
     let ancestor =
         path.ancestors().find(|p| p.exists()).ok_or_else(|| IdeError::invalid("path has no existing parent"))?;
-    let mut real = ide_core::canonicalize(ancestor)?;
+    let mut real = dunce::canonicalize(ancestor)?;
     let suffix = path.strip_prefix(ancestor).map_err(|e| IdeError::invalid(e.to_string()))?;
     if !suffix.as_os_str().is_empty() {
         real.push(suffix);
     }
-    let root = ide_core::canonicalize(root)?;
+    let root = dunce::canonicalize(root)?;
     if !real.starts_with(&root) {
         return Err(IdeError::invalid(
             "path is outside the project: these tools change files inside it only; ask the user before touching anything outside it",

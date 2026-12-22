@@ -4,17 +4,11 @@ import { onLanguageListChanged } from "@/platform/languageList";
 import { registerSettingsPage, registerSettingsPages, type SettingsPageContribution } from "@/workbench/contributions";
 import { BEHAVIOR_PAGES } from "./behavior";
 import { BUILTIN_PAGES as CORE_PAGES } from "./builtins";
-import { DEPLOYMENT_PAGES } from "./deployment";
+import { DATABASE_PAGES } from "./database";
 import { EDITOR_PAGES, codeStyleLanguagePages } from "./editor";
-import { EXECUTION_PAGES } from "./execution";
-import { LANGUAGE_PAGES } from "./languages";
 import { MCP_SERVER_PAGE } from "./mcpServer";
 import { preloadBuiltinPage } from "./lazyPage";
 import { OptionsPage } from "./OptionsPage";
-import { REMOTE_DEVELOPMENT_PAGE } from "./remoteDevelopment";
-import { QUICK_LISTS_PAGE } from "./quickLists";
-import { WEB_SERVER_PAGE } from "./webServer";
-import { RUN_TARGET_PAGES } from "./runTargets";
 import { SCOPE_PAGES } from "./scopes";
 import { SETTINGS_SYNC_PAGE } from "./settingsSync";
 import { flattenOptions, specLabels, type PageSpec } from "./spec";
@@ -28,20 +22,14 @@ export { preloadBuiltinPage };
 const BUILTIN_PAGES = [
   ...BEHAVIOR_PAGES,
   ...SCOPE_PAGES,
-  QUICK_LISTS_PAGE,
   UPDATES_PAGE,
   SETTINGS_SYNC_PAGE,
   ...CORE_PAGES,
   ...EDITOR_PAGES,
+  ...DATABASE_PAGES,
   ...VCS_PAGES,
-  ...EXECUTION_PAGES,
-  ...DEPLOYMENT_PAGES,
-  ...RUN_TARGET_PAGES,
   ...TOOLS_PAGES,
   ...SSH_PAGES,
-  REMOTE_DEVELOPMENT_PAGE,
-  WEB_SERVER_PAGE,
-  ...LANGUAGE_PAGES,
 ];
 // Pages whose component another feature registers; listed here so their option labels stay searchable.
 const INDEXED_PAGES = [MCP_SERVER_PAGE];
@@ -73,10 +61,9 @@ function toContribution(spec: PageSpec): SettingsPageContribution {
   return { id: spec.id, title: spec.title, group: spec.group, order: spec.order, keywords: spec.keywords, component };
 }
 
-export function registerBuiltinPages(opts: { updates?: boolean } = {}): () => void {
-  const disposeBuiltins = registerSettingsPages(
-    BUILTIN_PAGES.filter((spec) => spec !== UPDATES_PAGE).map(toContribution),
-  );
+export function registerBuiltinPages(opts: { updates?: boolean; development?: boolean } = {}): () => void {
+  const pages = BUILTIN_PAGES.filter((page) => page.id !== "tools.downloadSources");
+  const disposeBuiltins = registerSettingsPages(pages.filter((spec) => spec !== UPDATES_PAGE).map(toContribution));
   // Code Style › <Language> pages come from the backend's language list, which plugins change.
   let live = true;
   let disposeUpdates = () => {};

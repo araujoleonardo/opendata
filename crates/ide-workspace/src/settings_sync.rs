@@ -66,7 +66,6 @@ const NEVER: &[&[&str]] = &[
     &["languageServers"],
     &["agentSecurity"],
     &["agents", "defaults"],
-    &["agents", "customModels"],
     &["agents", "newTaskApprovals"],
     &["agents", "mcpServers"],
     &["agents", "skills"],
@@ -76,7 +75,6 @@ const NEVER: &[&[&str]] = &[
     &["terminal", "shellPath"],
     &["toolDownloads", "githubMirror"],
     &["notifications", "systemNotifications"],
-    &["notifications", "flashTaskbarOnAgentRequest"],
     &["projectStructure"],
     &["plugins"],
 ];
@@ -100,7 +98,7 @@ pub fn file_name(category: &str) -> String {
 
 fn settings_category(top: &str) -> &'static str {
     match top {
-        "appearance" | "fileColors" | "quickLists" => "appearance",
+        "appearance" | "fileColors" => "appearance",
         "editor" | "inspections" | "spelling" | "actionsOnSave" => "editor",
         "keymap" | "keymapOverrides" | "customKeymaps" => "keymaps",
         _ => "other",
@@ -329,7 +327,7 @@ mod tests {
             "settingsSync": { "repository": "git@example.com:me/settings.git" },
             "webServer": { "username": "user", "password": "p", "token": "t", "port": 9091, "host": "0.0.0.0" },
             "agents": { "showCost": true, "mcpServers": { "x": {} } },
-            "notifications": { "systemNotifications": true, "flashTaskbarOnAgentRequest": false, "balloons": true },
+            "notifications": { "systemNotifications": true, "balloons": true },
             "general": { "lastRunVersion": "0.1.55", "confirmExit": false },
             "mcpServer": { "enabled": true },
             "languages": { "python": {

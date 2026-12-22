@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ConsoleLinkRule, ConsoleRule } from "@/bindings";
+import type { ConsoleLinkRule, ConsoleRule } from "./consoleRules";
 import {
   compileConsoleLinks,
   compileConsoleRules,

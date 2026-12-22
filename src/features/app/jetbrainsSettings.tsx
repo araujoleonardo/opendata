@@ -1,11 +1,11 @@
 /**
  * Import Settings… with a JetBrains `settings.zip`: maps the archive's colour
  * schemes, keymaps, fonts, tabs and indents, live templates, inspection profiles, plugins, and the editor /
- * general options OpenIDEA has to settings writes, after a confirmation listing
+ * general options OpenData has to settings writes, after a confirmation listing
  * them. Only keys present in the archive are written (JetBrains leaves defaults
  * out). The rest is listed as not imported.
  */
-import { Fragment, useEffect, useState } from "react";
+import { Fragment } from "react";
 import type {
   CustomKeymap,
   DataSource,
@@ -14,7 +14,6 @@ import type {
   LanguageCodeStyle,
   LanguageInfo,
 } from "@/bindings";
-import { actionToggled, executeAction, getAction } from "@/platform/actions";
 import { customSchemes } from "@/platform/colorScheme";
 import { createFontProbeCanvas, fontsLoaded, monoFontFamily } from "@/platform/fonts";
 import { tx } from "@/platform/i18n";
@@ -30,12 +29,6 @@ import { parseJetBrainsTemplates, type JetBrainsTemplateImport } from "@/feature
 import { saveImportedTemplates } from "@/features/templates/live/store";
 import styles from "./app.module.css";
 import { parseJetBrainsInspections } from "./jetbrainsInspections";
-import {
-  planJetBrainsPlugins,
-  suggestPlugins,
-  type JetBrainsPluginsImport,
-  type PluginSuggestions,
-} from "./jetbrainsPlugins";
 import {
   CODE_INSIGHT_FLAGS,
   CODE_INSIGHT_NUMBERS,
@@ -61,8 +54,6 @@ export interface JetBrainsImportPlan {
   unmappedInspections: string[];
   /** Imported named inspection profiles, offered for the open project after the import. */
   inspectionProfiles?: { id: string; name: string }[];
-  /** Installed plugins: offered for install after the import, or turned into settings. */
-  plugins?: JetBrainsPluginsImport;
   /** The Database tool's data sources, added app-wide once after confirmation. */
   dataSources?: DataSource[];
   /** Custom live templates are committed once after confirmation, not through settings writes. */
@@ -86,11 +77,7 @@ interface CurrentSettings {
 /** The JDK home at `path` as Add JDK from Disk would add it; null when it is not one. */
 export type JdkAt = (path: string) => Promise<string | null>;
 
-const jdkHome: JdkAt = (path) =>
-  call(commands.sdkJdkAt(path)).then(
-    (sdk) => sdk?.path ?? null,
-    () => null,
-  );
+const jdkHome: JdkAt = async () => null;
 
 /** The Java SDKs of `options/jdk.table.xml`: name and home. */
 function jdkTable(xml: string | undefined): { name: string; home: string }[] {
@@ -110,7 +97,7 @@ function jdkTable(xml: string | undefined): { name: string; home: string }[] {
 
 /**
  * The default project's Maven settings in `options/project.default.xml`. The home counts only
- * when it is a folder: the wrapper and the bundled Mavens are what OpenIDEA does with no home.
+ * when it is a folder: the wrapper and the bundled Mavens are what OpenData does with no home.
  */
 function mavenDefaults(xml: string | undefined): { home?: string; userSettings?: string; localRepository?: string } {
   if (!xml) return {};
@@ -287,7 +274,7 @@ export async function planJetBrainsImport(
   }
   if (importedKeymaps.size) {
     plan.writes.push(["customKeymaps", keymaps]);
-    // The active keymap is stored per operating system; a bundled one keeps OpenIDEA's choice.
+    // The active keymap is stored per operating system; a bundled one keeps OpenData's choice.
     const os = { macos: "mac", windows: "windows", linux: "linux", web: "" }[guessOs()];
     const active = options(bundle.files[`options/${os}/keymap.xml`], "KeymapManager", "active_keymap").get("");
     const id = importedKeymaps.get(active ?? "");
@@ -474,7 +461,7 @@ export async function planJetBrainsImport(
       "languages.java.gradle.runUsing",
       delegated ? "gradle" : "ide",
       tx("Build and run using"),
-      delegated ? "Gradle" : "OpenIDEA",
+      delegated ? "Gradle" : "OpenData",
     );
   // A JDK by name; `#USE_PROJECT_JDK`, `#JAVA_HOME` and the like are what each build resolves.
   const gradleJvm = jdks.find((jdk) => jdk.name === gradle.get("gradleJvm"));
@@ -539,36 +526,14 @@ export async function planJetBrainsImport(
   } else if (skipped) {
     plan.invalid.push(tx`${skipped} data sources without usable connection details`);
   }
-  if (bundle.files["installed.txt"]) {
-    const plugins = planJetBrainsPlugins(bundle.files["installed.txt"], bundle.files["disabled_plugins.txt"]);
-    plan.plugins = plugins;
-    if (plugins.vim) plan.rows.push({ label: tx("Enable Vim emulation"), value: onOff(true) });
-    if (plugins.builtIn.length) plan.rows.push({ label: tx("Built into OpenIDEA"), value: plugins.builtIn.join(", ") });
-    for (const name of plugins.disabled) plan.skipped.push(tx`${name} (disabled)`);
-  }
   return plan;
 }
 
-/** The marketplace's answer for the plugin candidates: undefined while it loads, null when unreachable. */
-function useSuggestions(pending: Promise<PluginSuggestions | null> | undefined) {
-  const [suggestions, setSuggestions] = useState<PluginSuggestions | null | undefined>(undefined);
-  useEffect(() => {
-    let live = true;
-    void pending?.then((s) => live && setSuggestions(s));
-    return () => {
-      live = false;
-    };
-  }, [pending]);
-  return suggestions;
-}
-
-function Summary({ plan, pending }: { plan: JetBrainsImportPlan; pending?: Promise<PluginSuggestions | null> }) {
+function Summary({ plan }: { plan: JetBrainsImportPlan }) {
   const left = [...plan.skipped, ...(plan.liveTemplates?.skipped ?? []), ...plan.invalid];
   const unknown = plan.unknownActions;
   const unsupported = plan.liveTemplates?.unsupported.join(", ") ?? "";
   const unmapped = plan.unmappedInspections;
-  const suggestions = useSuggestions(pending);
-  const plugins = [...(plan.plugins?.unmapped ?? []), ...(suggestions?.unavailable ?? [])];
   return (
     <div className={styles.importSummary}>
       <div>{tx("These settings will be imported:")}</div>
@@ -585,25 +550,11 @@ function Summary({ plan, pending }: { plan: JetBrainsImportPlan; pending?: Promi
           {tx("Not imported:")} {left.join(", ")}
         </div>
       )}
-      {unknown.length > 0 && <div>{tx`Not available in OpenIDEA (${unknown.length}): ${unknown.join(", ")}.`}</div>}
+      {unknown.length > 0 && <div>{tx`Not available in OpenData (${unknown.length}): ${unknown.join(", ")}.`}</div>}
       {unmapped.length > 0 && (
-        <div>{tx`Inspections without an equivalent in OpenIDEA (${unmapped.length}): ${unmapped.join(", ")}.`}</div>
-      )}
-      {plugins.length > 0 && (
-        <div>{tx`Plugins without a counterpart in OpenIDEA (${plugins.length}): ${plugins.join(", ")}.`}</div>
+        <div>{tx`Inspections without an equivalent in OpenData (${unmapped.length}): ${unmapped.join(", ")}.`}</div>
       )}
       {unsupported && <div>{tx`Unsupported template expressions (kept as text, not evaluated): ${unsupported}.`}</div>}
-      {pending && (
-        <div>
-          {suggestions === undefined
-            ? tx("Checking the plugin marketplace for counterparts of your JetBrains plugins…")
-            : suggestions === null
-              ? tx("Could not reach the plugin marketplace, so no plugins are suggested.")
-              : suggestions.install.length > 0
-                ? tx`Suggested plugins, offered for install after the import: ${suggestions.install.map((p) => p.name).join(", ")}.`
-                : tx("The marketplace counterparts of your JetBrains plugins are installed already.")}
-        </div>
-      )}
     </div>
   );
 }
@@ -627,25 +578,11 @@ export async function importJetBrainsSettings(path: string) {
       value: tx`${imported} new, ${groups} new project groups, ${missing} skipped (folder missing)`,
     });
   }
-  const plugins = plan.plugins;
-  // Looked up while the confirmation is open; it shows the answer when it comes.
-  const pending = plugins?.candidates.length
-    ? call(commands.pluginMarket(false))
-        .then((market) => suggestPlugins(plugins.candidates, market))
-        .catch(() => null)
-    : undefined;
-  if (
-    !plan.writes.length &&
-    !plan.liveTemplates?.templates.length &&
-    !pending &&
-    !plugins?.vim &&
-    !hasRecent &&
-    !plan.dataSources?.length
-  ) {
+  if (!plan.writes.length && !plan.liveTemplates?.templates.length && !hasRecent && !plan.dataSources?.length) {
     const details = [...plan.invalid, ...(plan.liveTemplates?.skipped ?? [])].join(", ");
     notifications().notify({
       level: "warning",
-      title: "No settings OpenIDEA can import were found",
+      title: "No settings OpenData can import were found",
       body: details || undefined,
       key: "app.settingsImport",
     });
@@ -653,7 +590,7 @@ export async function importJetBrainsSettings(path: string) {
   }
   const { button } = await ask({
     title: tx("Import JetBrains Settings"),
-    body: <Summary plan={plan} pending={pending} />,
+    body: <Summary plan={plan} />,
     buttons: [{ id: "import", label: tx("Import"), primary: true }],
     width: 520,
   });
@@ -665,7 +602,6 @@ export async function importJetBrainsSettings(path: string) {
   if (plan.liveTemplates?.templates.length) saveImportedTemplates(plan.liveTemplates.templates);
   useProject.setState({ settings });
   const dataSources = plan.dataSources?.length ? await call(commands.dbImportGlobalSources(plan.dataSources)) : null;
-  if (plugins?.vim && !actionToggled(getAction("vim.toggle"))) void executeAction("vim.toggle");
   const imported = hasRecent ? await call(commands.recentImportJetbrains(path, false)).catch(() => null) : null;
   if (imported) void loadRecent();
   notifications().notify({
@@ -682,7 +618,6 @@ export async function importJetBrainsSettings(path: string) {
   });
   if (useProject.getState().project && plan.inspectionProfiles?.length)
     offerInspectionProfiles(plan.inspectionProfiles);
-  void pending?.then((s) => s?.install.length && offerPlugins(s.install));
 }
 
 /** JetBrains keeps the profile in use per project, so the import only offers it for the open one. */
@@ -699,25 +634,5 @@ function offerInspectionProfiles(profiles: { id: string; name: string }[]) {
         useProject.setState({ settings });
       },
     })),
-  });
-}
-
-/** Each plugin shows its own install page (permissions) in turn. */
-function offerPlugins(install: PluginSuggestions["install"]) {
-  notifications().notify({
-    level: "info",
-    sticky: true,
-    key: "app.settingsImport.plugins",
-    title: tx("Install the plugins that replace your JetBrains plugins?"),
-    body: install.map((p) => p.name).join(", "),
-    actions: [
-      {
-        label: tx("Install"),
-        run: async () => {
-          // oxlint-disable-next-line no-await-in-loop -- one install page at a time
-          for (const { id } of install) await executeAction("plugins.installFromMarket", id);
-        },
-      },
-    ],
   });
 }

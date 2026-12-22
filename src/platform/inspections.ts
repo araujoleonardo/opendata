@@ -250,10 +250,6 @@ export const CSHARP_UNUSED_TYPES_INSPECTION = "builtin:csharp-unused-types";
 export const CONFLICT_MARKERS_PRODUCER = "merge-conflict-markers";
 export const CONFLICT_MARKERS_INSPECTION = "builtin:merge-conflict-markers";
 
-/** Invalid JSON request bodies in `.http` / `.rest` files (`features/http-client/jsonValidation.ts`). */
-export const HTTP_JSON_BODY_PRODUCER = "http-json-body";
-export const HTTP_JSON_BODY_INSPECTION = "builtin:http-json-body";
-
 /** Gherkin steps no step definition of the project matches. */
 export const CUCUMBER_UNDEFINED_STEP_PRODUCER = "cucumber-undefined-step";
 export const CUCUMBER_UNDEFINED_STEP_INSPECTION = "builtin:cucumber-undefined-step";
@@ -444,15 +440,6 @@ export const BUILTIN_INSPECTIONS: readonly BuiltinInspection[] = [
       "Reports tables, columns and aliases in query consoles that the data source's schema does not contain.",
   },
   {
-    id: HTTP_JSON_BODY_INSPECTION,
-    producer: HTTP_JSON_BODY_PRODUCER,
-    name: "Invalid JSON request body",
-    group: "HTTP Client",
-    description:
-      "Reports JSON syntax errors in HTTP Client (.http / .rest) request bodies with a JSON Content-Type or a headerless JSON-like body, while accepting {{variable}} placeholders.",
-    defaultLevel: "error",
-  },
-  {
     id: SPELLING_INSPECTION,
     producer: SPELLING_PRODUCER,
     name: "Typo",
@@ -499,11 +486,6 @@ export function diagnosticInspection(producer: string, d: Pick<Diagnostic, "code
   const base = producerInspectionId(producer);
   const name = builtin?.name ?? producer;
   return d.code ? { id: codeInspectionId(base, d.code), name: `${name} ${d.code}` } : { id: base, name };
-}
-
-/** The `# noinspection` id of inspection `id`, if it can be suppressed that way. */
-export function suppressIdOf(id: string): string | undefined {
-  return BUILTIN_BY_ID.get(id)?.suppressId;
 }
 
 /** Inspection id of everything a producer reports. */
@@ -597,11 +579,6 @@ export function inspectionProfile(): ProfileOverrides {
 
 export function activeProfileId(): ProfileId {
   return current().id;
-}
-
-/** Overrides of a named profile from the effective settings. */
-export function profileOverrides(id: ProfileId): ProfileOverrides {
-  return overridesOf(inspectionSettings(), id);
 }
 
 /** Validated inspection settings (effective). */

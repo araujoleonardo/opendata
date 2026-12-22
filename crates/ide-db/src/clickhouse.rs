@@ -141,7 +141,7 @@ impl ClickhousePool {
             builder = builder.identity(identity);
         }
         let proxy = ide_core::proxy_settings::proxy();
-        let client = ide_http::client::with_proxy(builder, &proxy).build().map_err(http_error)?;
+        let client = ide_net::client::with_proxy(builder, &proxy).build().map_err(http_error)?;
         let database = if source.options.default_schema.trim().is_empty() {
             source.database.trim()
         } else {
@@ -286,10 +286,6 @@ impl ClickhousePool {
         self.0.client.read().clone().ok_or_else(|| IdeError::new(ErrorKind::Io, "ClickHouse connection is closed"))
     }
 
-    fn has_setting(&self, name: &str) -> bool {
-        self.0.settings.iter().any(|(setting, _)| setting == name)
-    }
-
     /// `max_rows`: the rows the server may send (the skipped ones included).
     fn request(
         &self,
@@ -330,7 +326,7 @@ impl ClickhousePool {
                     ("max_rows_to_read", 1_000_000),
                     ("max_bytes_to_read", 268_435_456),
                 ] {
-                    if !self.has_setting(name) {
+                    if !self.0.settings.iter().any(|(setting, _)| setting == name) {
                         request = request.query(&[(name, value)]);
                     }
                 }
@@ -340,9 +336,6 @@ impl ClickhousePool {
                     ("max_result_rows", max_rows.saturating_add(1).to_string()),
                     ("result_overflow_mode", "break".into()),
                 ]);
-                if !self.has_setting("cancel_http_readonly_queries_on_client_close") {
-                    request = request.query(&[("cancel_http_readonly_queries_on_client_close", "1")]);
-                }
             }
         }
         if let Some(session_id) = &session.id {
@@ -1652,10 +1645,6 @@ mod tests {
             let query_id = query_value(&request_url(&query), "query_id").unwrap();
             assert!(kill.ends_with(&format!("KILL QUERY WHERE query_id = '{query_id}' SYNC")));
             let url = request_url(&kill);
-            assert_eq!(
-                query_value(&request_url(&query), "cancel_http_readonly_queries_on_client_close").as_deref(),
-                Some("1")
-            );
             assert_eq!(query_value(&url, "session_id"), None);
             assert_eq!(query_value(&url, "readonly").as_deref(), stateless.then_some("1"));
         }

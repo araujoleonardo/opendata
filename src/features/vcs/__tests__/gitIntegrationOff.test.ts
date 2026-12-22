@@ -16,23 +16,11 @@ afterEach(() => {
 });
 
 describe("Settings › Git › Enable Git integration off (Review #2 P1 14)", () => {
-  it("keeps the shared version control UI for a Subversion working copy, and only for one", () => {
+  it("leaves nothing of version control when Git is off and no repository is found", () => {
     useProject.setState({ settings: { vcs: { git: { enabled: false } } } as never });
-    useVcs.setState({ root: "/p", roots: ["/p"], kinds: { "/p": "subversion" }, repo: "/p" });
+    useVcs.setState({ root: "/p", roots: [], kinds: {}, repo: null });
     off = [trackOtherVcsRoots(), registerVcsActions()];
-    for (const id of ["vcs.commit", "vcs.showLog", "vcs.annotate", "svn.cleanup", "svn.relocate"]) {
-      expect(getAction(id), id).toBeDefined();
-    }
-    expect(hiddenMenuEntries(undefined, useOtherVcsRoots.getState().present)).toEqual(["vcs.cloneProject"]);
-    // The menu is named after the project's system (issue #7433): SVN, VCS with Git beside it.
-    expect(useOtherVcsRoots.getState().menu).toBe("svn");
-    useVcs.setState({ roots: ["/p", "/p/app"], kinds: { "/p": "subversion", "/p/app": "git" } });
-    expect(useOtherVcsRoots.getState().menu).toBe("vcs");
-    useVcs.setState({ roots: ["/p"], kinds: { "/p": "subversion" } });
-
-    // No working copy (and Git's repositories not looked for): nothing of it is left.
-    useVcs.setState({ roots: [], kinds: {}, repo: null });
-    expect(getAction("svn.cleanup")).toBeUndefined();
+    // Git's repositories are not looked for: nothing of it is left.
     expect(getAction("vcs.commit")).toBeUndefined();
     expect(hiddenMenuEntries(undefined, useOtherVcsRoots.getState().present)).toEqual(["git", "vcs.cloneProject"]);
   });

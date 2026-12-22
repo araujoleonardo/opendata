@@ -6,15 +6,13 @@
  */
 import { registerActions, type Action } from "@/platform/actions";
 import { getContext } from "@/platform/context";
-import { call, commands, isErrorKind } from "@/platform/ipc";
+import { call, commands, isErrorKind, type FileProbe } from "@/platform/ipc";
 import { activeEditor, useEditorRegistry } from "@/editor/api";
 import { openWithSystemApp } from "@/platform/fileManager";
 import { onFileTypesChange } from "@/platform/fileTypes";
 import { basename, useProject } from "@/platform/project";
 import { fileIconName, lazyComponent } from "@/ui";
 import {
-  defaultTextEditorWrapperFor,
-  editorService,
   provideMarkdownDraftEditor,
   registerEditorKind,
   registerExternalFileOpenHandler,
@@ -41,7 +39,7 @@ import {
   isSvgPath,
   wantsHexView,
 } from "./fileKinds";
-import { ImageViewer, toggleChessboard, toggleGrid, useImageViewers } from "./ImageViewer";
+import { ImageViewer, toggleChessboard, useImageViewers } from "./ImageViewer";
 import { HexViewer } from "./HexViewer";
 import { MediaViewer } from "./MediaViewer";
 import { isMediaPath, MAX_MEDIA_SIZE } from "./previewMedia";
@@ -106,17 +104,7 @@ function imageActions(): Action[] {
       keywords: ["transparency", "background"],
       toggled: () => useImageViewers.getState().chessboard,
     }),
-    image("image.toggleGrid", "Show Grid", toggleGrid, {
-      icon: "grid",
-      keywords: ["pixel", "pixels", "lines"],
-      toggled: () => useImageViewers.getState().grid,
-    }),
   ];
-}
-
-function activeWrapperId(path: string, virtual = false): string | undefined {
-  const { wrappers, overrides } = useTextEditorWrappers.getState();
-  return textEditorWrapperFor(wrappers, path, virtual, overrides)?.id;
 }
 
 /**
@@ -137,17 +125,10 @@ function layoutTarget(
   const editor = activeEditor();
   const path = editor?.ctx.path ?? "";
   if (!editor?.tabId) return null;
-  const virtual = !!editor.ctx.virtual;
-  if (isSvgPath(path)) {
-    return activeWrapperId(path, virtual) === "viewers.svg" ? { tabId: editor.tabId, set: svgModes.set } : null;
-  }
-  if (isRstPath(path)) {
-    return activeWrapperId(path, virtual) === "viewers.rst" ? { tabId: editor.tabId, set: rstModes.set } : null;
-  }
-  if (isMarkdownPath(path)) {
-    return activeWrapperId(path, virtual) === "viewers.markdown" ? { tabId: editor.tabId, set: setMarkdownMode } : null;
-  }
-  if (useMarkdownModes.getState().byTab[editor.tabId]) return { tabId: editor.tabId, set: setMarkdownMode };
+  if (isSvgPath(path)) return { tabId: editor.tabId, set: svgModes.set };
+  if (isRstPath(path)) return { tabId: editor.tabId, set: rstModes.set };
+  if (isMarkdownPath(path) || useMarkdownModes.getState().byTab[editor.tabId])
+    return { tabId: editor.tabId, set: setMarkdownMode };
   return null;
 }
 
@@ -162,9 +143,7 @@ function markdownLiveTarget(arg: unknown = getContext().markdownDraftTab): strin
   const editor = activeEditor();
   const path = editor?.ctx.path ?? "";
   if (!editor?.tabId || isMdxPath(path)) return null;
-  if (isMarkdownPath(path))
-    return activeWrapperId(path, !!editor.ctx.virtual) === "viewers.markdown" ? editor.tabId : null;
-  if (useMarkdownModes.getState().byTab[editor.tabId]) return editor.tabId;
+  if (isMarkdownPath(path) || useMarkdownModes.getState().byTab[editor.tabId]) return editor.tabId;
   return null;
 }
 
@@ -211,6 +190,16 @@ function markdownActions(): Action[] {
 }
 
 export function activate(): () => void {
+  const probes = new Map<string, Promise<FileProbe>>();
+  /** Shares an in-flight `fs_probe` per path between the media and hex providers. */
+  const probe = (path: string) => {
+    let pending = probes.get(path);
+    if (!pending) {
+      pending = call(commands.fsProbe(path)).finally(() => probes.delete(path));
+      probes.set(path, pending);
+    }
+    return pending;
+  };
   const disposers = [
     // Open tabs gain or lose the Markdown preview when File Types change.
     onFileTypesChange(() =>
@@ -248,8 +237,7 @@ export function activate(): () => void {
     registerFileEditorProvider({
       id: "viewers.image",
       order: 10,
-      matches: (path) =>
-        isImagePath(path) && !defaultTextEditorWrapperFor(useTextEditorWrappers.getState().wrappers, path),
+      matches: (path) => isImagePath(path) && !textEditorWrapperFor(useTextEditorWrappers.getState().wrappers, path),
       resolve: imageInput,
     }),
     // Audio and video play in the media viewer; past the size it loads, they get the hex view.
@@ -257,17 +245,17 @@ export function activate(): () => void {
       id: "viewers.media",
       order: 20,
       matches: isMediaPath,
-      resolve: async (path, ctx) => {
-        const { size } = await ctx.probe();
+      resolve: async (path) => {
+        const { size } = await probe(path);
         return size <= MAX_MEDIA_SIZE ? mediaInput(path, size) : null;
       },
     }),
     registerFileEditorProvider({
       id: "viewers.hex",
       order: 50,
-      resolve: async (path, ctx) => {
+      resolve: async (path) => {
         // A file that doesn't exist yet (one a template is about to create) isn't binary.
-        const found = await ctx.probe().catch((e: unknown) => {
+        const found = await probe(path).catch((e: unknown) => {
           if (isErrorKind(e, "notFound")) return null;
           throw e;
         });
@@ -276,8 +264,6 @@ export function activate(): () => void {
     }),
     registerTextEditorWrapper({
       id: "viewers.markdown",
-      title: "Markdown preview",
-      fallback: true,
       keepAlive: true,
       matches: isMarkdownPath,
       matchesVirtual: isMarkdownRevision,
@@ -294,7 +280,6 @@ export function activate(): () => void {
     ),
     registerTextEditorWrapper({
       id: "viewers.svg",
-      title: "SVG image",
       fallback: true,
       matches: isSvgPath,
       component: lazyComponent(() => import("./svg/SvgEditor").then((m) => m.SvgEditor)),
@@ -304,8 +289,6 @@ export function activate(): () => void {
     registerSvgLiveSource(),
     registerTextEditorWrapper({
       id: "viewers.rst",
-      title: "reStructuredText preview",
-      fallback: true,
       matches: isRstPath,
       component: lazyComponent(() => import("./rst/RstEditor").then((m) => m.RstEditor)),
       tabActions: RstLayoutActions,
@@ -318,31 +301,7 @@ export function activate(): () => void {
       items: (_menu, { paths: [path] }) =>
         path === activeEditor()?.ctx.path && canExtractImages() ? [{ kind: "action", action: EXTRACT_IMAGES }] : [],
     }),
-    registerActions([
-      ...imageActions(),
-      ...markdownActions(),
-      ...markdownPreviewFontActions(),
-      {
-        id: "viewers.openInHex",
-        title: "Open in Hex View",
-        category: "View",
-        hidden: true,
-        run: async ({ arg }) => {
-          const target =
-            typeof arg === "string"
-              ? { path: arg }
-              : typeof arg === "object" && arg !== null && typeof (arg as { path?: unknown }).path === "string"
-                ? (arg as { path: string; size?: number; binary?: boolean })
-                : null;
-          if (!target) return;
-          const probe =
-            typeof target.size === "number" && typeof target.binary === "boolean"
-              ? { size: target.size, binary: target.binary, tooLarge: true }
-              : await call(commands.fsProbe(target.path));
-          await editorService().openInput(binaryInput(target.path, probe));
-        },
-      },
-    ]),
+    registerActions([...imageActions(), ...markdownActions(), ...markdownPreviewFontActions()]),
   ];
   return () => disposers.reverse().forEach((d) => d());
 }

@@ -1,5 +1,33 @@
 /** Command-line helpers shared by the terminal and External Tools. */
 
+/** Splits a command line (`/bin/zsh --login`, `-c "a b"`) into words, honouring quotes. */
+export function splitCommandLine(line: string): string[] {
+  const out: string[] = [];
+  let cur = "";
+  let quote: string | null = null;
+  let has = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i]!;
+    if (quote) {
+      if (c === quote) quote = null;
+      else if (c === "\\" && quote === '"' && i + 1 < line.length) cur += line[++i];
+      else cur += c;
+    } else if (c === '"' || c === "'") {
+      quote = c;
+      has = true;
+    } else if (c === "\\" && i + 1 < line.length) {
+      cur += line[++i];
+      has = true;
+    } else if (/\s/.test(c)) {
+      if (has || cur) out.push(cur);
+      cur = "";
+      has = false;
+    } else cur += c;
+  }
+  if (has || cur) out.push(cur);
+  return out;
+}
+
 /**
  * Splits a command line into arguments: whitespace, '…' and "…" quoting, backslash escapes.
  * `windowsPaths`: a backslash only escapes a quote, so `C:\dir\app.jar` stays as typed.
@@ -54,11 +82,6 @@ export function parseWindowsArgs(input: string, fieldQuotes = false): string[] {
   }
   if (started) args.push(arg);
   return args;
-}
-
-/** Splits argument text without removing its quotes or escapes. */
-export function splitArgsText(input: string): string[] {
-  return tokenizeArgs(input, false, true);
 }
 
 function tokenizeArgs(input: string, windowsPaths: boolean, keepSyntax: boolean): string[] {
@@ -123,16 +146,4 @@ export function quotePath(path: string): string {
 /** Inverse of `parseArgs` (quotes only when needed). */
 export function formatArgs(args: readonly string[]): string {
   return args.map((a) => (a === "" ? "''" : /[\s'"\\$`]/.test(a) ? `'${a.replace(/'/g, `'\\''`)}'` : a)).join(" ");
-}
-
-/**
- * The interpreter of the Python environment a terminal's shell has active: `VIRTUAL_ENV`, else
- * `CONDA_PREFIX` (from its environment, as shell integration reports it); null when none is.
- */
-export function activePython(env: Readonly<Record<string, string>>, windows: boolean): string | null {
-  const venv = env.VIRTUAL_ENV;
-  const conda = env.CONDA_PREFIX;
-  if (venv) return windows ? `${venv}\\Scripts\\python.exe` : `${venv}/bin/python`;
-  if (conda) return windows ? `${conda}\\python.exe` : `${conda}/bin/python`;
-  return null;
 }

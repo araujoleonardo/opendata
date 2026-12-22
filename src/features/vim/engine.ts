@@ -1,6 +1,6 @@
 /**
  * The Vim emulation itself (@replit/codemirror-vim), loaded only once Vim mode
- * is turned on: the per-editor extension, OpenIDEA's Ex commands (`:w`, `:q`,
+ * is turned on: the per-editor extension, OpenData's Ex commands (`:w`, `:q`,
  * `:action`) and applying the rc file.
  */
 import { isolateHistory } from "@codemirror/commands";
@@ -408,46 +408,6 @@ const modeTracker = (ctx?: EditorDocContext) =>
     };
   });
 
-/**
- * WebKitGTK keeps the cursor layer's unfocused outline painted after a focus class change: the
- * focused block cursor then blinks between solid and hollow. Recreate the block cursor element
- * whenever focus changes, so the new element only ever has the current focus style.
- */
-function resetVimBlockCursor(view: EditorView) {
-  const plugin = getCM(view)?.state.vimPlugin as
-    | { blockCursor?: { drawSel(value: { cursors: [] }): void; scheduleRedraw(): void } }
-    | undefined;
-  if (!plugin?.blockCursor) return;
-  plugin.blockCursor.drawSel({ cursors: [] });
-  plugin.blockCursor.scheduleRedraw();
-}
-
-/**
- * WebKit can report a window focus change without firing focus/blur on the editor element, leaving
- * CodeMirror's `.cm-focused` class and block cursor stale after Alt+Tab back. Refresh both.
- */
-const windowFocusSync = ViewPlugin.define((view) => {
-  const win = view.dom.ownerDocument.defaultView;
-  if (!win) return {};
-  const sync = () => {
-    queueMicrotask(() => {
-      if (view.hasFocus !== view.dom.classList.contains("cm-focused")) view.update([]);
-      resetVimBlockCursor(view);
-    });
-  };
-  win.addEventListener("focus", sync);
-  win.addEventListener("blur", sync);
-  return {
-    update(update) {
-      if (update.focusChanged) resetVimBlockCursor(view);
-    },
-    destroy() {
-      win.removeEventListener("focus", sync);
-      win.removeEventListener("blur", sync);
-    },
-  };
-});
-
 const caret = "var(--caret, var(--fg-strong))";
 
 /** Block caret and command line in theme tokens (the package's defaults are fixed colours). */
@@ -504,7 +464,6 @@ export function vimExtension(ctx?: EditorDocContext): Extension {
       vim(),
       modeTracker(ctx),
       vimJumpHistory(later),
-      windowFocusSync,
     ]),
     pendingInsertUndoBreak,
     insertUndoBreakExtender,
@@ -519,7 +478,7 @@ function later(run: () => void) {
   setTimeout(run, 0);
 }
 
-/** `:action <id>`: an IdeaVim action id or an OpenIDEA one. Returns the action run, or null. */
+/** `:action <id>`: an IdeaVim action id or an OpenData one. Returns the action run, or null. */
 export function runIdeAction(id: string | undefined): string | null {
   if (!id) {
     showStatusInfo("Usage: :action <action id>");
@@ -572,7 +531,7 @@ Vim.defineAction(INSERT_UNDO_BREAK, (cm) => {
 
 let exDefined = false;
 
-/** OpenIDEA's Ex commands: `:w`, `:wa`, `:q`, `:qa`, `:wq`, `:x`, `:split`, `:vsplit`, `:only`, `:close`, `:wincmd`, `:action`, `:actionlist`. */
+/** OpenData's Ex commands: `:w`, `:wa`, `:q`, `:qa`, `:wq`, `:x`, `:split`, `:vsplit`, `:only`, `:close`, `:wincmd`, `:action`, `:actionlist`. */
 export function defineExCommands() {
   if (exDefined) return;
   exDefined = true;

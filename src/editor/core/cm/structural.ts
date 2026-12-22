@@ -18,7 +18,6 @@ import { offsetToPos, posToOffset } from "@/editor/lsp/positions";
 import {
   BARE_CONDITION,
   SEMICOLON_LANGS,
-  closersBeforeBrace,
   codeEnd,
   completeStatementSpec,
   isBlockHead,
@@ -362,7 +361,6 @@ export function planCompleteStatement(
     (finishedHead || BARE_CONDITION.test(lineCode) || unclosedQuote(lineCode, language))
   )
     return completeStatementSpec(state, language);
-  if (closersBeforeBrace(lineCode, language)) return completeStatementSpec(state, language);
   const inserts: ChangeSpec[] = [];
   const lineErrors = errors?.errors.filter((e) => errorTouches(state, e, line.from, line.to)) ?? [];
   let closers = "";
@@ -388,7 +386,7 @@ export function planCompleteStatement(
     if (wanted.startsWith(closers)) closers = wanted;
     // `= {1, 2` → `= {1, 2};` (the text rules leave a line ending in `}` alone).
     if (closers.endsWith("}") && SEMICOLON_LANGS.has(language)) closers += ";";
-    if (closers && !code.endsWith("{")) inserts.unshift({ from: codeTo, insert: closers });
+    if (closers) inserts.unshift({ from: codeTo, insert: closers });
   }
   if (!inserts.length && errors && !lineErrors.length) {
     const code = state.sliceDoc(line.from, codeTo);

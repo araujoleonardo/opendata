@@ -8,11 +8,10 @@ import { setContext } from "@/platform/context";
 import { t } from "@/platform/i18n";
 import { commands, isTauri, type TerminalSessionInfo } from "@/platform/ipc";
 import { basename } from "@/platform/project";
-import { isRemoteWindow, parseRemoteLocation, projectLocation } from "@/platform/remote";
 import { workflowSettings } from "@/platform/workflowSettings";
 import { maybeEditorService, toolWindowService } from "@/workbench/contributions";
 import { confirm } from "@/workbench/messages";
-import { APP_TITLE_MAX, CLI_KIND, cliData, defaultTabBase, programTitle, trimMiddle } from "./cli";
+import { CLI_KIND, cliData } from "./cli";
 import { completionAlert, completionPrefs, raiseCompletionNotification, type CompletionInfo } from "./completion";
 import { readStored, writeStored, type StoredTerminals } from "./persist";
 import { TerminalSession, type Dispose, type SessionOptions, type SessionSnapshot } from "./session";
@@ -146,7 +145,6 @@ function createSession(
   command?: SessionOptions["command"],
   fallbackRoot?: string,
   attachTerminalId?: number | null,
-  attachDesktopPty = false,
 ): TerminalSession {
   const key = `s${++seq}`;
   const session = new TerminalSession({
@@ -155,7 +153,6 @@ function createSession(
     command,
     fallbackRoot,
     attachTerminalId,
-    attachDesktopPty,
     ...sessionOwner(),
   });
   sessions.set(key, session);
@@ -193,6 +190,26 @@ function isLegacyGeneratedName(name: string): boolean {
   return /^Local(?: \(\d+\))?$/.test(name);
 }
 
+/** Shortens `text` to `max` characters by eliding its middle. */
+export function trimMiddle(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const head = Math.ceil((max - 1) / 2);
+  return `${text.slice(0, head)}…${text.slice(text.length - (max - 1 - head))}`;
+}
+
+const APP_TITLE_MAX = 30;
+
+/**
+ * The title the program in the tab set (OSC 0/2), per Settings › Terminal: by default only
+ * while a command runs (at the prompt it is the shell's own), as IDEA does.
+ */
+function appTitle(tab: TerminalTab, sessions?: Record<string, SessionSnapshot>): string | null {
+  const s = sessions?.[tab.session];
+  const { appTitleAsTabName: when, keepSshTabName } = workflowSettings().terminal;
+  if (!s?.appTitle || when === "off" || (s.ssh && keepSshTabName)) return null;
+  return when === "always" || s.commandRunning ? s.appTitle : null;
+}
+
 /**
  * The tab's label: a name the user gave it, else the title the running command
  * set (OSC 0/2, middle-trimmed), else the default name.
@@ -203,14 +220,14 @@ export function tabTitle(
   translate?: (text: string) => string,
 ): string {
   if (tab.customName) return tab.customName;
-  const app = programTitle(sessions?.[tab.session]);
+  const app = appTitle(tab, sessions);
   if (app) return trimMiddle(app, APP_TITLE_MAX);
   return translate && tab.generatedName ? localizeTabName(tab.name, translate) : tab.name;
 }
 
 /** Untrimmed title for the tab's tooltip. */
 export function tabFullTitle(tab: TerminalTab, sessions?: Record<string, SessionSnapshot>): string {
-  return tab.customName ?? programTitle(sessions?.[tab.session]) ?? tab.name;
+  return tab.customName ?? appTitle(tab, sessions) ?? tab.name;
 }
 
 /** Settings › Terminal › Start directory, resolved against the project root. */
@@ -231,14 +248,14 @@ function tabOfSession(key: string): TerminalTab | undefined {
   return useTerminals.getState().tabs.find((t) => t.session === key);
 }
 
-function defaultTabName(base?: string, desktop = false): Pick<TerminalTab, "name" | "generatedName"> {
-  const name = base ?? defaultTabBase(desktop);
+function defaultTabName(base?: string): Pick<TerminalTab, "name" | "generatedName"> {
+  const configured = workflowSettings().terminal.tabName;
   return {
     name: nextTabName(
       useTerminals.getState().tabs.map((t) => t.name),
-      name,
+      base ?? configured,
     ),
-    generatedName: base === undefined && name === "Local",
+    generatedName: base === undefined && configured === "Local",
   };
 }
 
@@ -248,7 +265,7 @@ export function newTab(cwd: string, name?: string, command?: SessionOptions["com
   const { tabs, layout, activeTab } = useTerminals.getState();
   const tab: TerminalTab = {
     id: `t${seq}`,
-    ...defaultTabName(name, command?.desktopPty),
+    ...defaultTabName(name),
     customName: null,
     shell: command?.shell ? command.program : null,
     session: session.key,
@@ -708,10 +725,6 @@ export function publishFocus(focused: boolean) {
 /** Project whose tabs `useTerminals` currently holds. Null before the first bind and after unbind. */
 /** Project root directory whose tabs `useTerminals` currently holds. */
 let boundProject: string | null = null;
-/** Storage scope (`projectLocation(root)`) of the bound project. */
-let boundScope: string | null = null;
-/** Whether the bound project runs on a persistent remote server. */
-let boundRemote = false;
 /** Set while swapping projects, so closing the old tabs is not saved as the new project's layout. */
 let restoring = false;
 
@@ -749,8 +762,8 @@ function capture(): StoredTerminals {
 }
 
 export function rememberTerminals() {
-  if (restoring || !boundScope) return;
-  writeStored(boundScope, capture());
+  if (restoring || !boundProject) return;
+  writeStored(boundProject, capture());
 }
 
 function sessionSignature(s: TerminalState): string {
@@ -763,7 +776,7 @@ function sessionSignature(s: TerminalState): string {
 }
 
 useTerminals.subscribe((s, prev) => {
-  if (restoring || !boundScope) return;
+  if (restoring || !boundProject) return;
   if (
     s.tabs === prev.tabs &&
     s.layout === prev.layout &&
@@ -785,8 +798,8 @@ function remapLayout(node: GroupLayout, mapGroup: (group: string) => string): Gr
   };
 }
 
-/** Opens the saved tabs in fresh sessions (or reattaches live remote PTYs). Group ids are new. */
-function restore(saved: StoredTerminals, root: string, remote: boolean) {
+/** Opens the saved tabs in fresh sessions. Group ids are new. */
+function restore(saved: StoredTerminals, root: string) {
   const groupOf = new Map<string, string>();
   const mapGroup = (group: string) => {
     let mapped = groupOf.get(group);
@@ -796,19 +809,14 @@ function restore(saved: StoredTerminals, root: string, remote: boolean) {
   const layout = remapLayout(saved.layout, mapGroup);
   const idOf = new Map<string, string>();
   const tabs: TerminalTab[] = [];
-  const toAttach: TerminalSession[] = [];
   const snapshots: Record<string, SessionSnapshot> = {};
   for (const savedTab of saved.tabs) {
-    const attachId = remote ? (savedTab.terminalId ?? null) : null;
     const session = createSession(
       savedTab.cwd,
       savedTab.shell ? { program: savedTab.shell, args: [], shell: true } : undefined,
       // A saved directory may have been deleted since the last run: start in the project root then.
       root,
-      attachId,
-      attachId !== null && savedTab.desktopPty,
     );
-    if (attachId !== null) toAttach.push(session);
     const id = `t${seq}`;
     snapshots[session.key] = session.state;
     idOf.set(savedTab.id, id);
@@ -832,21 +840,18 @@ function restore(saved: StoredTerminals, root: string, remote: boolean) {
   }
   const activeTab = (saved.activeTab && idOf.get(saved.activeTab)) || tabs[0]?.id || null;
   useTerminals.setState({ tabs, layout, selected, activeTab, sessions: snapshots });
-  for (const session of toAttach) void session.start();
 }
 
 /** Terminal ids this window already shows: in a tab or in a CLI editor tab. */
 function claimedTerminals(): Set<number> {
   const claimed = new Set<number>();
   for (const s of sessions.values()) {
-    if (boundRemote && s.desktopPty) continue;
     const id = s.persistedTerminalId ?? s.state.terminalId;
     if (id != null) claimed.add(id);
   }
   for (const tab of maybeEditorService()?.openTabs?.() ?? []) {
     if (tab.input.kind === CLI_KIND) {
       const data = cliData(tab.input);
-      if (boundRemote && data?.desktopPty) continue;
       const tid = data?.terminalId;
       if (tid != null) claimed.add(tid);
     }
@@ -876,10 +881,9 @@ function adopt(info: { id: number; title: string; cwd?: string }, root: string) 
 }
 
 /**
- * Adopts the project's live PTYs no tab here shows: a remote daemon's after a reconnect, and those
- * the project's other windows opened (a desktop's and a paired phone's share the project).
+ * Adopts the project's live PTYs no tab here shows: those the project's other windows opened.
  */
-async function reconcileLiveTerminals(scope: string, root: string, remote: boolean) {
+async function reconcileLiveTerminals(root: string) {
   if (!isTauri()) return;
   let live: TerminalSessionInfo[];
   try {
@@ -887,64 +891,45 @@ async function reconcileLiveTerminals(scope: string, root: string, remote: boole
   } catch {
     return;
   }
-  if (boundScope !== scope || !live.length) return;
+  if (boundProject !== root || !live.length) return;
   const claimed = claimedTerminals();
   // A local window lists its own PTYs as shown: those it restores itself.
-  for (const info of live) if (!claimed.has(info.id) && (remote || !info.shown)) adopt(info, root);
+  for (const info of live) if (!claimed.has(info.id) && !info.shown) adopt(info, root);
 }
 
 /** Another window of the project opened terminal `id`: show it here too. */
 export function adoptTerminal(id: number, title: string) {
-  if (!boundScope || !boundProject || claimedTerminals().has(id)) return;
+  if (!boundProject || claimedTerminals().has(id)) return;
   adopt({ id, title }, boundProject);
-}
-
-let pendingRestore: Promise<void> | null = null;
-
-export function waitForTerminalRestore(): Promise<void> {
-  return pendingRestore ?? Promise.resolve();
 }
 
 /**
  * Points the terminal at `root`, remembering the project it was bound to.
- * The same project location again is a no-op, so a tool window re-render doesn't reopen tabs.
+ * The same project again is a no-op, so a tool window re-render doesn't reopen tabs.
  */
-export function syncTerminalProject(root: string | null, scope: string | null = projectLocation(root)) {
-  if (scope === boundScope) return;
-  if (boundScope) writeStored(boundScope, capture());
-  const wasRemote = boundRemote;
-  const nextRemote = !!scope && (scope.startsWith("phone:") || isRemoteWindow() || parseRemoteLocation(scope) !== null);
+export function syncTerminalProject(root: string | null) {
+  if (root === boundProject) return;
+  if (boundProject) writeStored(boundProject, capture());
   restoring = true;
   boundProject = root;
-  boundScope = scope;
-  boundRemote = nextRemote;
-  pendingRestore = null;
   try {
-    closeAll(wasRemote ? false : "release");
-    if (!root || !scope) return;
-    const saved = readStored(scope);
-    if (saved?.tabs.length) restore(saved, root, nextRemote);
+    closeAll("release");
+    if (!root) return;
+    const saved = readStored(root);
+    if (saved?.tabs.length) restore(saved, root);
   } finally {
     restoring = false;
   }
-  if (scope && root) {
-    const p = reconcileLiveTerminals(scope, root, nextRemote).finally(() => {
-      if (pendingRestore === p) pendingRestore = null;
-    });
-    pendingRestore = p;
-  }
+  if (root) void reconcileLiveTerminals(root);
 }
 
 /** Drops the in-memory sessions without writing the empty layout over the project that owned them. */
 export function unbindTerminals() {
-  if (boundScope) writeStored(boundScope, capture());
-  const wasRemote = boundRemote;
+  if (boundProject) writeStored(boundProject, capture());
   restoring = true;
   boundProject = null;
-  boundScope = null;
-  boundRemote = false;
   try {
-    closeAll(wasRemote ? false : "release");
+    closeAll("release");
   } finally {
     restoring = false;
   }

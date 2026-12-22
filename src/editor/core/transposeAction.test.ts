@@ -55,8 +55,7 @@ describe("Transpose action", () => {
 
   it.each([
     ["en", "Transpose"],
-    ["zh", "转置"],
-    ["zh-TW", "轉置"],
+    ["pt", "Transpor"],
   ])("has a searchable %s title", async (locale, title) => {
     await setLocale(locale);
     expect(getAction("code.transpose")?.title).toBe(title);

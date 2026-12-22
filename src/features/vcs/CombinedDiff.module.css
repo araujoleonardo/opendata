@@ -1,5 +1,4 @@
 .root {
-  position: relative;
   flex: 1;
   height: 100%;
   min-height: 0;
@@ -14,13 +13,6 @@
   gap: var(--space-0-5);
   padding: var(--space-1) 10px;
   border-bottom: 1px solid var(--border);
-}
-.phoneToolbar {
-  --size-icon-button-small: var(--h-list-row);
-  padding: var(--space-0-5) var(--space-1);
-}
-.phoneToolbar > :last-child {
-  margin-inline-start: auto;
 }
 .sep {
   flex: none;

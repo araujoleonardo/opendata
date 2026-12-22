@@ -48,7 +48,7 @@ pub(crate) async fn fetch(
             request = request.header(RANGE, format!("bytes={offset}-"));
         }
         let response =
-            request.send().await.map_err(|error| IdeError::unavailable(ide_http::client::describe(&error)))?;
+            request.send().await.map_err(|error| IdeError::unavailable(ide_net::client::describe(&error)))?;
         let status = response.status();
 
         if status == StatusCode::RANGE_NOT_SATISFIABLE && offset > 0 {
@@ -172,7 +172,7 @@ async fn append_body(
                 progress(downloaded, total);
             }
             Ok(None) => break Ok(()),
-            Err(error) => break Err(IdeError::unavailable(ide_http::client::describe(&error))),
+            Err(error) => break Err(IdeError::unavailable(ide_net::client::describe(&error))),
         }
     };
     // tokio writes in the background: flush even when the body broke off, so the bytes
@@ -247,7 +247,7 @@ mod tests {
     /// Drops a body early, then resumes from the bytes already on disk.
     #[tokio::test]
     async fn a_broken_download_resumes_with_range() {
-        let client = ide_http::client::shared().unwrap();
+        let client = ide_net::client::shared().unwrap();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("update.part");
         let (url, first) = serve(http("200 OK", &[("Content-Length", "10")], b"abcd"));
@@ -270,7 +270,7 @@ mod tests {
     /// Replaces a stale partial file when a proxy or mirror ignores Range.
     #[tokio::test]
     async fn a_full_response_after_a_partial_replaces_the_file() {
-        let client = ide_http::client::shared().unwrap();
+        let client = ide_net::client::shared().unwrap();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("update.part");
         tokio::fs::write(&path, b"stale").await.unwrap();
@@ -286,7 +286,7 @@ mod tests {
     /// replacement download breaks before completion.
     #[tokio::test]
     async fn a_broken_full_fallback_preserves_the_previous_partial() {
-        let client = ide_http::client::shared().unwrap();
+        let client = ide_net::client::shared().unwrap();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("update.part");
         tokio::fs::write(&path, b"stale").await.unwrap();
@@ -300,7 +300,7 @@ mod tests {
     /// complete partial file after a process restart.
     #[tokio::test]
     async fn an_already_complete_partial_file_is_returned_on_416() {
-        let client = ide_http::client::shared().unwrap();
+        let client = ide_net::client::shared().unwrap();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("update.part");
         tokio::fs::write(&path, b"done").await.unwrap();
@@ -312,7 +312,7 @@ mod tests {
     /// uses this signal to resume instead of discarding a failed checkpoint.
     #[tokio::test]
     async fn a_close_delimited_response_reports_an_unknown_total() {
-        let client = ide_http::client::shared().unwrap();
+        let client = ide_net::client::shared().unwrap();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("update.part");
         let (url, _) = serve(http("200 OK", &[], b"body"));
@@ -324,7 +324,7 @@ mod tests {
     /// backup name; the next fetch restores it before calculating Range.
     #[tokio::test]
     async fn a_backup_checkpoint_is_restored_before_resuming() {
-        let client = ide_http::client::shared().unwrap();
+        let client = ide_net::client::shared().unwrap();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("update.part");
         tokio::fs::write(beside(&path, "backup"), b"old").await.unwrap();

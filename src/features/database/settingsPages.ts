@@ -6,8 +6,8 @@ export function activateSettingsPages(): () => void {
     {
       id: "languages.sqlDialects",
       title: "SQL Dialects",
-      group: "Languages & Frameworks",
-      order: 404.4,
+      group: "Database",
+      order: 304,
       projectScope: true,
       defaultScope: "project",
       keywords: ["sql", "dialect", "oracle", "postgresql", "paths", "glob"],
@@ -16,11 +16,11 @@ export function activateSettingsPages(): () => void {
     {
       id: "languages.sqlResolutionScopes",
       title: "SQL Resolution Scopes",
-      group: "Languages & Frameworks",
-      order: 404.5,
+      group: "Database",
+      order: 305,
       projectScope: true,
       defaultScope: "project",
-      keywords: ["sql", "data source", "database", "schema", "mybatis", "mapper", "resolve"],
+      keywords: ["sql", "data source", "database", "schema", "resolve"],
       component: lazyComponent(() => import("./SqlScopesPage").then((m) => m.SqlScopesPage)),
     },
   ]);

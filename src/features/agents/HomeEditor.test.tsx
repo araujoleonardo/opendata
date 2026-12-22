@@ -430,15 +430,15 @@ it("offers Hermes profiles next to the model and starts the chosen one with -p",
   await waitFor(() => expect(screen.getByRole("button", { name: "Hermes profile" })).toHaveTextContent("Dom 2"));
 });
 
-it("shows workspace folder and branch names as written in Chinese", async () => {
+it("shows workspace folder and branch names as written in Portuguese", async () => {
   const { _resetI18nForTests, setLocale, tx } = await import("@/platform/i18n");
-  await setLocale("zh");
+  await setLocale("pt");
   try {
-    // Precondition: the zh catalog translates these words, so a translated label would differ.
-    expect(tx("dev")).not.toBe("dev");
+    // Precondition: the pt catalog translates these words, so a translated label would differ.
+    expect(tx("files")).not.toBe("files");
     expect(tx("test")).not.toBe("test");
     backend.branches = [
-      { name: "dev", remote: false },
+      { name: "files", remote: false },
       { name: "test", remote: false },
     ];
     useProject.setState({
@@ -447,26 +447,26 @@ it("shows workspace folder and branch names as written in Chinese", async () => 
         name: "Workspace",
         trusted: true,
         isGit: true,
-        workspace: { version: 1, name: "Workspace", projects: ["/ws/dev", "/ws/test"] },
+        workspace: { version: 1, name: "Workspace", projects: ["/ws/files", "/ws/test"] },
       } as ProjectInfo,
     });
     useAgents.setState({ draft: { ...useAgents.getState().draft, isolation: "worktree" } });
     render(<HomeEditor />);
     const projectPicker = screen.getByRole("button", { name: tx("Project") });
-    expect(projectPicker).toHaveTextContent(/^dev$/);
+    expect(projectPicker).toHaveTextContent(/^files$/);
     fireEvent.click(projectPicker);
     expect(
       within(screen.getByRole("listbox"))
         .getAllByRole("option")
         .map((o) => o.textContent),
-    ).toEqual(["dev/ws/dev", "test/ws/test"]);
+    ).toEqual(["files/ws/files", "test/ws/test"]);
     fireEvent.keyDown(screen.getByRole("listbox"), { key: "Escape" });
     fireEvent.click(await screen.findByRole("button", { name: tx("Base branch") }));
     expect(
       within(screen.getByRole("listbox"))
         .getAllByRole("option")
         .map((o) => o.textContent),
-    ).toEqual(["dev", "test"]);
+    ).toEqual(["files", "test"]);
   } finally {
     _resetI18nForTests();
     useProject.setState({ project: null });

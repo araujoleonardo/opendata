@@ -17,11 +17,9 @@ import {
   promptInstall,
 } from "./missing";
 import { installCssModulesHint } from "./cssModules";
-import { installXcodeBspHint } from "./xcodeBsp";
 import { installStyledTemplatesHint } from "./styledTemplates";
 import {
   installTool,
-  publishToolInstalls,
   publishToolUpdates,
   refreshTools,
   syncToolsAcrossWindows,
@@ -89,14 +87,12 @@ export function activate(): () => void {
       },
     ]),
     publishToolUpdates(),
-    publishToolInstalls(),
     syncToolsAcrossWindows(),
     installToolUpdates(),
     installMissingServerPrompts(),
     installServerReadyExpiry(),
     installServerWarningPrompts(),
     installCssModulesHint(),
-    installXcodeBspHint(),
     installStyledTemplatesHint(),
     installExpiredServerPrompts(),
     registerJdkActions(),

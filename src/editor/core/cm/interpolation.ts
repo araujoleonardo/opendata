@@ -43,8 +43,7 @@ export function interpolationParser<S>(base: StreamParser<S>, dialect: Interpola
         literal: frame.literal && { ...frame.literal },
       })),
     }),
-    indent: (state, text, cx) =>
-      state.frames.at(-1)!.literal ? null : (base.indent?.(state.frames.at(-1)!.code, text, cx) ?? null),
+    indent: (state, text, cx) => base.indent?.(state.frames.at(-1)!.code, text, cx) ?? null,
     token(stream, state) {
       const frame = state.frames.at(-1)!;
       if (frame.name) {
@@ -100,10 +99,8 @@ export function interpolationParser<S>(base: StreamParser<S>, dialect: Interpola
       let verbatim = false;
       let braces = 1;
       if (dialect === "C#") {
-        // Raw `"""` strings too, interpolated or not: the clike mode does not know them.
-        const raw = text.match(/^(\$*)("{3,})/);
+        const raw = text.match(/^(\$+)("{3,})/);
         opening = raw?.[0] ?? text.match(/^(?:\$@|@\$|\$)"/)?.[0];
-        interpolate = !!opening?.includes("$");
         if (raw) {
           quote = raw[2]!;
           braces = raw[1]!.length;

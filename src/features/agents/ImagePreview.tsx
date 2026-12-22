@@ -1,13 +1,12 @@
 import type { AgentImage } from "@/bindings";
-import { formatMessage, useTx } from "@/platform/i18n";
+import { useTx } from "@/platform/i18n";
 import { autoUpdate, computePosition, flip, offset, shift } from "@floating-ui/react-dom";
 import clsx from "clsx";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { executeAction } from "@/platform/actions";
-import { IconButton, Icon, Spinner, showContextMenu } from "@/ui";
+import { IconButton, Icon, showContextMenu } from "@/ui";
 import { copyImageAction, imageSrc, type CopyImage } from "./imageActions";
-import { mobileImage, originalImage } from "./mobileImages";
 import { chipStyles } from "./ReferenceChip";
 import styles from "./ImagePreview.module.css";
 
@@ -30,19 +29,6 @@ export function ImagePreview({
   const tx = useTx();
   /** The image just copied, if any; comparing identities, a new image is never "copied". */
   const [copied, setCopied] = useState<AgentImage | null>(null);
-  const [loaded, setLoaded] = useState<{ image: AgentImage; src?: string; error?: string } | null>(null);
-  useEffect(() => {
-    if (!image || !mobileImage(image)) return;
-    let active = true;
-    void originalImage(image).then(
-      (original) => active && setLoaded({ image, src: imageSrc(original) }),
-      (error) => active && setLoaded({ image, error: String(error) }),
-    );
-    return () => {
-      active = false;
-      setLoaded(null);
-    };
-  }, [image]);
   const card = useRef<HTMLDivElement>(null);
   const reposition = useRef<(() => void) | null>(null);
   // The latest `onClose`: a re-render of the session passes a new one, which must not re-run
@@ -124,8 +110,7 @@ export function ImagePreview({
     };
   }, [image, anchor]);
   if (!image || !anchor) return null;
-  const full = loaded?.image === image ? loaded : null;
-  const src = mobileImage(image) ? full?.src : imageSrc(image);
+  const src = imageSrc(image);
   const target: CopyImage = { image, onCopied: () => setCopied(image) };
   const isCopied = copied === image;
   const name = image.name ?? tx("Image");
@@ -145,23 +130,17 @@ export function ImagePreview({
           onClick={() => void executeAction(copyImageAction.id, target)}
         />
       </div>
-      {src ? (
-        <img
-          className={styles.image}
-          src={src}
-          alt={name}
-          onLoad={() => reposition.current?.()}
-          onContextMenu={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            showContextMenu(event, [{ kind: "action", action: copyImageAction.id, arg: target }]);
-          }}
-        />
-      ) : full?.error ? (
-        <span role="alert">{formatMessage(tx("Cannot load the image: {error}"), { error: full.error })}</span>
-      ) : (
-        <Spinner />
-      )}
+      <img
+        className={styles.image}
+        src={src}
+        alt={name}
+        onLoad={() => reposition.current?.()}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          showContextMenu(event, [{ kind: "action", action: copyImageAction.id, arg: target }]);
+        }}
+      />
     </div>,
     document.body,
   );

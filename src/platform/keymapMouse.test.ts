@@ -50,7 +50,7 @@ describe("mouse shortcuts", () => {
 
   it.each([
     ["en", "Middle Click"],
-    ["zh", "鼠标中键"],
+    ["pt", "Clique do meio"],
   ])("formats middle mouse shortcuts in %s", async (locale, label) => {
     const originalLocale = useI18n.getState().locale;
     try {
@@ -82,7 +82,7 @@ describe("mouse shortcuts", () => {
 
   it.each([
     ["en", "Wheel Up", "Wheel Down"],
-    ["zh", "滚轮向上", "滚轮向下"],
+    ["pt", "Roda para cima", "Roda para baixo"],
   ])("formats wheel directions in %s", async (locale, up, down) => {
     const originalLocale = useI18n.getState().locale;
     try {

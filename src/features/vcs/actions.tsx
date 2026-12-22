@@ -151,14 +151,7 @@ import { showSyncCommitsForCurrent } from "./SyncCommitsPopup";
 import { tx } from "@/platform/i18n";
 
 import { addToIgnore } from "./ignore";
-import { ANY_SUBVERSION, gateByVcsKind, SUBVERSION } from "./vcsKind";
-import { commitArg } from "./historyActions";
-import { svnRevertRevision } from "./svnMerge";
-import { startSvnMergeFrom } from "./svnMergeFrom";
-import { showSvnProperties, svnCleanup, svnLock, svnRelocate, svnUnlock, svnUpdateFiles } from "./svn";
-import { openSvnCompareWithBranchDialog, openSvnConfigureBranchesDialog, openSvnSwitchUrlDialog } from "./svnPanels";
-import { openSvnExportDialog, openSvnRepositoryBrowser } from "./svnBrowser";
-import { openSvnUpdateOptionsDialog, svnCopyUrl, svnIgnoreNames, svnIgnoreSharedExtension } from "./svnWcOps";
+import { gateByVcsKind } from "./vcsKind";
 import { hasFileHistory, showCurrentRevision, trackFileHistory } from "./fileRevisions";
 
 const VCS = "vcsAvailable";
@@ -270,11 +263,8 @@ function changedPaths(arg: unknown): string[] {
 }
 
 function unstagedRollbackFiles(arg: unknown) {
-  const explicit = argPaths(arg);
-  // Unstaged Changes rows exist under View Options › Group By Staging State without the
-  // staging area, and their menu action names its paths (#11265).
-  if (!stagingAreaOn() && !(useCommit.getState().groupByStaging && explicit?.length)) return [];
-  const paths = explicit ?? (commitWindowFocused() ? useCommit.getState().unstagedSelection : []);
+  if (!stagingAreaOn()) return [];
+  const paths = argPaths(arg) ?? (commitWindowFocused() ? useCommit.getState().unstagedSelection : []);
   return [...new Set(paths)].flatMap((path) => {
     const file = statusOf(path);
     return file && canRestoreUnstaged(file) ? [file] : [];
@@ -902,21 +892,13 @@ export function registerVcsActions(): () => void {
         // nothing rollbackable (unversioned files, stale paths), the checked changes are
         // instead — as IDEA's toolbar Rollback acts on the checked changes there.
         const focused = commitWindowFocused();
-        if (focused && !explicit?.length) {
-          const { unstagedSelection, selection, groupByStaging } = useCommit.getState();
-          if (stagingAreaOn()) {
-            // A working copy's rows (no index, no unstaged side) roll back whole, as the toolbar's.
-            const others = unstagedSelection.length ? [] : selection.filter((path) => !hasIndex(path));
-            if (others.length) return showRollbackDialog(rollbackCandidates(others));
-            void executeAction(ROLLBACK_UNSTAGED, unstagedSelection);
-            return;
-          }
-          // Grouping by staging state without the staging area still tells an Unstaged Changes
-          // row from a Staged Changes one: roll back only its working side (#11265).
-          if (groupByStaging && unstagedSelection.length) {
-            void executeAction(ROLLBACK_UNSTAGED, unstagedSelection);
-            return;
-          }
+        if (focused && stagingAreaOn() && !explicit?.length) {
+          const { unstagedSelection, selection } = useCommit.getState();
+          // A working copy's rows (no index, no unstaged side) roll back whole, as the toolbar's.
+          const others = unstagedSelection.length ? [] : selection.filter((path) => !hasIndex(path));
+          if (others.length) return showRollbackDialog(rollbackCandidates(others));
+          void executeAction(ROLLBACK_UNSTAGED, unstagedSelection);
+          return;
         }
         const sel = useCommit.getState().selection;
         const fromSel = focused && sel.length ? rollbackCandidates(sel) : null;
@@ -977,18 +959,13 @@ export function registerVcsActions(): () => void {
         // Several selected changed files (a changelist node) open as one diff chain,
         // as the modal interface does; a path that the tree lists once keeps its group.
         if (targets.length > 1 && targets.every((t) => typeof t !== "string")) {
-          // Next File steps through the chain in a preview tab: start in that same slot
-          // (#11358), like a single file's Show Diff below.
-          await openVcsDiff(
-            {
-              ...withChain(
-                targets.map((t) => taggedDiff(tree, t)),
-                0,
-              ),
-              line,
-            },
-            { preview: true },
-          );
+          await openVcsDiff({
+            ...withChain(
+              targets.map((t) => taggedDiff(tree, t)),
+              0,
+            ),
+            line,
+          });
           return;
         }
         for (const target of targets.slice(0, 5)) {
@@ -1386,208 +1363,6 @@ export function registerVcsActions(): () => void {
       keywords: ["ignore", "unversioned", "exclude"],
       run: ({ arg, ctx }) => addToIgnore(focusedPaths(arg, ctx), destination),
     })),
-    {
-      id: "svn.merge",
-      title: "Merge From…",
-      category: "Subversion",
-      when: `${VCS} && ${SUBVERSION}`,
-      visibleWhen: SUBVERSION,
-      keywords: ["svn", "reintegrate", "eligible"],
-      run: ({ arg }) => {
-        const root = rootOfKind(operationRepo(arg), "subversion");
-        if (root) void startSvnMergeFrom(root);
-      },
-    },
-    {
-      id: "svn.revertRevision",
-      title: "Reverse Merge Revision",
-      category: "Subversion",
-      when: `${VCS} && ${SUBVERSION}`,
-      visibleWhen: SUBVERSION,
-      keywords: ["svn", "undo commit", "revert revision"],
-      run: ({ arg }) => {
-        const raw =
-          arg && typeof arg === "object" && "kind" in arg && arg.kind === "file-history-commit" && "commit" in arg
-            ? (arg as { commit: unknown }).commit
-            : arg;
-        const c = commitArg(raw);
-        if (!c) return;
-        const repo = rootOfKind(commitRepo(c) ?? operationRepo(arg), "subversion");
-        void svnRevertRevision(repo, c.id);
-      },
-    },
-    {
-      id: "svn.updateFiles",
-      title: "Update Files",
-      category: "Subversion",
-      when: `${VCS} && ${SUBVERSION}`,
-      visibleWhen: SUBVERSION,
-      keywords: ["svn update", "file", "directory", "folder"],
-      run: ({ arg, ctx }) => svnUpdateFiles(focusedPaths(arg, ctx)),
-    },
-    {
-      id: "svn.browseRepository",
-      title: "Browse Subversion Repository…",
-      category: "Subversion",
-      keywords: ["svn", "repository", "browser", "remote"],
-      run: ({ arg }) => {
-        const root = rootOfKind(operationRepo(arg), "subversion");
-        if (!root) {
-          openSvnRepositoryBrowser();
-          return;
-        }
-        void call(commands.svnRepositoryInfo(root))
-          .then((info) => openSvnRepositoryBrowser(info.rootUrl || info.url))
-          .catch(() => openSvnRepositoryBrowser());
-      },
-    },
-    {
-      id: "svn.export",
-      title: "Export from Subversion…",
-      category: "Subversion",
-      keywords: ["svn", "export", "unversioned"],
-      run: ({ arg }) => {
-        const root = rootOfKind(operationRepo(arg), "subversion");
-        openSvnExportDialog(root ?? undefined);
-      },
-    },
-    {
-      id: "svn.switchUrl",
-      title: "Switch to URL…",
-      category: "Subversion",
-      when: `${VCS} && ${SUBVERSION}`,
-      visibleWhen: SUBVERSION,
-      keywords: ["svn", "switch", "branch", "url"],
-      run: ({ arg }) => openSvnSwitchUrlDialog(rootOfKind(operationRepo(arg), "subversion")),
-    },
-    {
-      id: "svn.compareWithBranch",
-      title: "Compare with Branch…",
-      category: "Subversion",
-      when: `${VCS} && ${SUBVERSION}`,
-      visibleWhen: SUBVERSION,
-      keywords: ["svn", "compare", "diff", "branch"],
-      run: ({ arg, ctx }) => {
-        const targetPath = focusedPaths(arg, ctx)[0] ?? null;
-        openSvnCompareWithBranchDialog(rootOfKind(operationRepo(arg), "subversion"), targetPath);
-      },
-    },
-    {
-      id: "svn.configureBranches",
-      title: "Configure Branches…",
-      category: "Subversion",
-      when: `${VCS} && ${SUBVERSION}`,
-      visibleWhen: SUBVERSION,
-      keywords: ["svn", "branches", "trunk", "tags"],
-      run: ({ arg }) => openSvnConfigureBranchesDialog(rootOfKind(operationRepo(arg), "subversion")),
-    },
-    {
-      // Version Control › Show Tool Window Tab › Show Working Copies (`Svn.Show.Working.Copies`).
-      id: "svn.showWorkingCopies",
-      title: "Show Working Copies",
-      category: "Subversion",
-      when: `${VCS} && ${ANY_SUBVERSION}`,
-      visibleWhen: ANY_SUBVERSION,
-      keywords: ["svn", "working copies information"],
-      run: () => {
-        selectGitTab("svnInfo");
-        showGitWindow();
-      },
-    },
-    {
-      id: "svn.cleanup",
-      title: "Cleanup",
-      category: "Subversion",
-      when: `${VCS} && ${SUBVERSION}`,
-      visibleWhen: SUBVERSION,
-      keywords: ["svn", "working copy locked"],
-      run: ({ arg }) => void svnCleanup(rootOfKind(operationRepo(arg), "subversion")),
-    },
-    {
-      id: "svn.lock",
-      title: "Lock…",
-      category: "Subversion",
-      when: `${VCS} && ${SUBVERSION}`,
-      visibleWhen: SUBVERSION,
-      keywords: ["svn", "needs-lock"],
-      run: ({ arg, ctx }) => void svnLock(focusedPaths(arg, ctx)),
-    },
-    {
-      id: "svn.unlock",
-      title: "Unlock",
-      category: "Subversion",
-      when: `${VCS} && ${SUBVERSION}`,
-      visibleWhen: SUBVERSION,
-      keywords: ["svn"],
-      run: ({ arg, ctx }) => void svnUnlock(focusedPaths(arg, ctx)),
-    },
-    {
-      id: "svn.relocate",
-      title: "Relocate…",
-      category: "Subversion",
-      when: `${VCS} && ${SUBVERSION}`,
-      visibleWhen: SUBVERSION,
-      keywords: ["svn", "repository url"],
-      run: ({ arg }) => void svnRelocate(rootOfKind(operationRepo(arg), "subversion")),
-    },
-    {
-      id: "svn.properties",
-      title: "Properties…",
-      category: "Subversion",
-      when: `${VCS} && ${SUBVERSION}`,
-      visibleWhen: SUBVERSION,
-      keywords: ["svn", "svn:ignore", "svn:needs-lock", "propset"],
-      run: ({ arg, ctx }) => {
-        const [path] = focusedPaths(arg, ctx);
-        if (path) showSvnProperties(path);
-      },
-    },
-    {
-      id: "svn.updateOptions",
-      title: "Update Directory…",
-      category: "Subversion",
-      when: `${VCS} && ${SUBVERSION}`,
-      visibleWhen: SUBVERSION,
-      keywords: ["svn", "update", "depth", "revision"],
-      run: ({ arg, ctx }) => {
-        const paths = focusedPaths(arg, ctx);
-        openSvnUpdateOptionsDialog(rootOfKind(operationRepo(arg), "subversion"), paths);
-      },
-    },
-    {
-      id: "svn.copyUrl",
-      title: "Copy URL",
-      category: "Subversion",
-      when: `${VCS} && ${SUBVERSION}`,
-      visibleWhen: SUBVERSION,
-      keywords: ["svn", "url", "clipboard"],
-      run: ({ arg, ctx }) => {
-        const [path] = focusedPaths(arg, ctx);
-        if (path) void svnCopyUrl(path);
-      },
-    },
-    {
-      id: "svn.ignoreName",
-      title: "Ignore in svn:ignore",
-      category: "Subversion",
-      when: `${VCS} && ${SUBVERSION}`,
-      visibleWhen: SUBVERSION,
-      keywords: ["svn", "svn:ignore", "ignore"],
-      run: ({ arg, ctx }) => {
-        void svnIgnoreNames(focusedPaths(arg, ctx));
-      },
-    },
-    {
-      id: "svn.ignoreExtension",
-      title: "Ignore Extension in svn:ignore",
-      category: "Subversion",
-      when: `${VCS} && ${SUBVERSION}`,
-      visibleWhen: SUBVERSION,
-      keywords: ["svn", "svn:ignore", "extension"],
-      run: ({ arg, ctx }) => {
-        void svnIgnoreSharedExtension(focusedPaths(arg, ctx));
-      },
-    },
     {
       id: "vcs.addToVcs",
       title: "Add to VCS",

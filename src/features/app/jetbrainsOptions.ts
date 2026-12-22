@@ -1,6 +1,6 @@
 /**
  * JetBrains option names (as the IDE writes them to `options/editor.xml` and
- * `codestyles/*.xml`) and the OpenIDEA settings of the same meaning. Each entry
+ * `codestyles/*.xml`) and the OpenData settings of the same meaning. Each entry
  * carries the label the option has in Settings, for the import confirmation.
  */
 
@@ -60,7 +60,6 @@ export const CODE_INSIGHT_FLAGS: Record<string, Mapped> = {
     "Surround selection on typing quote or brace",
   ],
   TAB_EXITS_BRACKETS_AND_QUOTES: ["editor.smartKeys.tabOutOfPair", "Jump outside closing bracket/quote with Tab"],
-  REFORMAT_BLOCK_ON_RBRACE: ["editor.smartKeys.reformatBlockOnTypingBrace", "Reformat block on typing '}'"],
   SMART_INDENT_ON_ENTER: ["editor.smartKeys.smartIndent", "Smart indent"],
   JAVADOC_STUB_ON_ENTER: ["editor.smartKeys.insertDocStub", "Insert documentation comment stub"],
   HIGHLIGHT_IDENTIFIER_UNDER_CARET: ["editor.codeEditing.highlightUsages", "Usages of element at caret"],

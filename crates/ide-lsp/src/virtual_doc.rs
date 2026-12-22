@@ -153,29 +153,6 @@ pub fn title(uri: &str, decompiled: bool) -> String {
     }
 }
 
-/// The archive a `jdt://` class is compiled in; the `jrt-fs.jar` of its JDK for a module's class.
-pub(crate) fn jdt_archive(uri: &str) -> Option<String> {
-    let query = uri.split_once('?').map(|(_, q)| q).unwrap_or("");
-    let query = percent_decode_str(query).decode_utf8_lossy();
-    query
-        .split_once('/')
-        .map(|(_, rest)| rest.replace('\\', ""))
-        .and_then(|rest| rest.split(['<', '(', '`', '=']).next().map(str::to_owned))
-        .filter(|p| p.ends_with(".jar") || p.ends_with(".jmod"))
-}
-
-/// Whether two `jdt://` URIs show the same library source. Every project of the workspace has
-/// URIs of its own for the classes of its libraries, and so do the nested classes of a source.
-pub(crate) fn same_jdt_source(a: &str, b: &str) -> bool {
-    let source = |uri: &str| uri.split_once('?').map(|(source, _)| source.to_owned());
-    scheme(a) == "jdt"
-        && scheme(b) == "jdt"
-        && source(a).is_some()
-        && source(a) == source(b)
-        && jdt_archive(a).is_some()
-        && jdt_archive(a) == jdt_archive(b)
-}
-
 /// Where the document comes from, e.g. the jar path of a `jdt://` class.
 pub fn description(uri: &str) -> Option<String> {
     if scheme(uri) == "jar" {
@@ -187,7 +164,13 @@ pub fn description(uri: &str) -> Option<String> {
     let segs = segments(uri);
     // jdt://contents/<jar or module>/<package>/<Class.class>?=<project>/<escaped jar path><package(Class.class
     let container = segs.get(1).cloned();
-    let jar = jdt_archive(uri);
+    let query = uri.split_once('?').map(|(_, q)| q).unwrap_or("");
+    let query = percent_decode_str(query).decode_utf8_lossy();
+    let jar = query
+        .split_once('/')
+        .map(|(_, rest)| rest.replace('\\', ""))
+        .and_then(|rest| rest.split(['<', '(', '`', '=']).next().map(str::to_owned))
+        .filter(|p| p.ends_with(".jar") || p.ends_with(".jmod"));
     let package = segs.get(2).filter(|_| segs.len() >= 4).cloned();
     match (jar, container) {
         (Some(jar), _) if jar.ends_with("jrt-fs.jar") => segs.get(1).cloned(),
@@ -227,132 +210,11 @@ pub(crate) fn archive_modified(uri: &str) -> Option<ArchiveStamp> {
     Some(ArchiveStamp { archive: modified(&archive)?, sources })
 }
 
-/// Whether `uri` is jdtls' class `package.name`, in any archive.
-pub(crate) fn matches_class_name(uri: &str, package: &str, name: &str) -> bool {
-    let segs = segments(uri);
-    scheme(uri) == "jdt"
-        && (package.is_empty() && segs.len() == 3 || segs.get(2).is_some_and(|s| s == package))
-        && segs.last().is_some_and(|s| s == &format!("{name}.class") || s == &format!("{name}.java"))
-}
-
-/// Check both the package and actual archive, so duplicate type names never pick another jar.
-pub(crate) fn matches_class(uri: &str, jar: &std::path::Path, package: &str, name: &str) -> bool {
-    matches_class_name(uri, package, name)
-        && jdt_archive(uri).is_some_and(|p| {
-            let path = std::path::Path::new(&p);
-            path == jar
-                || ide_core::canonicalize(path).ok().zip(ide_core::canonicalize(jar).ok()).is_some_and(|(a, b)| a == b)
-        })
-}
-
-/// jdtls' document for class `package.name` of archive `jar` among `uris`. With `any_archive`,
-/// when the caller names the archive by another path than the Java model does (a copy another
-/// server made of a `system`-scope jar, say), the one class of that name in the model; with
-/// several, none rather than another jar's. A JDK's class has no rival: another JDK's is the same API.
-pub(crate) fn pick_class(
-    uris: impl IntoIterator<Item = String>,
-    jar: &std::path::Path,
-    package: &str,
-    name: &str,
-    any_archive: bool,
-) -> Option<String> {
-    let mut named: Vec<String> = uris.into_iter().filter(|uri| matches_class_name(uri, package, name)).collect();
-    // The symbols of nested classes lead to the same source under URIs of their own. Navigation
-    // uses the class's: with another one it would open in a second tab.
-    let handle = format!("({name}.class");
-    named.sort_by_key(|uri| !percent_decode_str(uri).decode_utf8_lossy().ends_with(&handle));
-    if let Some(uri) = named.iter().find(|uri| matches_class(uri, jar, package, name)) {
-        return Some(uri.clone());
-    }
-    let is_jdk = |p: &std::path::Path| p.ends_with("jrt-fs.jar") || p.ends_with("rt.jar");
-    match named.as_slice() {
-        _ if !any_archive => None,
-        [only] => Some(only.clone()),
-        several if is_jdk(jar) => {
-            several.iter().find(|uri| jdt_archive(uri).is_some_and(|p| is_jdk(p.as_ref()))).cloned()
-        }
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const JDT: &str = "jdt://contents/spring-boot-4.1.1.jar/org.springframework.boot/SpringApplication.class?=spring-demo/%5C/Users%5C/me%5C/.m2%5C/repository%5C/spring-boot-4.1.1.jar%3Corg.springframework.boot%28SpringApplication.class";
-
-    #[test]
-    fn picks_the_class_of_the_archive_or_the_only_one_of_that_name() {
-        let jdt = |jar: &str, file: &str| {
-            format!(
-                "jdt://contents/{file}/org.springframework.boot/SpringApplication.class?=demo/%5C/repo%5C/{jar}%3Corg.springframework.boot%28SpringApplication.class"
-            )
-        };
-        let (a, b) = (jdt("a.jar", "a.jar"), jdt("b.jar", "b.jar"));
-        let pick = |uris: &[&String], jar: &str| {
-            pick_class(
-                uris.iter().map(|u| (*u).clone()),
-                std::path::Path::new(jar),
-                "org.springframework.boot",
-                "SpringApplication",
-                true,
-            )
-        };
-        assert_eq!(pick(&[&a, &b], "/repo/b.jar"), Some(b.clone()));
-        // Another path for the archive: the only class of that name.
-        assert_eq!(pick(&[&a], "/elsewhere/copy.jar"), Some(a.clone()));
-        // Two candidates and neither archive matches: none rather than a guess.
-        assert_eq!(pick(&[&a, &b], "/elsewhere/copy.jar"), None);
-        let other = JDT.replace("SpringApplication.class", "Banner.class");
-        assert_eq!(pick(&[&other], "/elsewhere/copy.jar"), None);
-        // Strict: only the named archive.
-        let strict = pick_class(
-            [a.clone()],
-            std::path::Path::new("/elsewhere/copy.jar"),
-            "org.springframework.boot",
-            "SpringApplication",
-            false,
-        );
-        assert_eq!(strict, None);
-    }
-
-    #[test]
-    fn a_library_source_is_the_same_in_every_project_of_the_workspace() {
-        let uri = |source: &str, project: &str, jar: &str, class: &str| {
-            format!("jdt://contents/{source}?={project}/C:%5C/{jar}%60java.base=/a=/b=/%3Cp%28{class}.class")
-        };
-        let list = uri("java.base/java.util/List.java", "app", "jdk%5C/lib%5C/jrt-fs.jar", "List");
-        for (other, same) in [
-            (uri("java.base/java.util/List.java", "core", "jdk%5C/lib%5C/jrt-fs.jar", "List"), true),
-            (uri("java.base/java.util/List.java", "core", "jdk%5C/lib%5C/jrt-fs.jar", "List$Nested"), true),
-            (uri("java.base/java.util/List.java", "core", "jdk8%5C/lib%5C/jrt-fs.jar", "List"), false),
-            (uri("java.base/java.util/Map.java", "app", "jdk%5C/lib%5C/jrt-fs.jar", "Map"), false),
-        ] {
-            assert_eq!(same_jdt_source(&list, &other), same, "{other}");
-        }
-    }
-
-    #[test]
-    fn picks_the_class_itself_before_its_nested_classes() {
-        let jdt = |class: &str| {
-            format!("jdt://contents/a.jar/p/Lib.java?=demo/%5C/repo%5C/a.jar=/true=/%3Cp%28{class}.class")
-        };
-        let uris = [jdt("Lib$Nested"), jdt("Lib")];
-        let jar = std::path::Path::new("/repo/a.jar");
-        assert_eq!(pick_class(uris.clone(), jar, "p", "Lib", false), Some(uris[1].clone()));
-    }
-
-    #[test]
-    fn picks_a_jdk_class_by_the_jdk_of_its_module() {
-        let string = "jdt://contents/java.base/java.lang/String.class?=p/%5C/jdk%5C/lib%5C/jrt-fs.jar%60java.base=x<java.lang(String.class";
-        assert!(matches_class(string, std::path::Path::new("/jdk/lib/jrt-fs.jar"), "java.lang", "String"));
-        let other = std::path::Path::new("/other/lib/jrt-fs.jar");
-        assert!(!matches_class(string, other, "java.lang", "String"));
-        // Another JDK's class will do when asked for, also with one URI per project.
-        let uris = || [string.to_owned(), string.replace("?=p/", "?=q/")];
-        assert_eq!(pick_class(uris(), other, "java.lang", "String", false), None);
-        assert_eq!(pick_class(uris(), other, "java.lang", "String", true).as_deref(), Some(string));
-    }
 
     #[test]
     fn class_stubs_in_java_or_kotlin() {
@@ -458,30 +320,6 @@ mod tests {
 
     #[test]
     fn jdt_description() {
-        assert!(matches_class(
-            JDT,
-            std::path::Path::new("/Users/me/.m2/repository/spring-boot-4.1.1.jar"),
-            "org.springframework.boot",
-            "SpringApplication"
-        ));
-        assert!(!matches_class(
-            JDT,
-            std::path::Path::new("/elsewhere/spring-boot-4.1.1.jar"),
-            "org.springframework.boot",
-            "SpringApplication"
-        ));
-        assert!(!matches_class(
-            JDT,
-            std::path::Path::new("/Users/me/.m2/repository/spring-boot-4.1.1.jar"),
-            "other.package",
-            "SpringApplication"
-        ));
-        assert!(matches_class(
-            "jdt://contents/a.jar//C.java?=p/%5C/m2%5C/a.jar%3C%28C.class",
-            std::path::Path::new("/m2/a.jar"),
-            "",
-            "C"
-        ));
         assert_eq!(description(JDT).as_deref(), Some("/Users/me/.m2/repository/spring-boot-4.1.1.jar"));
         assert_eq!(
             description(

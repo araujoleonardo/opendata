@@ -696,7 +696,7 @@ export function AutomationInspector(props: AutomationInspectorProps) {
                   <div
                     key={run.id}
                     data-testid={`inspector-run-${run.id}`}
-                    className={styles.row}
+                    className={clsx(styles.row, styles.inspectorRunRow)}
                     onClick={() => onOpenRun(run)}
                   >
                     <div className={styles.rowLeading}>

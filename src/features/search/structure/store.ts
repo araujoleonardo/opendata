@@ -152,10 +152,9 @@ export function releaseInheritedMembers() {
   inheritedRequest = null;
 }
 
-async function loadFlutter(doc: number, language: string) {
+async function loadFlutter(_doc: number, _language: string) {
   const my = ++flutterSeq;
-  const flutter = language === "dart" ? await call(commands.docFlutterOutline(doc)).catch(() => null) : null;
-  if (my === flutterSeq) useOutline.setState({ flutter });
+  if (my === flutterSeq) useOutline.setState({ flutter: null });
 }
 
 async function load(doc: number, path: string, language: string) {

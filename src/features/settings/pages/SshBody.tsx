@@ -1,6 +1,6 @@
 /**
  * Tools › SSH Configurations: the app-wide SSH hosts used by data source tunnels,
- * deployment servers, run targets and Tools › Start SSH Session.
+ * run targets and Tools › Start SSH Session.
  */
 import { useEffect, useId, useRef, useState } from "react";
 import clsx from "clsx";
@@ -16,7 +16,6 @@ import {
 import { Button, Checkbox, IconButton, Input, type SelectOption, T } from "@/ui";
 import { Row, Section, Select } from "../components/Form";
 import { useSetting } from "../components/context";
-import { SshFolderDialog } from "../components/SshFolderDialog";
 import { stageSshSecret, useSettingsDialog } from "../model/staging";
 import { parseSshPort, sshTestRemedy, type SshTestRemedy } from "./sshConnection";
 import styles from "./Workflow.module.css";
@@ -38,11 +37,13 @@ function Field({
   value,
   onChange,
   placeholder,
+  mono,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
+  mono?: boolean;
 }) {
   const id = useId();
   const tx = useTx();
@@ -50,6 +51,7 @@ function Field({
     <Row label={label} htmlFor={id} className={styles.alignedRow}>
       <Input
         id={id}
+        mono={mono}
         className={styles.wide}
         value={value}
         placeholder={placeholder && tx(placeholder)}
@@ -124,61 +126,6 @@ function KeyFileRow({ value, onChange }: { value: string; onChange: (v: string) 
           onClick={() => void browse()}
         />
       </span>
-    </Row>
-  );
-}
-
-/** Whether `a` and `b` connect the same way: the fields `SshManager::set_configs` compares. */
-function sameConnection(a: SshConfigValid, b: SshConfigValid) {
-  return a.host === b.host && a.port === b.port && a.user === b.user && a.auth === b.auth && a.keyFile === b.keyFile;
-}
-
-function SshStartDirectoryRow({ config, onChange }: { config: SshConfigValid; onChange: (v: string) => void }) {
-  const id = useId();
-  const tx = useTx();
-  const [browsing, setBrowsing] = useState(false);
-  const applied = useSettingsDialog((s) => {
-    const saved = s.globalBase.ssh.configs.find((c) => c.id === config.id);
-    return (
-      !!saved &&
-      sameConnection(saved, config) &&
-      saved.saveSecret === config.saveSecret &&
-      s.stagedSecrets[config.id] === undefined
-    );
-  });
-  return (
-    <Row label="Start directory" htmlFor={id} className={styles.alignedRow}>
-      <span className={styles.inlineRow}>
-        <Input
-          id={id}
-          mono
-          className={styles.wide}
-          value={config.startDirectory}
-          placeholder={tx("Home directory")}
-          onChange={(e) => onChange(e.target.value)}
-        />
-        <IconButton
-          icon="folder-open"
-          size="small"
-          title={applied ? "Browse…" : "Apply the changes first."}
-          aria-label="Browse"
-          disabled={!isTauri() || !config.host.trim() || !applied}
-          onClick={() => setBrowsing(true)}
-        />
-      </span>
-      {browsing && (
-        <SshFolderDialog
-          title="Choose Remote Folder"
-          sshConfig={config.id}
-          saveSecret={config.saveSecret}
-          initial={config.startDirectory.trim()}
-          onClose={() => setBrowsing(false)}
-          onChoose={(path) => {
-            setBrowsing(false);
-            onChange(path);
-          }}
-        />
-      )}
     </Row>
   );
 }
@@ -330,7 +277,13 @@ function SshConfigForm({
           label={config.auth === "password" ? "Save password" : "Save passphrase"}
         />
       )}
-      <SshStartDirectoryRow config={config} onChange={(startDirectory) => update({ startDirectory })} />
+      <Field
+        label="Start directory"
+        value={config.startDirectory}
+        onChange={(startDirectory) => update({ startDirectory })}
+        placeholder="Home directory"
+        mono
+      />
       <TestConnection config={config} secret={secret} focusSecret={() => secretInput.current?.focus()} />
     </Section>
   );
@@ -405,7 +358,7 @@ export function SshConfigsEditor() {
       <div className={styles.note}>
         <T>
           {
-            "SSH configurations are shared by all projects: data source tunnels, deployment servers, run targets and Tools › Start SSH Session connect with them."
+            "SSH configurations are shared by all projects: data source tunnels, run targets and Tools › Start SSH Session connect with them."
           }
         </T>
       </div>

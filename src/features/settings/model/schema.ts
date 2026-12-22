@@ -4,9 +4,8 @@
  * so `validateSettings` never throws — anything unknown or malformed falls
  * back to the default (mirrors `ide-core::settings` defaults).
  */
-import { AGENT_IDLE_RELEASE_LIMITS, DEFAULT_AGENT_SETTINGS } from "@/platform/agentSettings";
+import { DEFAULT_AGENT_SETTINGS } from "@/platform/agentSettings";
 import { DEFAULT_FILE_COLORS, validateFileColors, type FileColorSettings } from "@/platform/fileColors";
-import { validateQuickLists, type QuickListValid } from "../quickLists";
 import { validateScopes, type NamedScope } from "@/platform/scopes";
 import { validateCMake, validateToolchains, type ToolchainValid } from "@/platform/cmakeSettings";
 import { SUPPORTED_LOCALES, type Locale } from "@/platform/i18n";
@@ -49,16 +48,6 @@ import {
   type NotificationsValid,
 } from "./behaviorSchema";
 import { isThemeChoiceId, type ThemeChoiceId } from "@/platform/themes";
-import { DEFAULT_REMOTE_IDLE_MINUTES, validRemoteIdleMinutes } from "@/platform/remoteIdle";
-import {
-  COLOR_MAPPINGS,
-  COLOR_MAPPING_SCOPES,
-  DEFAULT_COLOR_BOOLEAN_COLUMNS,
-  DEFAULT_COLOR_MAPPING,
-  DEFAULT_COLOR_MAPPING_SCOPE,
-  type ColorMapping,
-  type ColorMappingScope,
-} from "@/platform/tableColorMapping";
 import { validateSqlDialectSettings } from "@/platform/sqlDialectSettings";
 
 /** Agents › IDE MCP Server › Port: its default (`ide-core::settings::DEFAULT_MCP_PORT`) and range. */
@@ -68,7 +57,6 @@ export const MCP_PORT_LIMITS = { min: 1, max: 65535 };
 export const MCP_BACKGROUND_IDLE_LIMITS = { min: 0, max: 1440 };
 export const MCP_BACKGROUND_PROJECT_LIMITS = { min: 1, max: 32 };
 export const MCP_BACKGROUND_MODES = ["off", "trusted", "listed"] as const;
-export const MCP_TOOL_PROFILES = ["all", "ideOnly"] as const;
 /** Agents › IDE MCP Server › Listen address: its default (`ide-core::settings::DEFAULT_MCP_ADDRESS`). */
 export const DEFAULT_MCP_ADDRESS = "127.0.0.1";
 
@@ -109,20 +97,26 @@ export interface ValidSettings extends WorkflowSettings {
   /** Languages & Frameworks › JSON Schema Mappings. */
   jsonSchemas: JsonSchemaMappingValid[];
   fileColors: FileColorSettings;
-  /** Appearance & Behavior › Quick Lists (global). */
-  quickLists: QuickListValid[];
-  /** Database › Data Editor and Viewer and Query Execution. */
+  /** Database › Query Execution, Data Editor and Viewer, CSV Formats, Other. */
   database: ReturnType<typeof validateSqlDialectSettings> & {
-    /** Data grids shade every second row (IDEA's Data Editor and Viewer › Alternate row colors). */
-    alternateRowColors: boolean;
-    /** Data grids shade numeric cells by value (IDEA's Table Color Mapping). */
-    tableColorMapping: ColorMapping;
-    /** The range a value is placed in for Table Color Mapping. */
-    tableColorMappingScope: ColorMappingScope;
-    /** Table Color Mapping also shades the cells of boolean columns (IDEA's Color Boolean Columns). */
-    colorBooleanColumns: boolean;
     inEditorResults: boolean;
+    openResultsInNewTab: boolean;
     outputDestination: "databaseOutput" | "services";
+    executeScope: "statement" | "all" | "ask";
+    confirmUnsafeQueries: boolean;
+    queryTimeoutSec: number;
+    maxResultTabs: number;
+    pageSize: number;
+    nullText: string;
+    submitImmediately: boolean;
+    sortViaOrderBy: boolean;
+    csvDelimiter: string;
+    csvFirstRowHeader: boolean;
+    csvQuoteValues: "whenNeeded" | "always" | "never";
+    csvNullText: string;
+    historyLimit: number;
+    autoIntrospectHours: number;
+    openDefaultWorkspaceOnStartup: boolean;
     resolutionScopes: Array<{ path: string; dataSource: string; schema: string }>;
   };
   general: {
@@ -172,15 +166,6 @@ export interface ValidSettings extends WorkflowSettings {
   notifications: NotificationsValid;
   /** System Settings › HTTP Proxy (global). */
   proxy: ProxySettingsValid;
-  remoteDevelopment: { idleTimeoutMinutes: number };
-  /** Tools › Web Server (global). Empty username: `user`; no port/host: 8080 on 127.0.0.1. */
-  webServer: {
-    username: string;
-    password: string;
-    token: string;
-    port: number | null;
-    host: string | null;
-  };
   /**
    * Tools › Download sources: a mirror prefix for the installer's release downloads. System
    * Settings › Updates: the daily check for language server updates and their automatic download.
@@ -192,8 +177,6 @@ export interface ValidSettings extends WorkflowSettings {
     autoCheckUpdates: boolean;
     autoDownloadUpdates: boolean;
   };
-  /** Tools › Mobile Pairing: the relay servers phones pair through. */
-  mobile: { relayUrls: string };
   /** Settings Sync (global): the repository and the categories that sync. */
   settingsSync: SettingsSyncValid;
   languages: LanguagesValid;
@@ -233,10 +216,6 @@ export interface ValidSettings extends WorkflowSettings {
     backgroundProjectLimit: number;
     /** Exposed IDE Tools turned off: neither listed to clients nor run. */
     disabledTools: string[];
-    /** Built-in tool preset exposed before per-tool `disabledTools` overrides. */
-    toolProfile: (typeof MCP_TOOL_PROFILES)[number];
-    /** Hide optional tool groups whose backing features are absent from the project. */
-    contextualTools: boolean;
   };
 }
 
@@ -270,7 +249,6 @@ type SettingsSyncValid = NonNullable<Settings["settingsSync"]>;
 const DEFAULT_SETTINGS_SYNC: SettingsSyncValid = {
   backend: "git",
   repository: "",
-  repositoryFolder: "",
   webdavUrl: "",
   webdavUsername: "",
   webdavPassword: "",
@@ -290,14 +268,25 @@ export const DEFAULT_SETTINGS: ValidSettings = {
   scopes: [],
   jsonSchemas: [],
   fileColors: DEFAULT_FILE_COLORS,
-  quickLists: [],
   database: {
-    alternateRowColors: false,
-    tableColorMapping: DEFAULT_COLOR_MAPPING,
-    tableColorMappingScope: DEFAULT_COLOR_MAPPING_SCOPE,
-    colorBooleanColumns: DEFAULT_COLOR_BOOLEAN_COLUMNS,
     inEditorResults: false,
+    openResultsInNewTab: false,
     outputDestination: "databaseOutput",
+    executeScope: "statement",
+    confirmUnsafeQueries: true,
+    queryTimeoutSec: 0,
+    maxResultTabs: 12,
+    pageSize: 500,
+    nullText: "NULL",
+    submitImmediately: false,
+    sortViaOrderBy: true,
+    csvDelimiter: ",",
+    csvFirstRowHeader: true,
+    csvQuoteValues: "whenNeeded",
+    csvNullText: "",
+    historyLimit: 500,
+    autoIntrospectHours: 24,
+    openDefaultWorkspaceOnStartup: false,
     resolutionScopes: [],
     ...validateSqlDialectSettings(undefined),
   },
@@ -341,7 +330,6 @@ export const DEFAULT_SETTINGS: ValidSettings = {
   customKeymaps: {},
   notifications: DEFAULT_NOTIFICATIONS,
   proxy: DEFAULT_PROXY,
-  remoteDevelopment: { idleTimeoutMinutes: DEFAULT_REMOTE_IDLE_MINUTES },
   toolDownloads: {
     githubMirror: "",
     configuredRegistriesOnly: false,
@@ -349,7 +337,6 @@ export const DEFAULT_SETTINGS: ValidSettings = {
     autoCheckUpdates: true,
     autoDownloadUpdates: false,
   },
-  mobile: { relayUrls: "https://122.51.164.233" },
   settingsSync: DEFAULT_SETTINGS_SYNC,
   languages: DEFAULT_LANGUAGES,
   cmake: {},
@@ -374,10 +361,7 @@ export const DEFAULT_SETTINGS: ValidSettings = {
     backgroundIdleMinutes: 30,
     backgroundProjectLimit: 8,
     disabledTools: [],
-    toolProfile: "all",
-    contextualTools: false,
   },
-  webServer: { username: "", password: "", token: "", port: null, host: null },
   ...DEFAULT_WORKFLOW,
 };
 
@@ -403,11 +387,6 @@ const stringMap = (v: unknown): Record<string, string> =>
 /** Agent id → option id → value, keeping only string values. */
 function agentDefaults(v: unknown): Record<string, Record<string, string>> {
   return Object.fromEntries(Object.entries(obj(v)).map(([agent, options]) => [agent, stringMap(options)]));
-}
-
-/** Agent id → model IDs typed in for it. */
-function agentCustomModels(v: unknown): Record<string, string[]> {
-  return Object.fromEntries(Object.entries(obj(v)).map(([agent, models]) => [agent, stringList(models)]));
 }
 
 function agentMcpServers(v: unknown): Required<AgentSettings>["mcpServers"] {
@@ -589,20 +568,43 @@ export function validateSettings(raw: Settings | unknown): ValidSettings {
     scopes: validateScopes(root.scopes),
     jsonSchemas: validateJsonSchemas(root.jsonSchemas),
     fileColors: validateFileColors(root.fileColors),
-    quickLists: validateQuickLists(root.quickLists),
     database: {
       ...validateSqlDialectSettings(root.database),
-      alternateRowColors: bool(obj(root.database).alternateRowColors, d.database.alternateRowColors),
-      tableColorMapping: oneOf(obj(root.database).tableColorMapping, COLOR_MAPPINGS, d.database.tableColorMapping),
-      tableColorMappingScope: oneOf(
-        obj(root.database).tableColorMappingScope,
-        COLOR_MAPPING_SCOPES,
-        d.database.tableColorMappingScope,
-      ),
-      colorBooleanColumns: bool(obj(root.database).colorBooleanColumns, d.database.colorBooleanColumns),
       inEditorResults: bool(obj(root.database).inEditorResults, d.database.inEditorResults),
+      openResultsInNewTab: bool(obj(root.database).openResultsInNewTab, d.database.openResultsInNewTab),
       outputDestination:
         obj(root.database).outputDestination === "services" ? "services" : d.database.outputDestination,
+      executeScope: oneOf(
+        obj(root.database).executeScope,
+        ["statement", "all", "ask"] as const,
+        d.database.executeScope,
+      ),
+      confirmUnsafeQueries: bool(obj(root.database).confirmUnsafeQueries, d.database.confirmUnsafeQueries),
+      queryTimeoutSec: num(obj(root.database).queryTimeoutSec, d.database.queryTimeoutSec, { min: 0, max: 3600 }, true),
+      maxResultTabs: num(obj(root.database).maxResultTabs, d.database.maxResultTabs, { min: 1, max: 50 }, true),
+      pageSize: num(obj(root.database).pageSize, d.database.pageSize, { min: 10, max: 10000 }, true),
+      nullText: str(obj(root.database).nullText, d.database.nullText),
+      submitImmediately: bool(obj(root.database).submitImmediately, d.database.submitImmediately),
+      sortViaOrderBy: bool(obj(root.database).sortViaOrderBy, d.database.sortViaOrderBy),
+      csvDelimiter: oneOf(obj(root.database).csvDelimiter, [",", ";", "\t", "|"] as const, d.database.csvDelimiter),
+      csvFirstRowHeader: bool(obj(root.database).csvFirstRowHeader, d.database.csvFirstRowHeader),
+      csvQuoteValues: oneOf(
+        obj(root.database).csvQuoteValues,
+        ["whenNeeded", "always", "never"] as const,
+        d.database.csvQuoteValues,
+      ),
+      csvNullText: str(obj(root.database).csvNullText, d.database.csvNullText),
+      historyLimit: num(obj(root.database).historyLimit, d.database.historyLimit, { min: 50, max: 10000 }, true),
+      autoIntrospectHours: num(
+        obj(root.database).autoIntrospectHours,
+        d.database.autoIntrospectHours,
+        { min: 1, max: 720 },
+        true,
+      ),
+      openDefaultWorkspaceOnStartup: bool(
+        obj(root.database).openDefaultWorkspaceOnStartup,
+        d.database.openDefaultWorkspaceOnStartup,
+      ),
       resolutionScopes: (Array.isArray(obj(root.database).resolutionScopes)
         ? (obj(root.database).resolutionScopes as unknown[])
         : []
@@ -664,9 +666,6 @@ export function validateSettings(raw: Settings | unknown): ValidSettings {
     customKeymaps,
     notifications: validateNotifications(root.notifications),
     proxy: validateProxy(root.proxy),
-    remoteDevelopment: {
-      idleTimeoutMinutes: validRemoteIdleMinutes(obj(root.remoteDevelopment).idleTimeoutMinutes),
-    },
     toolDownloads: {
       githubMirror:
         typeof obj(root.toolDownloads).githubMirror === "string"
@@ -679,12 +678,6 @@ export function validateSettings(raw: Settings | unknown): ValidSettings {
           : "",
       autoCheckUpdates: obj(root.toolDownloads).autoCheckUpdates !== false,
       autoDownloadUpdates: obj(root.toolDownloads).autoDownloadUpdates === true,
-    },
-    mobile: {
-      relayUrls:
-        typeof obj(root.mobile).relayUrls === "string"
-          ? String(obj(root.mobile).relayUrls).trim()
-          : DEFAULT_SETTINGS.mobile.relayUrls,
     },
     settingsSync: Object.fromEntries(
       Object.entries(DEFAULT_SETTINGS_SYNC).map(([key, fallback]) => {
@@ -712,10 +705,8 @@ export function validateSettings(raw: Settings | unknown): ValidSettings {
       showWorkTime: bool(agents.showWorkTime, d.agents.showWorkTime),
       showUsageLimits: bool(agents.showUsageLimits, d.agents.showUsageLimits),
       showCost: bool(agents.showCost, d.agents.showCost),
-      showClaudeStatusLine: bool(agents.showClaudeStatusLine, d.agents.showClaudeStatusLine),
       smoothText: bool(agents.smoothText, d.agents.smoothText),
       fitWindowWidth: bool(agents.fitWindowWidth, d.agents.fitWindowWidth),
-      optimizePromptButton: bool(agents.optimizePromptButton, d.agents.optimizePromptButton),
       dictationButton: bool(agents.dictationButton, d.agents.dictationButton),
       readAloudVoice: str(agents.readAloudVoice, d.agents.readAloudVoice),
       readAloudSpeed: oneOf(
@@ -737,7 +728,6 @@ export function validateSettings(raw: Settings | unknown): ValidSettings {
       expandToolOutput: bool(agents.expandToolOutput, d.agents.expandToolOutput),
       sendWith: oneOf(agents.sendWith, ["enter", "modEnter"] as const, d.agents.sendWith),
       whileRunning: oneOf(agents.whileRunning, ["queue", "steer"] as const, d.agents.whileRunning),
-      attachOpenFile: bool(agents.attachOpenFile, d.agents.attachOpenFile),
       newTaskApprovals: oneOf(agents.newTaskApprovals, ["bypass", "ask"] as const, d.agents.newTaskApprovals),
       networkRetryWindow: oneOf(
         agents.networkRetryWindow,
@@ -750,9 +740,7 @@ export function validateSettings(raw: Settings | unknown): ValidSettings {
         d.agents.resumeInterrupted,
       ),
       confirmTerminateOnClose: bool(agents.confirmTerminateOnClose, d.agents.confirmTerminateOnClose),
-      idleReleaseMinutes: num(agents.idleReleaseMinutes, d.agents.idleReleaseMinutes, AGENT_IDLE_RELEASE_LIMITS, true),
       defaults: agentDefaults(agents.defaults),
-      customModels: agentCustomModels(agents.customModels),
       mcpServers: agentMcpServers(agents.mcpServers),
       mcpRegistryUrl: typeof agents.mcpRegistryUrl === "string" ? agents.mcpRegistryUrl.trim() : "",
       skills: agentSkillPolicies(agents.skills),
@@ -778,8 +766,6 @@ export function validateSettings(raw: Settings | unknown): ValidSettings {
       ),
       backgroundProjectPaths: [...new Set(stringList(obj(root.mcpServer).backgroundProjectPaths))],
       disabledTools: [...new Set(stringList(obj(root.mcpServer).disabledTools))],
-      toolProfile: oneOf(obj(root.mcpServer).toolProfile, MCP_TOOL_PROFILES, d.mcpServer.toolProfile),
-      contextualTools: bool(obj(root.mcpServer).contextualTools, d.mcpServer.contextualTools),
       backgroundIdleMinutes: num(
         obj(root.mcpServer).backgroundIdleMinutes,
         d.mcpServer.backgroundIdleMinutes,
@@ -793,18 +779,6 @@ export function validateSettings(raw: Settings | unknown): ValidSettings {
         true,
       ),
     },
-    webServer: (() => {
-      const ws = obj(root.webServer);
-      const text = (v: unknown) => (typeof v === "string" ? v : "");
-      const port = typeof ws.port === "number" && Number.isInteger(ws.port) && ws.port >= 1 && ws.port <= 65535;
-      return {
-        username: text(ws.username),
-        password: text(ws.password),
-        token: text(ws.token),
-        port: port ? (ws.port as number) : null,
-        host: typeof ws.host === "string" && ws.host.trim() ? ws.host : null,
-      };
-    })(),
     ...validateWorkflow(root),
   };
 }

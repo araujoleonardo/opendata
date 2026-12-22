@@ -1,12 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
-import { registerAction } from "@/platform/actions";
-import { useProject } from "@/platform/project";
+import { describe, expect, it } from "vitest";
 import { formatPattern, formatTimestamp } from "@/platform/dateFormat";
 import { usePlatform } from "@/platform/platformInfo";
 import { resolveThemeId } from "@/workbench/theme";
 import { useCompactMode } from "@/ui/density";
 import { useTreeStickyScroll } from "@/ui/treeStickyScroll";
-import { applyAppearanceOptions, installIdleSave, nextZoom, SMALL_TREE_INDENT } from "../appearanceRuntime";
+import { applyAppearanceOptions, nextZoom, SMALL_TREE_INDENT } from "../appearanceRuntime";
 import { smoothScrollingHint } from "../pages/behavior";
 import { validateSettings } from "../model/schema";
 import { validateGeneralExtras, validateAppearanceExtras, validateNotifications } from "../model/behaviorSchema";
@@ -291,20 +289,10 @@ describe("appearance & behavior settings", () => {
       balloons: true,
       sound: false,
       systemNotifications: true,
-      flashTaskbarOnAgentRequest: true,
       terminalCompletion: "longRunning",
       terminalThresholdSeconds: 10,
       groups: { vcs: { display: "balloon", log: false } },
-      muted: [],
     });
-    expect(
-      validateNotifications({
-        muted: [{ id: "k1", title: "Shown" }, { id: "" }, { id: "  " }, 42, "k2", { id: "k3", verbatim: true }],
-      }).muted,
-    ).toEqual([
-      { id: "k1", title: "Shown", verbatim: false },
-      { id: "k3", title: "k3", verbatim: true },
-    ]);
     expect(validateNotifications({ systemNotifications: false }).systemNotifications).toBe(false);
     expect(
       validateNotifications({
@@ -332,20 +320,6 @@ describe("appearance & behavior settings", () => {
 it("loads an old attach setting as ask", () => {
   expect(validateGeneralExtras({ openProjectIn: "attach" }).openProjectIn).toBe("ask");
   expect(validateGeneralExtras({ openProjectIn: "tab" }).openProjectIn).toBe("tab");
-});
-
-it("keeps idle tab hibernation off by default and clamps its idle time to 1–1440 minutes", () => {
-  expect(validateSettings({}).general.hibernateInactiveTabs).toBe(false);
-  expect(validateSettings({ general: { hibernateInactiveTabs: true } }).general.hibernateInactiveTabs).toBe(true);
-  expect(validateSettings({ general: { hibernateInactiveTabs: "on" } }).general.hibernateInactiveTabs).toBe(false);
-
-  const minutes = (hibernateInactiveTabsMinutes: unknown) =>
-    validateGeneralExtras({ hibernateInactiveTabsMinutes }).hibernateInactiveTabsMinutes;
-  expect(minutes(undefined)).toBe(30);
-  expect(minutes(0)).toBe(1);
-  expect(minutes(9999)).toBe(1440);
-  expect(minutes(45)).toBe(45);
-  expect(minutes("soon")).toBe(30);
 });
 
 it("clamps projectColorStrength to 10–70% and scales the header wash only when it leaves the 22% default", () => {
@@ -439,31 +413,11 @@ describe("update channel", () => {
 
   it("is translated wherever the update source is", async () => {
     const { hint } = (await channelOption()).channel as { hint: string };
-    const langs = ["zh", "zh-TW", "ru", "tr"];
+    const langs = ["pt", "es", "fr"];
     const texts = await Promise.all(langs.map((lang) => import(`@/platform/locales/text/${lang}.json`)));
     texts.forEach(({ default: text }: { default: Record<string, string> }, i) => {
       for (const key of ["Update channel", "Stable", "Nightly", hint])
         expect(text[key], `${langs[i]}: ${key}`).toBeTruthy();
     });
-  });
-});
-
-describe("save files if the IDE is idle", () => {
-  it("saves all but untitled buffers once input stops (#11305)", async () => {
-    vi.useFakeTimers();
-    const runs: unknown[] = [];
-    const unregister = registerAction({ id: "file.save", title: "Save All", run: ({ arg }) => void runs.push(arg) });
-    useProject.setState({ project: { root: "/p" } as never });
-    const stop = installIdleSave(() => ({ enabled: true, seconds: 15 }));
-    try {
-      window.dispatchEvent(new KeyboardEvent("keydown"));
-      await vi.advanceTimersByTimeAsync(15_000);
-      expect(runs).toEqual([{ skipUntitled: true }]);
-    } finally {
-      stop();
-      unregister();
-      useProject.setState({ project: null } as never);
-      vi.useRealTimers();
-    }
   });
 });

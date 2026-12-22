@@ -8,7 +8,6 @@ import { memo, useEffect, useLayoutEffect, useRef } from "react";
 import { AgentReply } from "../AgentReply";
 import styles from "../Session.module.css";
 import { useAgentSettings } from "@/platform/agentSettings";
-import { formatTokensShort } from "../compareModel";
 import { formatDuration } from "../conversation";
 import { Markdown, openPathLink } from "../Markdown";
 import { subagentTitle, subagentWorking, type SubagentEntry } from "../model";
@@ -19,7 +18,7 @@ import { cancelTask, useAgents } from "../store";
 import { acceptTaskFile, openChangeDiff, rollbackTaskFile } from "./ChangesTab";
 import { EditPreview } from "./EditPreview";
 import { Fold } from "./Folds";
-import { liveTool, type ToolEntryData } from "./conversationRows";
+import { liveTool } from "./conversationRows";
 import { commandTitle, type RowTask, shortTitle, useNow } from "./shared";
 
 /** A location as the agent reported it: absolute on any platform, or relative to the task's folder. */
@@ -46,7 +45,7 @@ function thoughtPreview(text: string): string {
 }
 
 /** The agent's reasoning: open while it streams, folded after, as Settings › Agents › Chat says. */
-export const ThoughtEntry = memo(function ThoughtEntry({
+export function ThoughtEntry({
   task,
   sessionKey,
   entryIndex,
@@ -107,7 +106,7 @@ export const ThoughtEntry = memo(function ThoughtEntry({
       </Fold>
     </div>
   );
-});
+}
 
 /**
  * Where the title names `path`: the whitespace-delimited word that ends with its file name
@@ -144,7 +143,7 @@ function hunkNewLine(line: string): number | null {
 }
 
 /** Renders unified diff lines from tool output with theme diff tokens; falls back to plain output. */
-export function InlineDiffOutput({ text, onOpenLine }: { text: string; onOpenLine?: (line: number) => void }) {
+function InlineDiffOutput({ text, onOpenLine }: { text: string; onOpenLine?: (line: number) => void }) {
   const tx = useTx();
   const lines = text.split("\n");
   const looksLikeDiff = lines.some((l) => l.startsWith("@@ ") || l.startsWith("+++ ") || l.startsWith("--- "));
@@ -393,77 +392,6 @@ export function EditCards({
   return <>{diffs.map(renderEdit)}</>;
 }
 
-/** A compaction of the conversation: how it stands, what it freed and how long it took. */
-function CompactionEntry({ entry, entryIndex }: { entry: ToolEntryData; entryIndex?: number }) {
-  const { expandToolOutput } = useAgentSettings();
-  const tx = useTx();
-  const { preTokens, postTokens, stopped } = entry.compaction!;
-  const live = liveTool(entry);
-  const took = toolDuration(entry);
-  const title = live
-    ? tx("Compacting conversation…")
-    : entry.status === "completed"
-      ? tx("Conversation compacted")
-      : stopped
-        ? tx("Compaction stopped")
-        : tx("Compaction failed");
-  const tokens =
-    entry.status === "completed" && preTokens && postTokens
-      ? tx`${formatTokensShort(preTokens)} → ${formatTokensShort(postTokens)} tokens`
-      : null;
-  const head = (
-    <>
-      {live ? (
-        <Spinner size={13} className={styles.toolSpinner} />
-      ) : entry.status === "completed" ? (
-        <Icon name="check" size={13} className={styles.done} />
-      ) : stopped ? (
-        <Icon name="minus" size={13} className={styles.muted} />
-      ) : (
-        <Icon name="error" size={13} className={styles.toolFailedIcon} />
-      )}
-      <span className={styles.toolTitle} title={title}>
-        {title}
-      </span>
-      {tokens && (
-        <span className={styles.compactionTokens} title={tokens}>
-          {tokens}
-        </span>
-      )}
-      {took != null && took >= 1000 && (
-        <span className={styles.toolEnd}>
-          <span className={styles.muted}>{formatDuration(took)}</span>
-        </span>
-      )}
-    </>
-  );
-  return (
-    <div className={clsx(styles.process, styles.toolEntry)} data-entry-index={entryIndex}>
-      {entry.output ? (
-        <Fold
-          className={styles.toolDetails}
-          open={live || expandToolOutput}
-          summary={
-            <summary className={styles.tool}>
-              <Icon name="chevron-right" size={12} className={styles.toolChevron} />
-              {head}
-            </summary>
-          }
-        >
-          <pre className={styles.output}>
-            <ToolOutput text={entry.output} />
-          </pre>
-        </Fold>
-      ) : (
-        <div className={styles.tool}>
-          <span className={styles.toolChevronSpacer} aria-hidden="true" />
-          {head}
-        </div>
-      )}
-    </div>
-  );
-}
-
 export const ToolEntry = memo(function ToolEntry({
   task,
   entry,
@@ -480,12 +408,10 @@ export const ToolEntry = memo(function ToolEntry({
   const run = entry.kind === "execute" ? toolRun(entry) : null;
   // Commands lose the `cd <dir> &&` agents start them with; another folder shows as a tag.
   const commandText = entry.command?.trim() || run?.command || null;
-  // Copy Command and the tooltip keep the full line the agent ran, shell wrapper included.
-  const fullTitle =
-    (entry.kind === "execute" && (entry.rawCommand?.trim() || commandText)) || entry.title || entry.kind;
+  const fullTitle = (entry.kind === "execute" && commandText) || entry.title || entry.kind;
   const { title, dir } =
     entry.kind === "execute"
-      ? commandTitle(task, commandText, entry.title || fullTitle)
+      ? commandTitle(task, commandText, fullTitle)
       : { title: shortTitle(task, entry.title || entry.kind), dir: null };
   const isExecuteCard = entry.kind === "execute";
   const isEditCard = entry.diffs.length > 0;
@@ -502,8 +428,6 @@ export const ToolEntry = memo(function ToolEntry({
       path: isAbsolute(path) ? path : `${task.cwd}/${path}`,
       line,
     });
-
-  if (entry.compaction) return <CompactionEntry entry={entry} entryIndex={entryIndex} />;
 
   if (isEditCard) {
     return (
@@ -837,10 +761,9 @@ export function SubagentCard({
 }
 
 /** Steps of an agent plan, shared between the inline fold and the composer activity drawer. */
-export function PlanList({ items, explanation }: { items: readonly AgentPlanItem[]; explanation?: string | null }) {
+export function PlanList({ items }: { items: readonly AgentPlanItem[] }) {
   return (
     <div className={styles.planList}>
-      {explanation && <div className={styles.planGoal}>{explanation}</div>}
       {items.map((item, i) => (
         <div
           // oxlint-disable-next-line react/no-array-index-key -- plan items can repeat; position is the identity
@@ -872,11 +795,9 @@ export function PlanList({ items, explanation }: { items: readonly AgentPlanItem
 /** A quiet collapsible row for an agent's plan update, expandable to inspect every step. */
 export const PlanEntry = memo(function PlanEntry({
   items,
-  explanation,
   foldId,
 }: {
   items: readonly AgentPlanItem[];
-  explanation?: string | null;
   foldId?: string;
 }) {
   const tx = useTx();
@@ -885,8 +806,7 @@ export const PlanEntry = memo(function PlanEntry({
   const current =
     items.find((item) => item.status === "in_progress") ?? items.find((item) => item.status !== "completed") ?? null;
   const label = tx`Plan ${done}/${items.length}`;
-  const headline = explanation ?? current?.content ?? null;
-  const fullSummary = headline ? `${label} · ${headline}` : label;
+  const fullSummary = current ? `${label} · ${current.content}` : label;
   return (
     <div className={styles.toolEntry}>
       <Fold
@@ -897,13 +817,13 @@ export const PlanEntry = memo(function PlanEntry({
             <Icon name="chevron-right" size={12} className={styles.toolChevron} />
             <Icon name="todo" size={13} className={styles.toolKindIcon} />
             <span className={styles.planSummaryLabel}>{label}</span>
-            {headline && (
+            {current && (
               <>
                 <span className={styles.planSummarySep} aria-hidden="true">
                   ·
                 </span>
                 <span className={styles.planSummaryCurrent} title={fullSummary}>
-                  {headline}
+                  {current.content}
                 </span>
               </>
             )}
@@ -911,7 +831,7 @@ export const PlanEntry = memo(function PlanEntry({
         }
       >
         <div className={styles.planBody}>
-          <PlanList items={items} explanation={explanation} />
+          <PlanList items={items} />
         </div>
       </Fold>
     </div>

@@ -2,9 +2,8 @@
 //!
 //! A command that runs on the project host is an `ide-host` fn with `#[command]`; its module
 //! lists it in `domain!`, and `ide-host` lists its domains in `domains!`. From that `src-tauri`
-//! derives the Tauri adapter and its bindings entry, and `ide-host` derives the JSON-RPC handler
-//! `openidea-server` answers. A command only the desktop runs keeps its hand-written Tauri fn,
-//! with `#[desktop_command]`, and its module lists it in `desktop_domain!`. Every command
+//! derives the Tauri adapter and its bindings entry. A command only the desktop runs keeps its
+//! hand-written Tauri fn, with `#[desktop_command]`, and its module lists it in `desktop_domain!`. Every command
 //! declares its trust class, and each declaration yields a `COMMAND`
 //! (`ide_host::catalogue::Command`): its name, trust class, placement, bindings entry and
 //! execution mode.
@@ -12,7 +11,6 @@
 //! The examples below build against a stand-in for `ide-host` (`src/doctest_host.rs`). Every
 //! `compile_fail` example differs from the example before it only by the mistake it names.
 
-use heck::ToLowerCamelCase;
 use proc_macro::TokenStream;
 use proc_macro2::TokenStream as T2;
 use quote::{ToTokens, format_ident, quote};
@@ -27,18 +25,14 @@ use syn::{FnArg, GenericArgument, Ident, ItemFn, Pat, PathArguments, ReturnType,
 /// of type `&Host` or `&Arc<Host>`, `window: &str` and `plugins: &Arc<PluginHost>` are injected;
 /// every other parameter is an argument, owned, whose key is its camelCase name, and
 /// `Channel<T>` streams values back. `async fn` gives an async Tauri adapter, `fn` a sync one.
-/// A result of type `IdeResult<T>` is returned as is; any other result is a success. A JSON-RPC
-/// request that leaves out an argument marked `#[default]` gets the type's default, so servers
-/// keep answering clients older than the argument.
+/// A result of type `IdeResult<T>` is returned as is; any other result is a success.
 ///
 /// Options:
-/// - `trust = always | outside_restricted | outside_project | trusted_file | trusted` (required):
-///   where the command may run; `always` includes Restricted Mode, `outside_restricted` needs no
-///   project or a trusted one, `outside_project` also allows a window editing loose files,
-///   `trusted_file` needs a trusted project or, for loose files, that the file of its `doc` is
-///   trusted, `trusted` needs a trusted project.
+/// - `trust = always | outside_restricted | trusted` (required): where the command may run;
+///   `always` includes Restricted Mode, `outside_restricted` needs no project or a trusted
+///   one, `trusted` needs a trusted project.
 /// - `desktop_body = async | sync | spawn`: the Tauri adapter calls the hand-written fn of the
-///   same name in `src-tauri` instead of this one, which stays the server's implementation.
+///   same name in `src-tauri` instead of this one, which stays the `ide-host` implementation.
 ///   `spawn` runs that sync body off the invoking thread.
 ///
 /// ```
@@ -60,7 +54,7 @@ use syn::{FnArg, GenericArgument, Ident, ItemFn, Pat, PathArguments, ReturnType,
 ///     }
 ///
 ///     #[command(trust = always)]
-///     pub fn vcs_watch(window: &str, #[default] depth: u32, on_event: Channel<u32>) -> bool {
+///     pub fn vcs_watch(window: &str, depth: u32, on_event: Channel<u32>) -> bool {
 ///         true
 ///     }
 ///
@@ -71,11 +65,9 @@ use syn::{FnArg, GenericArgument, Ident, ItemFn, Pat, PathArguments, ReturnType,
 ///
 /// fn main() {
 ///     use catalogue::{Mode, Placement, TrustClass};
-///     let mut d = rpc::Dispatcher::default();
-///     register_domains(&mut d);
-///     assert_eq!(d.0, [("vcs_rename_branch", TrustClass::Trusted), ("vcs_watch", TrustClass::Always)]);
+///     assert_eq!(vcs::__cmd_vcs_rename_branch::COMMAND.trust, TrustClass::Trusted);
 ///     let watch = vcs::__cmd_vcs_watch::COMMAND;
-///     assert_eq!((watch.placement, watch.bindings, watch.mode), (Placement::ProjectHost, true, Mode::Sync));
+///     assert_eq!((watch.trust, watch.placement, watch.bindings, watch.mode), (TrustClass::Always, Placement::ProjectHost, true, Mode::Sync));
 /// }
 /// ```
 ///
@@ -176,23 +168,9 @@ pub fn command(attr: TokenStream, item: TokenStream) -> TokenStream {
     expand_command(opts, f).unwrap_or_else(|e| e.to_compile_error()).into()
 }
 
-fn expand_command(opts: Opts, mut f: ItemFn) -> syn::Result<T2> {
+fn expand_command(opts: Opts, f: ItemFn) -> syn::Result<T2> {
     opts.only(&["trust", "desktop_body"])?;
     let trust = opts.trust()?;
-    // `#[default]` is read here and not emitted.
-    let defaulted: Vec<bool> = f
-        .sig
-        .inputs
-        .iter_mut()
-        .map(|input| match input {
-            FnArg::Typed(pt) => {
-                let before = pt.attrs.len();
-                pt.attrs.retain(|a| !a.path().is_ident("default"));
-                pt.attrs.len() != before
-            }
-            FnArg::Receiver(_) => false,
-        })
-        .collect();
     let name = &f.sig.ident;
     if !f.sig.generics.params.is_empty() {
         return Err(syn::Error::new_spanned(&f.sig.generics, "a command is not generic"));
@@ -213,9 +191,7 @@ fn expand_command(opts: Opts, mut f: ItemFn) -> syn::Result<T2> {
     let mut aliases = Vec::new(); // one type alias per argument, resolved in the fn's own scope
     let mut args = Vec::new(); // the arguments, for the Tauri adapter's signature
     let mut call = Vec::new(); // every parameter in declared order, for the Tauri adapter's call
-    let mut rpc_call = Vec::new(); // the same, for the JSON-RPC handler
-    let mut needs_plugins = false;
-    for (input, defaulted) in f.sig.inputs.iter().zip(defaulted) {
+    for input in f.sig.inputs.iter() {
         let FnArg::Typed(pt) = input else {
             return Err(error(input, "a command is a free fn"));
         };
@@ -223,25 +199,17 @@ fn expand_command(opts: Opts, mut f: ItemFn) -> syn::Result<T2> {
             return Err(error(&pt.pat, "command parameters are plain identifiers"));
         };
         let ident = &pi.ident;
-        let plain_only = || error(ident, "`#[default]` marks a plain argument");
-        if defaulted && injected(ident, &pt.ty).is_some() {
-            return Err(plain_only());
-        }
         match injected(ident, &pt.ty) {
             Some(Injected::Host) => {
                 call.push(quote!((inj host)));
-                rpc_call.push(quote!(&c.host));
                 continue;
             }
             Some(Injected::Window) => {
                 call.push(quote!((inj window)));
-                rpc_call.push(quote!(&c.window));
                 continue;
             }
             Some(Injected::Plugins) => {
-                needs_plugins = true;
                 call.push(quote!((inj plugins)));
-                rpc_call.push(quote!(&plugins));
                 continue;
             }
             None => {}
@@ -256,26 +224,16 @@ fn expand_command(opts: Opts, mut f: ItemFn) -> syn::Result<T2> {
         if seg.is_some_and(|s| s.ident == "Emit") {
             return Err(error(&pt.ty, "a command streams through `Channel<T>`, not `Emit<T>`"));
         }
-        let key = ident.unraw().to_string().to_lower_camel_case();
         let alias = format_ident!("A{}", args.len());
         if let Some(inner) = seg.filter(|s| s.ident == "Channel").and_then(type_argument) {
-            if defaulted {
-                return Err(plain_only());
-            }
             aliases.push(quote!(pub type #alias = #inner;));
             args.push(quote!((#ident channel #alias)));
             call.push(quote!((arg channel #ident)));
-            rpc_call.push(quote!(c.sender(#key)?));
         } else {
             let ty = &pt.ty;
             aliases.push(quote!(pub type #alias = #ty;));
             args.push(quote!((#ident plain #alias)));
             call.push(quote!((arg plain #ident)));
-            rpc_call.push(if defaulted {
-                quote!(c.arg::<::core::option::Option<#ty>>(#key)?.unwrap_or_default())
-            } else {
-                quote!(c.arg(#key)?)
-            });
         }
     }
 
@@ -290,15 +248,6 @@ fn expand_command(opts: Opts, mut f: ItemFn) -> syn::Result<T2> {
         ReturnType::Type(..) => quote!(Ret),
     };
     let shape = if fallible { quote!(fallible [#ret_alias]) } else { quote!(infallible [#ret_alias]) };
-    let await_ = is_async.then(|| quote!(.await));
-    let invoke = quote!(super::#name(#(#rpc_call),*) #await_);
-    let invoke = if fallible { invoke } else { quote!(Ok(#invoke)) };
-    let plugins = needs_plugins.then(|| {
-        quote! {
-            let plugins = c.host.plugin_host()
-                .ok_or_else(|| crate::IdeError::unavailable("the plugin host has shut down"))?;
-        }
-    });
     let docs: Vec<_> = f.attrs.iter().filter(|a| a.path().is_ident("doc")).collect();
     let module = format_ident!("__cmd_{}", name);
     let tokens = format_ident!("__catalogue_{}", name);
@@ -324,11 +273,6 @@ fn expand_command(opts: Opts, mut f: ItemFn) -> syn::Result<T2> {
                 bindings: true,
                 mode: crate::catalogue::Mode::#mode,
             };
-            /// The JSON-RPC handler.
-            pub async fn rpc(c: crate::rpc::Call) -> crate::IdeResult<impl ::serde::Serialize + use<>> {
-                #plugins
-                #invoke
-            }
         }
 
         /// The command's signature, handed to `$cb!` for `src-tauri` to derive its Tauri adapter.
@@ -352,8 +296,8 @@ fn expand_command(opts: Opts, mut f: ItemFn) -> syn::Result<T2> {
 }
 
 /// `domain!(vcs: vcs_status, vcs_rename_branch, …)`: the commands one `ide-host` module
-/// declares with `#[command]`, in any order. It goes once at the end of that module and gives it
-/// the server's `register`; `domains!` names the domain.
+/// declares with `#[command]`, in any order. It goes once at the end of that module; `domains!`
+/// names the domain.
 ///
 /// ```
 /// # include!("doctest_host.rs");
@@ -385,9 +329,9 @@ fn expand_command(opts: Opts, mut f: ItemFn) -> syn::Result<T2> {
 #[proc_macro]
 pub fn domain(input: TokenStream) -> TokenStream {
     let Domain { name, commands } = syn::parse_macro_input!(input as Domain);
-    let modules: Vec<_> = commands.iter().map(|c| format_ident!("__cmd_{}", c)).collect();
     let tokens: Vec<_> = commands.iter().map(|c| format_ident!("__catalogue_{}", c)).collect();
     let list = format_ident!("__domain_{}", name);
+    let modules: Vec<_> = commands.iter().map(|c| format_ident!("__cmd_{}", c)).collect();
     let names = commands.iter();
     let listed = commands.iter();
     let d = quote!($);
@@ -398,15 +342,13 @@ pub fn domain(input: TokenStream) -> TokenStream {
             #( pub(super) const #listed: () = (); )*
         }
 
+        // Each listed name must be a command of this module.
+        #( const _: crate::catalogue::Command = #modules::COMMAND; )*
+
         // Resolves only from the `domains!` entry that names this domain.
         #[doc(hidden)]
         #[allow(non_upper_case_globals)]
         pub(crate) const #list: () = ();
-
-        /// Adds this module's commands to the server.
-        pub(crate) fn register(d: &mut crate::rpc::Dispatcher) {
-            #( d.add(#modules::COMMAND.name, #modules::COMMAND.trust, #modules::rpc); )*
-        }
 
         /// `@each`: each command's signature, in list order. `@names`: the list.
         #[doc(hidden)]
@@ -424,8 +366,8 @@ pub fn domain(input: TokenStream) -> TokenStream {
 }
 
 /// `domains!(vcs: crate::ops::vcs::commands, …)`, once in `ide-host`: every domain, by the name
-/// its `domain!` gives it and the crate path of its module. It gives the server
-/// `register_domains`, and hands `src-tauri` the list of domains through `__domains!`.
+/// its `domain!` gives it and the crate path of its module, and hands `src-tauri` the list of
+/// domains through `__domains!`.
 ///
 /// ```
 /// # include!("doctest_host.rs");
@@ -478,11 +420,6 @@ pub fn domains(input: TokenStream) -> TokenStream {
     let d = quote!($);
     quote! {
         #( const _: () = #paths::#lists; )*
-
-        /// Adds every domain's commands to the server.
-        pub(crate) fn register_domains(d: &mut crate::rpc::Dispatcher) {
-            #( #paths::register(d); )*
-        }
 
         /// `@names`: each domain as `(name __domain_name { path })`.
         #[doc(hidden)]
@@ -876,12 +813,10 @@ impl Opts {
         match self.value("trust").flatten().map(|t| t.to_string()).as_deref() {
             Some("always") => Ok(quote!(Always)),
             Some("outside_restricted") => Ok(quote!(OutsideRestricted)),
-            Some("outside_project") => Ok(quote!(OutsideProject)),
-            Some("trusted_file") => Ok(quote!(TrustedFile)),
             Some("trusted") => Ok(quote!(Trusted)),
             _ => Err(syn::Error::new(
                 proc_macro2::Span::call_site(),
-                "every command declares its trust class: `trust = always | outside_restricted | outside_project | trusted_file | trusted`",
+                "every command declares its trust class: `trust = always | outside_restricted | trusted`",
             )),
         }
     }

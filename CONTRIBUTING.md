@@ -42,3 +42,19 @@ are listed through [l0ng-ai/openidea-plugins](https://github.com/l0ng-ai/openide
 see [`plugins/README.md`](plugins/README.md) § 8.1.
 
 A check on each PR adds `needs-info` when the verification section is missing, or when the PR changes UI files and the section has neither a screenshot nor a recording nor "No visible change". It removes the label once that's fixed.
+
+## Stable releases
+
+In GitHub, open **Actions → Prepare Release → Run workflow** on `main` and choose
+`patch`, `minor`, or `major`. Review and merge the generated pull request. GitHub
+tags the merged commit, builds installers for Windows, macOS, and Linux, and
+publishes them on the repository's Releases page after the build succeeds.
+
+The repository administrator enables **Allow GitHub Actions to create and approve
+pull requests** in **Settings → Actions → General → Workflow permissions**.
+If GitHub asks for approval to run CI on the generated PR, use **Approve workflows
+to run** on the PR before merging.
+
+Installer releases work without updater signing secrets. The workflow generates
+updater artifacts and `latest.json` only when the repository variable
+`RELEASE_UPDATER` is set to `true` and the updater signing key is configured.

@@ -1,7 +1,7 @@
 /**
  * Visual Studio preset for Windows and Linux, matching IDEA's and Rider's "Visual Studio" keymap.
  * Source: JetBrains `visual-studio-keymap/resources/keymaps/Visual Studio.xml` (plugins/keymaps in intellij-community).
- * IDEA action ids are translated by `IDEA_ACTIONS`; actions without an OpenIDEA counterpart keep
+ * IDEA action ids are translated by `IDEA_ACTIONS`; actions without an OpenData counterpart keep
  * the parent's keys.
  */
 import { intellijWindows } from "./intellij-windows";
@@ -33,10 +33,6 @@ export const visualStudioWindows: Record<string, string[]> = {
   "code.insertLiveTemplate": ["Ctrl+K X", "Ctrl+K Ctrl+X", "Ctrl+E L", "Ctrl+E Ctrl+L"],
   "code.moveLineDown": [],
   "code.moveLineUp": [],
-  "debug.moveWatchUp": [],
-  "debug.moveWatchDown": [],
-  "debug.jumpToTypeSource": [],
-  "debug.markObject": [],
   "code.moveStatementDown": ["Ctrl+Alt+Shift+Down"],
   "code.moveStatementUp": ["Ctrl+Alt+Shift+Up"],
   "code.optimizeImports": ["Ctrl+R G", "Ctrl+R Ctrl+G", "Ctrl+Alt+O"],
@@ -97,7 +93,6 @@ export const visualStudioWindows: Record<string, string[]> = {
   "find.usages": ["Shift+F12"],
   "layout.restoreCurrent": [],
   "localHistory.recentChanges": [],
-  "localHistory.showSelectionHistory": [],
   "navigate.back": ["Ctrl+-", "Ctrl+NumpadSubtract", "Button4"],
   "navigate.declaration": ["F12"],
   "navigate.fileStructure": ["Alt+\\"],

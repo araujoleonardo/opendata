@@ -1,12 +1,12 @@
 {
   "$schema": "https://mintlify.com/docs.json",
   "theme": "mint",
-  "name": "OpenIDEA",
-  "description": "The IDE you know, rebuilt in Rust.",
+  "name": "OpenData",
+  "description": "An open-source SQL IDE based on OpenIDEA.",
   "colors": {
-    "primary": "#3871E1",
-    "light": "#8FB3FF",
-    "dark": "#3871E1"
+    "primary": "#1765D5",
+    "light": "#4CA5FF",
+    "dark": "#1765D5"
   },
   "favicon": "/favicon.svg",
   "logo": {
@@ -24,13 +24,13 @@
       },
       {
         "label": "GitHub",
-        "href": "https://github.com/l0ng-ai/openidea"
+        "href": "https://github.com/araujoleonardo/opendata"
       }
     ],
     "primary": {
       "type": "button",
-      "label": "Download",
-      "href": "https://github.com/l0ng-ai/openidea/releases/latest"
+      "label": "Releases",
+      "href": "https://github.com/araujoleonardo/opendata/releases"
     }
   },
   "navigation": {
@@ -44,14 +44,7 @@
             "groups": [
               {
                 "group": "Get started",
-                "pages": [
-                  "en/index",
-                  "en/introduction",
-                  "en/guide/install",
-                  "en/guide/quickstart",
-                  "en/guide/migrate",
-                  "en/roadmap"
-                ]
+                "pages": ["en/index", "en/introduction", "en/guide/install", "en/guide/quickstart", "en/guide/migrate"]
               },
               {
                 "group": "Editing",
@@ -61,50 +54,17 @@
                   "en/guide/refactoring",
                   "en/guide/inspections",
                   "en/guide/search",
-                  "en/guide/templates",
                   "en/guide/vim",
                   "en/guide/scratch-todo"
                 ]
               },
               {
-                "group": "Run and debug",
-                "pages": [
-                  "en/guide/run",
-                  "en/guide/build-tools",
-                  "en/guide/testing",
-                  "en/guide/debugging",
-                  "en/guide/coverage",
-                  "en/guide/profiler"
-                ]
-              },
-              {
                 "group": "Tools",
-                "pages": [
-                  "en/guide/vcs",
-                  "en/guide/perforce",
-                  "en/guide/github",
-                  "en/guide/terminal",
-                  "en/guide/database",
-                  "en/guide/http-client",
-                  "en/guide/services",
-                  "en/guide/notebook",
-                  "en/guide/android"
-                ]
+                "pages": ["en/guide/vcs", "en/guide/terminal", "en/guide/database", "en/languages/sql"]
               },
               {
                 "group": "AI",
                 "pages": ["en/guide/agents", "en/guide/mcp", "en/guide/agent-resources"]
-              },
-              {
-                "group": "Remote development",
-                "pages": [
-                  "en/guide/remote/ssh",
-                  "en/guide/remote/p2p",
-                  "en/guide/remote/mobile",
-                  "en/guide/remote/server",
-                  "en/guide/remote/containers",
-                  "en/guide/web-server"
-                ]
               },
               {
                 "group": "Customize",
@@ -119,42 +79,6 @@
                   "en/reference/data-directories",
                   "en/reference/troubleshooting"
                 ]
-              }
-            ]
-          },
-          {
-            "tab": "Languages",
-            "groups": [
-              {
-                "group": "Overview",
-                "pages": ["en/languages/index"]
-              },
-              {
-                "group": "Languages",
-                "pages": [
-                  "en/languages/java",
-                  "en/languages/python",
-                  "en/languages/go",
-                  "en/languages/javascript",
-                  "en/languages/php",
-                  "en/languages/ruby",
-                  "en/languages/cpp",
-                  "en/languages/csharp",
-                  "en/languages/rust",
-                  "en/languages/swift",
-                  "en/languages/android",
-                  "en/languages/sql",
-                  "en/languages/wgsl",
-                  "en/languages/asm"
-                ]
-              },
-              {
-                "group": "Game engines",
-                "pages": ["en/languages/unity", "en/languages/godot"]
-              },
-              {
-                "group": "Extend",
-                "pages": ["en/languages/adding"]
               }
             ]
           },
@@ -265,13 +189,13 @@
             },
             {
               "label": "GitHub",
-              "href": "https://github.com/l0ng-ai/openidea"
+              "href": "https://github.com/araujoleonardo/opendata"
             }
           ],
           "primary": {
             "type": "button",
-            "label": "下载",
-            "href": "https://github.com/l0ng-ai/openidea/releases/latest"
+            "label": "发行版本",
+            "href": "https://github.com/araujoleonardo/opendata/releases"
           }
         },
         "tabs": [
@@ -280,14 +204,7 @@
             "groups": [
               {
                 "group": "开始",
-                "pages": [
-                  "zh/index",
-                  "zh/introduction",
-                  "zh/guide/install",
-                  "zh/guide/quickstart",
-                  "zh/guide/migrate",
-                  "zh/roadmap"
-                ]
+                "pages": ["zh/index", "zh/introduction", "zh/guide/install", "zh/guide/quickstart", "zh/guide/migrate"]
               },
               {
                 "group": "编辑",
@@ -297,50 +214,17 @@
                   "zh/guide/refactoring",
                   "zh/guide/inspections",
                   "zh/guide/search",
-                  "zh/guide/templates",
                   "zh/guide/vim",
                   "zh/guide/scratch-todo"
                 ]
               },
               {
-                "group": "运行与调试",
-                "pages": [
-                  "zh/guide/run",
-                  "zh/guide/build-tools",
-                  "zh/guide/testing",
-                  "zh/guide/debugging",
-                  "zh/guide/coverage",
-                  "zh/guide/profiler"
-                ]
-              },
-              {
                 "group": "工具",
-                "pages": [
-                  "zh/guide/vcs",
-                  "zh/guide/perforce",
-                  "zh/guide/github",
-                  "zh/guide/terminal",
-                  "zh/guide/database",
-                  "zh/guide/http-client",
-                  "zh/guide/services",
-                  "zh/guide/notebook",
-                  "zh/guide/android"
-                ]
+                "pages": ["zh/guide/vcs", "zh/guide/terminal", "zh/guide/database", "zh/languages/sql"]
               },
               {
                 "group": "AI",
                 "pages": ["zh/guide/agents", "zh/guide/mcp", "zh/guide/agent-resources"]
-              },
-              {
-                "group": "远程开发",
-                "pages": [
-                  "zh/guide/remote/ssh",
-                  "zh/guide/remote/p2p",
-                  "zh/guide/remote/mobile",
-                  "zh/guide/remote/server",
-                  "zh/guide/remote/containers",
-                  "zh/guide/web-server"
-                ]
               },
               {
                 "group": "定制",
@@ -355,42 +239,6 @@
                   "zh/reference/data-directories",
                   "zh/reference/troubleshooting"
                 ]
-              }
-            ]
-          },
-          {
-            "tab": "语言",
-            "groups": [
-              {
-                "group": "总览",
-                "pages": ["zh/languages/index"]
-              },
-              {
-                "group": "主要语言",
-                "pages": [
-                  "zh/languages/java",
-                  "zh/languages/python",
-                  "zh/languages/go",
-                  "zh/languages/javascript",
-                  "zh/languages/php",
-                  "zh/languages/ruby",
-                  "zh/languages/cpp",
-                  "zh/languages/csharp",
-                  "zh/languages/rust",
-                  "zh/languages/swift",
-                  "zh/languages/android",
-                  "zh/languages/sql",
-                  "zh/languages/wgsl",
-                  "zh/languages/asm"
-                ]
-              },
-              {
-                "group": "游戏引擎",
-                "pages": ["zh/languages/unity", "zh/languages/godot"]
-              },
-              {
-                "group": "扩展",
-                "pages": ["zh/languages/adding"]
               }
             ]
           },
@@ -494,14 +342,26 @@
     ]
   },
   "redirects": [
-    { "source": "/en/plugins", "destination": "/plugins" },
-    { "source": "/zh/home", "destination": "/zh" },
-    { "source": "/en/plugins/examples", "destination": "/en/plugins/index" },
-    { "source": "/zh/plugins/examples", "destination": "/zh/plugins/index" }
+    {
+      "source": "/en/plugins",
+      "destination": "/plugins"
+    },
+    {
+      "source": "/zh/home",
+      "destination": "/zh"
+    },
+    {
+      "source": "/en/plugins/examples",
+      "destination": "/en/plugins/index"
+    },
+    {
+      "source": "/zh/plugins/examples",
+      "destination": "/zh/plugins/index"
+    }
   ],
   "footer": {
     "socials": {
-      "github": "https://github.com/l0ng-ai/openidea",
+      "github": "https://github.com/araujoleonardo/opendata",
       "discord": "https://discord.gg/AsZqMgxZm"
     }
   }

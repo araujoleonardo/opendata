@@ -181,8 +181,7 @@ export function installTerminalKeys(target: Window = window): () => void {
     if ((e.target as Element | null)?.closest?.("[data-terminal-find]")) {
       const plain = !e.ctrlKey && !e.altKey && !e.shiftKey;
       if (plain && !e.metaKey && e.key === "Escape") rt.closeTerminalFind();
-      else if (plain && e.metaKey && e.key.toLowerCase() === "f")
-        rt.openTerminalFind(rt.useTerminalFind.getState().target);
+      else if (plain && e.metaKey && e.key.toLowerCase() === "f") rt.openTerminalFind();
       else return;
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -243,9 +242,8 @@ export function installTerminalKeys(target: Window = window): () => void {
         void executeAction("terminal.closeSession");
         break;
       case "find":
-        // A terminal editor tab searches its own session, without the tool window.
-        if (inEditorTab) rt.openTerminalFind(session);
-        else void executeAction("terminal.find");
+        if (inEditorTab) return;
+        void executeAction("terminal.find");
         break;
     }
     e.preventDefault();

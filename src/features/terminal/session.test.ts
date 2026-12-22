@@ -9,14 +9,11 @@ import {
   unbindTerminals,
   useTerminals,
 } from "./store";
-import type { IDecoration } from "@xterm/xterm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIT_SETTLE_MS } from "./fit";
 import { findTerminalLinks, type TerminalLink } from "./links";
-import { _resetTerminalHomeForTests } from "./home";
 import { openFileLink, resolveStartCwd, TerminalSession } from "./session";
 import { usePlatform } from "@/platform/platformInfo";
-import { useRemote } from "@/platform/remote";
 import { registerRunAnythingProvider } from "@/workbench/contributions";
 
 const ipc = vi.hoisted(() => ({
@@ -25,7 +22,6 @@ const ipc = vi.hoisted(() => ({
     fsReadDir: vi.fn(),
     fsEntryKind: vi.fn(),
     findFiles: vi.fn(),
-    runSystemEnv: vi.fn(),
     termSpawn: vi.fn(),
     termKill: vi.fn(),
     termResize: vi.fn(),
@@ -147,7 +143,7 @@ describe("Run Highlighted Command", () => {
     const sent = () => ipc.commands.termWrite.mock.calls.map((c) => c[1] as string);
     return { session, shell, sent };
   };
-  const PROMPT = "\x1b]133;OpenIDEA;Env;VIRTUAL_ENV=/repo/.venv\x07$ \x1b]133;B\x07";
+  const PROMPT = "\x1b]133;OpenData;Env;VIRTUAL_ENV=/repo/.venv\x07$ \x1b]133;B\x07";
 
   it("clears the shell's line, then runs the command with the terminal's folder and environment", async () => {
     const execute = vi.fn(() => true);
@@ -227,15 +223,6 @@ describe("terminal clear output", () => {
     session.term.resize(20, 4);
     return session;
   };
-  /** Disposed decorations xterm would still colour cells with. */
-  const staleDecorations = (session: TerminalSession) => {
-    const { _lineCache } = (
-      session.term as unknown as {
-        _core: { _decorationService: { _lineCache: { _decorationsByLine: Map<number, IDecoration[]> } } };
-      }
-    )._core._decorationService;
-    return [..._lineCache._decorationsByLine.values()].flat().filter((d) => d.isDisposed).length;
-  };
   const start = async (session: TerminalSession) => {
     let onmessage: ((chunk: string) => void) | null = null;
     ipc.commands.termSpawn.mockImplementationOnce(
@@ -277,7 +264,7 @@ describe("terminal clear output", () => {
       await output("\x1b[Hrepaint\x1b[K\r\n\x1b[K\r\n\x1b[K\r\n\x1b[K\r\n\x1b[K");
       expect(session.term.buffer.active.baseY).toBeGreaterThan(0);
       expect(session.term.buffer.active.getLine(0)?.translateToString(true)).toBe("old-1");
-      await output("\x1b]133;OpenIDEA;ClearScrollback\x07\x1b[H\x1b[2Jnew prompt");
+      await output("\x1b]133;OpenData;ClearScrollback\x07\x1b[H\x1b[2Jnew prompt");
       expect(session.term.buffer.active.baseY).toBe(0);
       expect(session.term.buffer.active.getLine(0)?.translateToString(true)).toBe("new prompt");
     } finally {
@@ -290,7 +277,7 @@ describe("terminal clear output", () => {
     try {
       const output = await start(session);
       await output(Array.from({ length: 8 }, () => "PS /repo> \r\n").join(""));
-      await output("\x1b]133;OpenIDEA;ClearScrollback\x07\x1b[HPS /repo> \x1b[K");
+      await output("\x1b]133;OpenData;ClearScrollback\x07\x1b[HPS /repo> \x1b[K");
       const lines = Array.from({ length: session.term.buffer.active.length }, (_, i) =>
         session.term.buffer.active.getLine(i)?.translateToString(true),
       );
@@ -306,7 +293,7 @@ describe("terminal clear output", () => {
     try {
       const output = await start(session);
       await write(session, "old-1\r\nold-2\r\nold-3\r\nold-4\r\nold-5\r\n");
-      await output("\x1b[H\x1b]133;OpenIDEA;Clear");
+      await output("\x1b[H\x1b]133;OpenData;Clear");
       await output("Scrollback\x07\x1b[2J" + Array.from({ length: 12 }, (_, i) => `new-${i}\r\n`).join(""));
       const lines = Array.from({ length: session.term.buffer.active.length }, (_, i) =>
         session.term.buffer.active.getLine(i)?.translateToString(true),
@@ -314,47 +301,6 @@ describe("terminal clear output", () => {
       expect(lines).not.toContain("old-1");
       expect(lines).toContain("new-0");
       expect(lines).toContain("new-11");
-    } finally {
-      session.dispose();
-    }
-  });
-
-  it.each(["\x1b[H\x1b[2J", "\x1b[H\x1b[2J\x1b[3J", "\x1b[H\x1b[J"])(
-    "drops the decorations of the rows a program erases with %j (#12283)",
-    async (erase) => {
-      const session = create();
-      const { term } = session;
-      try {
-        term.resize(20, 8);
-        await write(session, "link\r\n".repeat(6));
-        for (let y = 0; y < 6; y++) {
-          const marker = term.registerMarker(y - term.buffer.active.cursorY)!;
-          term.registerDecoration({ marker, x: 0, width: 4, foregroundColor: "#112233" });
-        }
-        await write(session, erase);
-        await write(session, "text\r\n".repeat(6));
-        expect(staleDecorations(session)).toBe(0);
-      } finally {
-        session.dispose();
-      }
-    },
-  );
-
-  it("drops decorations whose markers are disposed right after them, as the search addon does (#8547)", async () => {
-    const session = create();
-    const { term } = session;
-    try {
-      await write(session, "dede\r\ndede\r\n");
-      const found = [0, 0, 1, 1].map((y, i) => {
-        const marker = term.registerMarker(y - term.buffer.active.cursorY)!;
-        return { marker, decoration: term.registerDecoration({ marker, x: i % 2, backgroundColor: "#112233" })! };
-      });
-      // The second one of a row first: its line turns -1 between the others while its deletion is pending.
-      for (const i of [1, 0, 2, 3]) {
-        found[i]!.decoration.dispose();
-        found[i]!.marker.dispose();
-      }
-      expect(staleDecorations(session)).toBe(0);
     } finally {
       session.dispose();
     }
@@ -426,45 +372,12 @@ describe("openFileLink", () => {
     expect(workbench.openFile).toHaveBeenCalledWith("D:/lib/index.js", { selection: { line: 2, col: 6 }, focus: true });
   });
 
-  it("opens the file under a non-ASCII folder, not a same-named one elsewhere", async () => {
-    ipc.commands.fsReadDir.mockImplementation(async (dir: string) =>
-      dir === "/p/src/组件" ? [{ name: "App.tsx", kind: "file" }] : [],
-    );
-    ipc.commands.findFiles.mockResolvedValue([{ path: "/p/src/App.tsx", relPath: "src/App.tsx" }]);
-    await openFileLink(fileLink("error at src/组件/App.tsx:12:5"), "/p");
-    expect(workbench.openFile).toHaveBeenCalledWith("/p/src/组件/App.tsx", {
-      selection: { line: 11, col: 4 },
-      focus: true,
-    });
-    expect(ipc.commands.findFiles).not.toHaveBeenCalled();
-  });
-
   it("falls back to the bare name for a basename-only link", async () => {
     ipc.commands.fsReadDir.mockResolvedValue([]);
     ipc.commands.findFiles.mockResolvedValue([{ path: "/p/x/main.php", relPath: "x/main.php" }]);
     await openFileLink(fileLink("main.php:1"), "/p");
     expect(ipc.commands.findFiles).toHaveBeenCalledTimes(1);
     expect(workbench.openFile).toHaveBeenCalledWith("/p/x/main.php", { selection: { line: 0, col: 0 }, focus: true });
-  });
-
-  it("opens a `~/` location under the remote host's home, not a same-named project file (#6246)", async () => {
-    _resetTerminalHomeForTests();
-    useRemote.setState({ session: { host: "Ubuntu", os: "linux", root: "/home/linux/p", commands: [] } as never });
-    ipc.commands.runSystemEnv.mockResolvedValue({ HOME: "/home/linux" });
-    ipc.commands.fsReadDir.mockResolvedValue([{ name: "050_loops.py", kind: "file" }]);
-    ipc.commands.findFiles.mockResolvedValue([{ path: "/home/linux/p/old/050_loops.py", relPath: "old/050_loops.py" }]);
-    try {
-      await openFileLink(fileLink("~/projects/odin/python_how_to/050_loops.py:10:5"), "/home/linux/p");
-    } finally {
-      useRemote.setState({ session: null });
-      _resetTerminalHomeForTests();
-    }
-    expect(ipc.commands.fsReadDir).toHaveBeenCalledWith("/home/linux/projects/odin/python_how_to");
-    expect(workbench.openFile).toHaveBeenCalledWith("/home/linux/projects/odin/python_how_to/050_loops.py", {
-      selection: { line: 9, col: 4 },
-      focus: true,
-    });
-    expect(ipc.commands.findFiles).not.toHaveBeenCalled();
   });
 
   it("warns when nothing matches", async () => {
@@ -551,31 +464,6 @@ describe("terminal start directory fallback", () => {
     session.dispose();
   });
 
-  it.each([
-    { kind: "default shell", command: undefined, enabled: true },
-    { kind: "shell profile", command: { program: "pwsh", args: [], shell: true }, enabled: true },
-    { kind: "command tab", command: { program: "tool", args: [] }, enabled: false },
-  ])(
-    "applies the project SDK preference to a $kind independently of shell integration",
-    async ({ command, enabled }) => {
-      ipc.commands.fsEntryKind.mockResolvedValue("dir");
-      ipc.commands.termSpawn.mockResolvedValue({ id: 9, title: "shell" });
-      const settings = useProject.getState().settings;
-      const session = new TerminalSession({ key: "sdk", cwd: "/repo", command, onChange() {}, onFocus() {} });
-      try {
-        useProject.setState({ settings: { terminal: { useProjectSdks: true, shellIntegration: false } } } as never);
-        await session.start();
-        expect(ipc.commands.termSpawn).toHaveBeenLastCalledWith(
-          expect.objectContaining({ useProjectSdks: enabled, shellIntegration: false }),
-          expect.anything(),
-        );
-      } finally {
-        session.dispose();
-        useProject.setState({ settings });
-      }
-    },
-  );
-
   it("spawns a restored session in the project root when its saved directory is gone", async () => {
     ipc.commands.fsEntryKind.mockRejectedValue(new Error("gone"));
     ipc.commands.termSpawn.mockResolvedValue({ id: 7, title: "zsh" });
@@ -606,7 +494,7 @@ describe("terminal start directory fallback", () => {
     });
     await session.start();
     expect(ipc.commands.termSpawn).toHaveBeenCalledWith(
-      expect.objectContaining({ cwd: "/repo/logs", useProjectSdks: false }),
+      expect.objectContaining({ cwd: "/repo/logs" }),
       expect.anything(),
     );
     expect(session.state.cwd).toBe("/repo/logs");

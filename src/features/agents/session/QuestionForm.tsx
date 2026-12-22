@@ -1,5 +1,4 @@
 import type { AgentEntry, AgentQuestion } from "@/bindings";
-import { useActiveWorkspace, type TaskTarget } from "@/platform/phoneWorkspace";
 import { useTx } from "@/platform/i18n";
 import { Button, Checkbox, Icon, Input, Radio, T, Tabs } from "@/ui";
 import clsx from "clsx";
@@ -10,11 +9,10 @@ import {
   useRef,
   useState,
   type FocusEventHandler,
-  type ReactNode,
   type Ref,
   type RefObject,
 } from "react";
-import { FormCard, UrlElicitationCard } from "../FormCard";
+import { FormCard } from "../FormCard";
 import { Markdown } from "../Markdown";
 import styles from "../Session.module.css";
 import {
@@ -25,54 +23,25 @@ import {
   permissionResult,
   type PermissionEntry,
 } from "../permission";
-import { answerQuestion, openTask, respond } from "../store";
+import { answerQuestion, respond } from "../store";
 import { Fold } from "./Folds";
 import { providerName, type RowTask, shortTitle } from "./shared";
-
-export type SubmitDecision = (value: string | null) => Promise<void>;
-
-/** A comparison or other secondary view must not bypass live review on a phone. */
-function ReviewTask({ task, entry }: { task: RowTask; entry: PermissionEntry | AsyncQuestionEntry }) {
-  const review = () => {
-    const request: TaskTarget["request"] =
-      entry.type === "permission" ? { type: "permission", id: entry.id } : { type: "question", id: entry.id };
-    useActiveWorkspace.setState({ target: { task: task.id, request } });
-    openTask(task.id);
-  };
-  return (
-    <Button icon="toolwindow-agents" onClick={review}>
-      Open Agent Task
-    </Button>
-  );
-}
 
 /**
  * The answers to an open permission request. A request without options (some agents send
  * none) can still be cancelled, so the agent doesn't wait for an answer it can't get.
  */
-function PermissionAnswers({
-  task,
-  entry,
-  className,
-  onReply,
-}: {
-  task: RowTask;
-  entry: PermissionEntry;
-  className?: string;
-  onReply?: SubmitDecision;
-}) {
+function PermissionAnswers({ task, entry, className }: { task: RowTask; entry: PermissionEntry; className?: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pending = useRef(false);
-  const phone = useActiveWorkspace((s) => !!s.current);
-  if (phone && !onReply) return <ReviewTask task={task} entry={entry} />;
   const { command } = permissionDetails(entry);
   const answer = (option: string | null) => {
     if (pending.current) return;
     pending.current = true;
     setBusy(true);
     setError(null);
-    void (onReply ? onReply(option) : respond(task.id, entry.id, option))
+    void respond(task.id, entry.id, option)
       .catch((e: unknown) => setError(String(e)))
       .finally(() => {
         pending.current = false;
@@ -223,11 +192,10 @@ export function QuestionRecord({
         : `${countLabel} · ${fields.map((field) => field.title.trim()).join(", ")}`;
       expandedSummary = countLabel;
     }
-  } else if (fallbackTitle || (entry.type === "permission" && entry.urlElicitation)) {
-    const text = fallbackTitle || (entry.type === "permission" ? (entry.urlElicitation?.url ?? "") : "");
-    items = [{ text }];
-    needsFold = text.includes("\n") || text.length > SHORT_QUESTION_CHARS;
-    collapsedSummary = collapseWhitespace(text);
+  } else if (fallbackTitle) {
+    items = [{ text: fallbackTitle }];
+    needsFold = fallbackTitle.includes("\n") || fallbackTitle.length > SHORT_QUESTION_CHARS;
+    collapsedSummary = collapseWhitespace(fallbackTitle);
     expandedSummary = tx("Question");
   }
 
@@ -319,14 +287,10 @@ export function PermissionLine({
   task,
   entry,
   onDiagramDrawn,
-  onReply,
-  children,
 }: {
   task: RowTask;
   entry: PermissionEntry;
   onDiagramDrawn?: () => void;
-  onReply?: SubmitDecision;
-  children?: ReactNode;
 }) {
   const tx = useTx();
   const ref = useRef<HTMLDivElement>(null);
@@ -386,10 +350,7 @@ export function PermissionLine({
             ) : (
               <span className={styles.permissionDetail}>{shortTitle(task, detail)}</span>
             )}
-            {children}
-            {!asksInCard(entry) && (
-              <PermissionAnswers task={task} entry={entry} className={styles.permissionAnswers} onReply={onReply} />
-            )}
+            {!asksInCard(entry) && <PermissionAnswers task={task} entry={entry} className={styles.permissionAnswers} />}
           </>
         )}
       </div>
@@ -426,7 +387,6 @@ export function QuestionCard({
   entries: AgentEntry[] | null;
   drafts: RefObject<Map<string, QuestionAnswer[]>>;
 }) {
-  const phone = useActiveWorkspace((s) => !!s.current);
   useEffect(() => {
     const open = new Set(
       entries
@@ -442,14 +402,11 @@ export function QuestionCard({
   const entry =
     entries?.find(
       (candidate): candidate is PermissionEntry =>
-        candidate.type === "permission" && !candidate.chosen && (!!candidate.form || !!candidate.urlElicitation),
+        candidate.type === "permission" && !candidate.chosen && !!candidate.form,
     ) ??
     entries?.find((candidate): candidate is AsyncQuestionEntry => candidate.type === "question" && !candidate.chosen);
-  if (entry && phone) return <ReviewTask task={task} entry={entry} />;
   if (entry?.type === "permission" && entry.form)
     return <FormCard key={entry.id} task={task} entry={entry} form={entry.form} />;
-  if (entry?.type === "permission" && entry.urlElicitation)
-    return <UrlElicitationCard key={entry.id} task={task} entry={entry} elicitation={entry.urlElicitation} />;
   return entry?.questions ? (
     <QuestionForm
       key={`${entry.type}:${entry.id}`}
@@ -469,7 +426,6 @@ export function QuestionForm({
   drafts,
   pinned = false,
   onDiagramDrawn,
-  onReply,
 }: {
   task: RowTask;
   entry: PermissionEntry | AsyncQuestionEntry;
@@ -478,10 +434,8 @@ export function QuestionForm({
   /** Above the composer rather than in the conversation. */
   pinned?: boolean;
   onDiagramDrawn?: () => void;
-  onReply?: SubmitDecision;
 }) {
   const cacheKey = `${entry.type}:${entry.id}`;
-  const phone = useActiveWorkspace((s) => !!s.current);
   const [answers, setAnswers] = useState<QuestionAnswer[]>(
     () =>
       drafts.current.get(cacheKey) ??
@@ -508,17 +462,14 @@ export function QuestionForm({
     focusPanel.current = false;
     panelRef.current?.focus();
   }, [position]);
-  if (phone && !onReply) return <ReviewTask task={task} entry={entry} />;
   const send = (option: string) => {
     if (pending.current) return;
     pending.current = true;
     setBusy(true);
     setError(null);
-    const value = entry.type === "question" && option === "reject" ? null : option;
-    const sent = onReply
-      ? onReply(value)
-      : entry.type === "question"
-        ? answerQuestion(task.id, entry.id, value)
+    const sent =
+      entry.type === "question"
+        ? answerQuestion(task.id, entry.id, option === "reject" ? null : option)
         : respond(task.id, entry.id, option);
     void sent
       .catch((error: unknown) => setError(String(error)))
@@ -579,7 +530,7 @@ export function QuestionForm({
       }}
       onKeyDown={(event) => {
         const typing = event.target instanceof HTMLInputElement && event.target.type === "text";
-        if (event.key === "Escape" && !onReply) send("reject");
+        if (event.key === "Escape") send("reject");
         else if (!typing && !event.ctrlKey && !event.metaKey && !event.altKey && /^[1-9]$/.test(event.key)) {
           event.preventDefault();
           chooseByNumber(Number(event.key));
@@ -717,7 +668,7 @@ export function QuestionForm({
                     })}
                     {item.other !== null && (
                       <Input
-                        autoFocus={(!onReply && entry.type === "permission") || item.question.options.length > 0}
+                        autoFocus={entry.type === "permission" || item.question.options.length > 0}
                         className={clsx(item.question.options.length > 0 && styles.questionOther)}
                         value={item.other}
                         placeholder="Type your answer"
@@ -785,7 +736,7 @@ export function QuestionForm({
           </div>
         )}
         <Button type="submit" variant="primary" disabled={busy || !complete}>
-          {onReply ? <T>Send Answer</T> : <T>Submit</T>}
+          Submit
         </Button>
       </div>
     </form>

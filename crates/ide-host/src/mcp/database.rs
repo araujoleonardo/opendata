@@ -48,9 +48,6 @@ fn connection(call: &Call, id: &str) -> IdeResult<DataSource> {
             "more than one data source has the id {id}; rename or remove one in the Database tool window"
         )));
     }
-    if source.plugin_owner.is_some() {
-        return Err(IdeError::not_found(format!("no data source {id}")));
-    }
     source.resolved()
 }
 
@@ -243,7 +240,6 @@ Never returns passwords, secrets, URLs, hosts or user names.",
                 .db
                 .sources()?
                 .into_iter()
-                .filter(|source| source.plugin_owner.is_none())
                 .map(|source| {
                     let database = database_field(&source);
                     ConnectionInfo {
@@ -553,11 +549,29 @@ async fn execute_query(call: Call) -> IdeResult<Output> {
     let (target, chosen) = target(&call, &connection_id, &source).await?;
     let database = chosen.clone().unwrap_or_else(|| database_field(&source));
     let shown = if database.is_empty() { "(default)" } else { database.as_str() };
-    let detail = format!("Driver: {}\nDatabase: {shown}\nSQL:\n{}", source.driver.display_name(), statement.text);
-    call.confirm(&format!("SQL on {}", source.name), Some(detail)).await?;
+    let detail = format!(
+        "Connection ID: {connection_id}\nDriver: {}\nDatabase: {shown}\nSQL:\n{}",
+        source.driver.display_name(),
+        statement.text,
+    );
+    call.confirm_always(&format!("SQL on {}", source.name), Some(detail)).await?;
+    if call.cancel.is_cancelled() {
+        return Err(IdeError::cancelled());
+    }
+
+    // Recheck identity and catalog scope after the user answers, before resolving a pool.
+    let reviewed = if let Some(database) = chosen.as_deref() {
+        DataSource { database: database.to_owned(), ..source.clone() }
+    } else {
+        source.clone()
+    };
+    if connection(&call, &connection_id)? != source {
+        return Err(IdeError::new(ErrorKind::OutOfSync, "The data source changed; review the query again"));
+    }
 
     let token = call.cancel.child_token();
-    let work = call.project().db.execute_read_only_query(&target, &statement.text, max_rows, &token);
+    let work =
+        call.project().db.execute_reviewed_read_only_query(&target, &reviewed, &statement.text, max_rows, &token);
     let mut result =
         until_stopped(QUERY_TIMEOUT, &call.cancel, &token, work).await.map_err(|e| redact_error(e, &source))?;
     result.cap_cells(MAX_CELL_UNITS);

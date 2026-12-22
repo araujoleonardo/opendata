@@ -8,7 +8,6 @@
 import { useEffect, useState } from "react";
 import clsx from "clsx";
 import { tx } from "@/platform/i18n";
-import { formatBinding, hostBinding } from "@/platform/keymap";
 import { Dialog, Select, SplitGroup, SplitHandle, SplitPanel, T } from "@/ui";
 import { activeList, useChangelists } from "./changelists";
 import { CommitOptionsBody } from "./CommitOptions";
@@ -125,7 +124,7 @@ function CommitDialog({ onClose }: { onClose: () => void }) {
           label: commitLabel(amend, blocked),
           role: "default",
           disabled: !runner.canCommit,
-          title: formatBinding(hostBinding("Meta+Enter")),
+          title: "⌘↩",
           onClick: () => void runner.run(false),
         },
         // A Subversion commit already is on the server: there is nothing to push.
@@ -135,7 +134,7 @@ function CommitDialog({ onClose }: { onClose: () => void }) {
                 label: commitAndPushLabel(amend),
                 role: "extra" as const,
                 disabled: !runner.canCommit || !!remoteBusy,
-                title: formatBinding(hostBinding("Alt+Meta+Enter")),
+                title: "⌥⌘↩",
                 onClick: () => void runner.run(true),
               },
             ]
@@ -162,7 +161,7 @@ function CommitDialog({ onClose }: { onClose: () => void }) {
                   <div className={styles.changes}>
                     <ChangelistChooser />
                     <div className={styles.tree}>
-                      <ChangesTree mode="dialog" runner={runner} />
+                      <ChangesTree mode="dialog" />
                     </div>
                     {legend.length > 0 && (
                       <div className={styles.legend} role="status" aria-label={tx("Included changes")}>

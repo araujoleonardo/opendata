@@ -1,0 +1,5 @@
+[languages.python]
+interpreter = "/usr/bin/python3"
+
+[vcs.confirmation]
+showUpdateOptions = false

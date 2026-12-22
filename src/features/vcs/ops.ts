@@ -6,7 +6,7 @@ import { Channel } from "@tauri-apps/api/core";
 import { create } from "zustand";
 import type { BranchUpdate, FetchRemoteResult, GitOperation, RemoteOp, RequestId, RewrittenCommit } from "@/bindings";
 import { executeAction } from "@/platform/actions";
-import { t, tx, txPart, txTemplate } from "@/platform/i18n";
+import { tx, txPart, txTemplate } from "@/platform/i18n";
 import { AnsiStream, stripAnsi, type Span } from "@/ui/ansi";
 import { call, commands, IpcError, isCancelled, nextRequestId } from "@/platform/ipc";
 import { useProject } from "@/platform/project";
@@ -21,7 +21,7 @@ import { cancelTask, upsertTaskSoon, useTasks } from "@/workbench/tasks";
 import { progressFraction } from "./model";
 import { saveDiffWindows } from "./diffWindowSave";
 import { flushChangelists } from "./changelists";
-import { pushHistoryRepo, rememberPushTarget } from "./pushHistory";
+import { rememberPushTarget } from "./pushHistory";
 import { describePush, formatPushOutcomes, partialPushReport, pushedCommits, type RepoPushOutcome } from "./pushReport";
 import { cancelIncomingCheck } from "./incomingRequest";
 import { githubHttpsFailureHelp } from "./githubHttpsFailure";
@@ -96,16 +96,6 @@ export function notify(n: Omit<Parameters<NotificationService["notify"]>[0], "gr
     group: "vcs",
     userInitiated: true,
   });
-}
-
-/** Outcome of an operation that runs one repository after another. */
-export function completedText(completed: readonly string[]): string {
-  const repositories = completed.join(", ");
-  return completed.length ? tx`Completed in ${repositories}.` : "";
-}
-
-export function stoppedText(name: string, completed: readonly string[]): string {
-  return [tx`Stopped in ${name}.`, completedText(completed)].filter(Boolean).join("\n");
 }
 
 // ---------------------------------------------------------------------------
@@ -184,7 +174,6 @@ export function startShelfBatch(targets: readonly (string | null)[], enabled = t
     let error: string | null = null;
     await runOp("Restore shelved changes", () => call(commands.vcsFinishShelfBatch(batch, [...roots])), {
       refresh: false,
-      errorActions: (message) => savedChangesActions([message]),
       onError: async (message) => {
         error = message;
         if (!(await stoppedOnConflicts())) return false;
@@ -228,12 +217,6 @@ const REMOTE_TITLE: Record<RemoteOp["op"], [string, string]> = {
 };
 
 let activeRemote: { taskId: string; cancel: () => void } | null = null;
-/** Error message of the last failed remote operation (null after a success / cancel). */
-let lastRemoteError: string | null = null;
-
-export function lastRemoteFailure(): string | null {
-  return lastRemoteError;
-}
 
 export function cancelRemote() {
   if (!activeRemote) return;
@@ -300,25 +283,6 @@ export function notifyPushResults(outcomes: readonly RepoPushOutcome[], showRepo
   const lines = formatPushOutcomes(outcomes, showRepo);
   const title = showRepo ? tx("Push successful") : (lines.shift() ?? tx("Push successful"));
   notify({ level: "info", key: "vcs.remote", title, body: lines.join("\n") || undefined });
-}
-
-/**
- * Changes put aside around an operation that could not be brought back (the backend names where
- * they wait): an action that shows them, as IDEA's "Local changes were not restored" does.
- */
-export function savedChangesActions(messages: readonly string[]): Array<{ label: string; run: () => void }> {
-  const project = useProject.getState().project;
-  const show = (label: string, action: string) => ({
-    label,
-    run: () => {
-      if (useProject.getState().project === project) void executeAction(action);
-    },
-  });
-  if (messages.some((m) => m.includes("uncommitted changes were saved to the shelf")))
-    return [show("Show Shelf", "vcs.showShelf")];
-  if (messages.some((m) => m.includes("uncommitted changes were saved to the Git stash")))
-    return [show("Show Stash", "vcs.showStashes")];
-  return [];
 }
 
 export function gitConsoleNotificationAction() {
@@ -432,19 +396,17 @@ export async function runRemoteRound<Op extends RemoteOp>(
         continue;
       }
       const pushedTarget = root ? pushedBranch(op) : null;
-      const historyRepo = pushedTarget && root ? pushHistoryRepo(root) : null;
       const rememberTarget = async () => {
-        if (!pushedTarget || !historyRepo || !root || useProject.getState().project !== project) return;
+        if (!pushedTarget || !root || useProject.getState().project !== project) return;
         // Setting the upstream can make this destination the default during the push.
         await call(commands.vcsDefaultPushTarget(root, pushedTarget.source))
           .then((destination) => {
             const selection = destination?.selection;
             if (
               useProject.getState().project === project &&
-              pushHistoryRepo(root) === historyRepo &&
               (selection?.remote !== pushedTarget.remote || selection.target !== pushedTarget.target)
             ) {
-              rememberPushTarget(historyRepo, pushedTarget);
+              rememberPushTarget(root, pushedTarget);
             }
           })
           .catch(() => undefined);
@@ -608,7 +570,6 @@ export async function runRemoteRound<Op extends RemoteOp>(
             return targets.length > 1 && repo ? `${repoName(repo)}: ${message}` : message;
           })
           .join("\n");
-      lastRemoteError = describeFailures(failures);
       const reported = options.handled?.(failures);
       if (!reported && isUpdate(first)) await refreshNow();
       if (useProject.getState().project !== project) throw new IpcError({ kind: "cancelled", message: "cancelled" });
@@ -643,7 +604,6 @@ export async function runRemoteRound<Op extends RemoteOp>(
         if (cancelRequested || useProject.getState().project !== project)
           throw new IpcError({ kind: "cancelled", message: "cancelled" });
         const actions = [
-          ...savedChangesActions(remaining.map(({ error }) => errorMessage(error))),
           ...(partial || isFetch ? [gitConsoleNotificationAction()] : []),
           ...(help ? [help.action] : []),
         ];
@@ -667,11 +627,9 @@ export async function runRemoteRound<Op extends RemoteOp>(
       return failures;
     }
     if (restoreError !== null) {
-      lastRemoteError = restoreError;
       notifications().expire?.("vcs.remote");
       return null;
     }
-    lastRemoteError = null;
     if (detached === targets.length) notify({ level: "info", key: "vcs.remote", title: "Nothing to update" });
     else if (isUpdate(first)) {
       await notifyUpdated(updated, "vcs.remote", workingCopyFiles, workingCopyUpdates);
@@ -704,20 +662,16 @@ export async function runRemoteRound<Op extends RemoteOp>(
   } catch (e) {
     const cancelled = isCancelled(e);
     const message = errorMessage(e);
-    lastRemoteError = cancelled ? null : message;
     logConsole(cancelled ? "info" : "err", cancelled ? `${doneTitle} cancelled` : message);
     // The user asked for it: the progress balloon just goes away.
     if (cancelled) notifications().expire?.("vcs.remote");
-    else {
-      const actions = savedChangesActions([message]);
+    else
       notify({
         level: "error",
         key: "vcs.remote",
         title: `${doneTitle} failed`,
         body: message,
-        actions: actions.length ? actions : undefined,
       });
-    }
     return null;
   } finally {
     await shelfBatch.finish();
@@ -793,11 +747,9 @@ export async function runBranchUpdates(
     }
     if (cancelled || useProject.getState().project !== project)
       throw new IpcError({ kind: "cancelled", message: "cancelled" });
-    lastRemoteError = null;
     return results;
   } catch (e) {
     const cancelled = isCancelled(e);
-    lastRemoteError = cancelled ? null : errorMessage(e);
     logConsole(cancelled ? "info" : "err", cancelled ? "Update cancelled" : errorMessage(e));
     if (cancelled) notifications().expire?.(key);
     else notify({ level: "error", key, title: "Update failed", body: errorMessage(e) });
@@ -890,52 +842,13 @@ export interface WorkingCopyUpdate {
 }
 
 /**
- * IntelliJ's balloon of an update of working copies: "N Files Updated" with View, its Update Info
- * tab. N is what the updates report: what the tab lists (a replaced file once, `E` not at all).
- */
-async function notifyWorkingCopiesUpdated(
-  key: string,
-  files: number,
-  updates: readonly WorkingCopyUpdate[],
-  project: unknown,
-) {
-  const { addSvnUpdate } = await import("./svnUpdateInfo");
-  if (useProject.getState().project !== project) return;
-  const tab = addSvnUpdate(updates);
-  notify({
-    level: "info",
-    key,
-    title: files === 1 ? tx("1 File Updated") : tx`${files} Files Updated`,
-    actions: tab
-      ? [
-          {
-            // IntelliJ's "View" (to see the files), not the View menu.
-            label: t("vcs.svn.updateInfo.view"),
-            run: () => {
-              if (useProject.getState().project !== project) return;
-              selectGitTabLazily(tab);
-              toolWindowService().show("git", true);
-            },
-          },
-        ]
-      : undefined,
-  });
-}
-
-function selectGitTabLazily(id: string) {
-  void import("./logStore").then(({ selectGitTab }) => selectGitTab(id));
-}
-
-/**
- * Update Project's result: "N files updated in M commits" with View Commits, or IntelliJ's
- * "N Files Updated" with View for working copies of other systems (`workingCopyFiles`), which
- * have no commit range: their files open in an Update Info tab.
+ * Update Project's result: "N files updated in M commits" with View Commits.
  */
 export async function notifyUpdated(
   updated: readonly UpdatedRange[],
   key = "vcs.remote",
   workingCopyFiles = 0,
-  workingCopyUpdates: readonly WorkingCopyUpdate[] = [],
+  _workingCopyUpdates: readonly WorkingCopyUpdate[] = [],
 ) {
   const project = useProject.getState().project;
   if (!updated.length && !workingCopyFiles) {
@@ -966,17 +879,13 @@ export async function notifyUpdated(
   );
   if (useProject.getState().project !== project) return;
   if (!updated.length) {
-    await notifyWorkingCopiesUpdated(key, files, workingCopyUpdates, project);
+    notify({
+      level: "info",
+      key,
+      title: files === 1 ? tx("1 File Updated") : tx`${files} Files Updated`,
+    });
     return;
   }
-  // Working copies of another system updated as well: their files get an Update Info tab, which
-  // the balloon's View opens (IntelliJ's View of a multi-VCS update); View Commits stays Git's.
-  const tab = workingCopyUpdates.length
-    ? await import("./svnUpdateInfo").then((m) =>
-        useProject.getState().project === project ? m.addSvnUpdate(workingCopyUpdates) : null,
-      )
-    : null;
-  if (useProject.getState().project !== project) return;
   notify({
     level: "info",
     key,
@@ -988,18 +897,6 @@ export async function notifyUpdated(
           if (useProject.getState().project === project) void openUpdateInfo(updated);
         },
       },
-      ...(tab
-        ? [
-            {
-              label: t("vcs.svn.updateInfo.view"),
-              run: () => {
-                if (useProject.getState().project !== project) return;
-                selectGitTabLazily(tab);
-                toolWindowService().show("git", true);
-              },
-            },
-          ]
-        : []),
     ],
   });
 }

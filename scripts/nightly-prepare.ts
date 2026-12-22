@@ -11,14 +11,7 @@ import { spawnSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  cargoVersion,
-  edit,
-  parseVersion,
-  setCargoVersion,
-  setJsonVersion,
-  syncApiSnapshot,
-} from "./release-prepare.ts";
+import { cargoVersion, edit, parseVersion, setCargoVersion, setJsonVersion } from "./release-prepare.ts";
 
 /** The nightly channel's updater manifest: the rolling `nightly` release (nightly.yml). */
 export const NIGHTLY_ENDPOINT = "https://github.com/l0ng-ai/openidea/releases/download/nightly/latest.json";
@@ -63,7 +56,7 @@ export function setNightlyConfig(json: string, version: string, msi: string): st
     bundle?: { targets?: string | string[]; windows?: { wix?: { version?: string } } };
   };
   if (!config.plugins?.updater) throw new Error("tauri.conf.json: no plugins.updater");
-  config.plugins.updater.endpoints = [NIGHTLY_ENDPOINT];
+  if (config.plugins.updater.endpoints?.length) config.plugins.updater.endpoints = [NIGHTLY_ENDPOINT];
   config.bundle ??= {};
   config.bundle.targets = NIGHTLY_TARGETS;
   config.bundle.windows ??= {};
@@ -99,7 +92,6 @@ function main() {
   edit(join(root, "src-tauri/tauri.conf.json"), (text) => setNightlyConfig(text, version, msi));
   const cargo = spawnSync("cargo", ["update", "--workspace"], { cwd: root, stdio: "inherit" });
   if (cargo.status !== 0) throw new Error("cargo update --workspace failed");
-  syncApiSnapshot(root);
 
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\n`);
   console.log(version);

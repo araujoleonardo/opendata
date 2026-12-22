@@ -1,4 +1,4 @@
-import { expect, openFromTree, stubDesktop, test } from "./fixtures";
+import { expect, openFromTree, test } from "./fixtures";
 
 test("middle and Alt drags create editable rectangles without changing ordinary selection", async ({
   workbench: page,
@@ -60,21 +60,7 @@ test("middle and Alt drags create editable rectangles without changing ordinary 
 });
 
 test("Alt pressed once the drag is under way switches it to a rectangle", async ({ workbench: page }) => {
-  const editor = await openFromTree(page, "build.gradle.kts");
-  await stubDesktop(page);
-  await page.evaluate(async () => {
-    window.__ipc.handlers.menu_model = () => [{ kind: "submenu", id: "file", label: "File", children: [] }];
-    const platform = "/src/platform/platformInfo.ts";
-    const project = "/src/platform/project.ts";
-    const { usePlatform } = await import(/* @vite-ignore */ platform);
-    const { useProject } = await import(/* @vite-ignore */ project);
-    const { settings } = useProject.getState();
-    useProject.setState({
-      settings: { ...settings, appearance: { ...settings?.appearance, mainMenuStyle: "merged", mainMenuAlt: true } },
-    });
-    usePlatform.setState({ os: "linux", framelessTitleBar: true });
-  });
-  await expect(page.getByRole("menubar").getByRole("menuitem", { name: "File" })).toBeVisible();
+  await openFromTree(page, "build.gradle.kts");
   const text = "alpha = 111;\nbravo = 222;\ncharl = 333;\ndelta = 444;";
   const prepare = () =>
     page.evaluate(async (text) => {
@@ -118,8 +104,6 @@ test("Alt pressed once the drag is under way switches it to a rectangle", async 
   await page.mouse.up();
   await page.keyboard.up("Alt");
   await expect.poll(ranges).toEqual(["alpha", "bravo", "charl", "delta"]);
-  await page.keyboard.press("x");
-  await expect(editor.locator(".cm-line")).toContainText(["x = 111;", "x = 222;", "x = 333;", "x = 444;"]);
 });
 
 test("shared add-caret stroke keeps the rectangular drag reachable over carets", async ({ workbench: page }) => {

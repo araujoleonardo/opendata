@@ -21,9 +21,7 @@ import { shortcutLabel } from "@/platform/keymap";
 import { useProject } from "@/platform/project";
 import {
   beginDrag,
-  Button,
   dragRequiresAlt,
-  EmptyState,
   Icon,
   IconButton,
   lockDragCursor,
@@ -43,7 +41,6 @@ import {
   type ToolWindowContribution,
 } from "../contributions";
 import { useDistractionFree } from "../distractionFree";
-import { ErrorBoundary } from "../ErrorBoundary";
 import { ProjectWindowRail } from "../ProjectWindowRail";
 import {
   hideToolWindow,
@@ -685,6 +682,8 @@ export interface ToolWindowHeaderProps {
   actions?: boolean;
   /** Its tab strip is the one Close Tab (⌘W) acts on. */
   closeTarget?: boolean;
+  /** Gives content tabs the available space between the title and actions. */
+  fillContent?: boolean;
   /** Content tabs, after the title. */
   children?: ReactNode;
 }
@@ -694,13 +693,14 @@ export function ToolWindowHeader({
   title = true,
   actions = true,
   closeTarget = false,
+  fillContent = false,
   children,
 }: ToolWindowHeaderProps) {
   const tw = useContext(ToolWindowFrame)?.tw;
   const registry = useMemo(() => (tw && closeTarget ? contentTabRegistry(tw.id) : null), [tw, closeTarget]);
   if (!tw) return null;
   return (
-    <HeaderRow tw={tw} title={title} actions={actions}>
+    <HeaderRow tw={tw} title={title} actions={actions} fillContent={fillContent}>
       <TabStripRegistry.Provider value={registry}>{children}</TabStripRegistry.Provider>
     </HeaderRow>
   );
@@ -711,41 +711,6 @@ export function ToolWindowContentTabs({ children }: { children: ReactNode }) {
   const tw = useContext(ToolWindowFrame)?.tw;
   const registry = useMemo(() => (tw ? contentTabRegistry(tw.id) : null), [tw]);
   return <TabStripRegistry.Provider value={registry}>{children}</TabStripRegistry.Provider>;
-}
-
-/** A sub-page a tool window shows as a phone page: the shell's top bar leads back from it. */
-export interface ToolWindowPageNav {
-  title: ReactNode;
-  /** Under the title: the sub-page's state. */
-  detail?: ReactNode;
-  back: () => void;
-  /** Right of the title (a "⋮" menu). */
-  actions?: ReactNode;
-}
-
-/** The sub-pages tool windows show now, by tool window id (`useToolWindowPageNav`). */
-export const useToolWindowPageNavs = create<{ navs: ReadonlyMap<string, ToolWindowPageNav> }>(() => ({
-  navs: new Map(),
-}));
-
-/**
- * Shows the content at a sub-page while `nav` is set: on a phone the shell's top bar turns into
- * its navigation bar (back, title, actions). Elsewhere it has no effect.
- */
-export function useToolWindowPageNav(nav: ToolWindowPageNav | null) {
-  const id = useContext(ToolWindowFrame)?.tw.id;
-  useLayoutEffect(() => {
-    if (!id) return;
-    const set = (value: ToolWindowPageNav | null) =>
-      useToolWindowPageNavs.setState((s) => {
-        const navs = new Map(s.navs);
-        if (value) navs.set(id, value);
-        else navs.delete(id);
-        return { navs };
-      });
-    set(nav);
-    return () => set(null);
-  }, [id, nav]);
 }
 
 /**
@@ -840,11 +805,13 @@ function HeaderRow({
   tw,
   title,
   actions,
+  fillContent = false,
   children,
 }: {
   tw: ToolWindowContribution;
   title: boolean;
   actions: boolean;
+  fillContent?: boolean;
   children?: ReactNode;
 }) {
   const [titleOpen, setTitleOpen] = useState(false);
@@ -863,7 +830,7 @@ function HeaderRow({
 
   return (
     <header
-      className={clsx(styles.header, tw.headerContent && styles.headerTabbed)}
+      className={clsx(styles.header, (tw.headerContent || fillContent) && styles.headerTabbed)}
       onDoubleClick={(e) => {
         if (!(e.target as Element).closest('button, a, input, [role="tablist"], [role="separator"]'))
           toggleMaximizeToolWindow(tw.id);
@@ -909,7 +876,17 @@ function HeaderRow({
           {windowTitle}
         </span>
       )}
-      {children && <div className={clsx(styles.headerContent, !showTitle && styles.headerContentOnly)}>{children}</div>}
+      {children && (
+        <div
+          className={clsx(
+            styles.headerContent,
+            !showTitle && styles.headerContentOnly,
+            fillContent && styles.headerContentFill,
+          )}
+        >
+          {children}
+        </div>
+      )}
       {actions && <ToolWindowActionsBar tw={tw} />}
     </header>
   );
@@ -919,16 +896,6 @@ function HeaderRow({
 const LATE_FOCUS_MS = 5000;
 
 /** One tool window: header and content. The phone shell shows it as a page. */
-/** Takes the place of a tool window's content that failed to render; the window around it stays usable. */
-const toolWindowFailure = (error: Error, retry: () => void) => (
-  <EmptyState
-    title="This tool window could not be displayed"
-    actions={<Button onClick={retry}>{tx("Try Again")}</Button>}
-  >
-    {error.message}
-  </EmptyState>
-);
-
 export function ToolWindowView({ tw, hidden }: { tw: ToolWindowContribution; hidden: boolean }) {
   const ref = useRef<HTMLElement>(null);
   const asPage = useContext(ToolWindowAsPage);
@@ -1023,19 +990,15 @@ export function ToolWindowView({ tw, hidden }: { tw: ToolWindowContribution; hid
       {!ownHeader && (
         <HeaderRow tw={tw} title actions>
           {Tabs && (
-            <ErrorBoundary name={`tool window header ${tw.id}`}>
-              <TabStripRegistry.Provider value={tabRegistry}>
-                <Tabs id={tw.id} />
-              </TabStripRegistry.Provider>
-            </ErrorBoundary>
+            <TabStripRegistry.Provider value={tabRegistry}>
+              <Tabs id={tw.id} />
+            </TabStripRegistry.Provider>
           )}
         </HeaderRow>
       )}
       <div className={styles.body} data-toolwindow-body="">
         <ToolWindowFrame.Provider value={frame}>
-          <ErrorBoundary name={`tool window ${tw.id}`} fallback={toolWindowFailure}>
-            <ToolWindowShownProvider value={!hidden}>{content}</ToolWindowShownProvider>
-          </ErrorBoundary>
+          <ToolWindowShownProvider value={!hidden}>{content}</ToolWindowShownProvider>
         </ToolWindowFrame.Provider>
       </div>
     </section>
@@ -1501,7 +1464,6 @@ export function ToolWindowLayout({ editor }: { editor: ReactNode }) {
   return (
     <div
       ref={frameRef}
-      data-toolwindow-frame=""
       className={clsx(styles.frame, !rightStripe && styles.frameNoRight, !leftStripe && styles.frameNoLeft)}
     >
       {leftStripe && stripe("left")}

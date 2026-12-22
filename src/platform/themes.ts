@@ -1,5 +1,19 @@
 import { create } from "zustand";
-import type { ThemeBackgroundImage, ThemeGlass } from "@/bindings";
+
+export type ThemeBackgroundImage = {
+  path: string;
+  opacity?: number | null;
+  fill?: string | null;
+  anchor?: string | null;
+};
+
+export type ThemeGlass = {
+  enabled?: boolean;
+  uiSolidity?: number | null;
+  popupSolidity?: number | null;
+  blur?: number | null;
+  saturation?: number | null;
+};
 
 /** Stable built-in ids shared by settings, quick switch and editor schemes. */
 export const BUILTIN_THEMES = [

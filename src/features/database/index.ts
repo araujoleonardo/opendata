@@ -4,14 +4,14 @@
  * results grids, and a table data editor. Connections, introspection and
  * statements run in Rust (`ide-db`).
  */
-import { fileIconName, lazyComponent, lazyWhen, type MenuItem } from "@/ui";
+import { lazyComponent, lazyWhen, type MenuItem } from "@/ui";
 import { activeEditor, lazyEditorExtension, registerEditorContribution } from "@/editor/api";
 import { onFileOperation } from "@/platform/fileOps";
 import { tx } from "@/platform/i18n";
-import { call, commands, emitLocalIdeEvent, isErrorKind, onIdeEvent } from "@/platform/ipc";
+import { call, commands, emitLocalIdeEvent, onIdeEvent } from "@/platform/ipc";
 import { registerActions, type ActionContext } from "@/platform/actions";
-import { setContext } from "@/platform/context";
 import { databaseSearchIndex } from "./search";
+import { askAgentAboutSql } from "./agentTask";
 import { activeCellGrid } from "./cellActions";
 import {
   activeTableEditor,
@@ -20,21 +20,15 @@ import {
   type TableCommand,
   type TableCommandTarget,
 } from "./tableEditorFocus";
-import { basename, useProject } from "@/platform/project";
-import { projectLocation, useRemote } from "@/platform/remote";
+import { useProject } from "@/platform/project";
 import {
   editorService,
   registerEditorDropHandler,
   registerEditorKind,
-  registerFileEditorProvider,
-  registerMenuGroup,
   registerOverlay,
   registerProjectViewRoot,
-  registerServiceView,
   registerTextEditorWrapper,
   registerToolWindow,
-  SERVICES_WINDOW,
-  useActiveServiceView,
   setFileDecorations,
   toolWindowService,
   notifyTabTintsChanged,
@@ -46,12 +40,10 @@ import { installValueEditorActions } from "./valueEditorActions";
 import { registerResultTabActions } from "./resultTabActions";
 import { colorVar, supportsExplain } from "./model";
 import { parseJetbrainsDataSources } from "./jetbrainsDataSources";
-import { offerProjectDataSources } from "./projectDataSources";
 import { DB_CONSOLES_ROOT, SQL_LANGUAGE } from "./sqlLanguage";
 import { TABLE_KIND, tableTitle, type TableRef } from "./tableInput";
 import { DIAGRAM_KIND, diagramTitle } from "./erDiagram";
 import { isCsvPath } from "./csv";
-import { CSV_PREVIEW_KIND, csvPreviewInput } from "./csvPreview";
 import { registerCsvLiveSource, useCsvSourceHidden } from "./csvModes";
 import { databaseRequest, projectRequest } from "./requests";
 import { nodeSchema, nodeTarget, type DbNode } from "./nodes";
@@ -60,16 +52,6 @@ import {
   DB_TOOL_WINDOW,
   consoleSource,
   consoleDecorations,
-  alternateRowColors,
-  setAlternateRowColors,
-  TABLE_COLOR_MAPPINGS,
-  tableColorMapping,
-  setTableColorMapping,
-  TABLE_COLOR_MAPPING_SCOPES,
-  tableColorMappingScope,
-  setTableColorMappingScope,
-  colorBooleanColumns,
-  setColorBooleanColumns,
   inEditorResults,
   setInEditorResults,
   loadSources,
@@ -89,49 +71,19 @@ import {
   watchIdleConnections,
 } from "./store";
 
-import { DB_OUTPUT_WINDOW, outputDestination, RESULTS_VIEW, revealDatabaseResults } from "./outputDestination";
+import { DB_OUTPUT_WINDOW } from "./outputDestination";
 
-function registerResultsDestination() {
-  const registerOutput = () =>
-    registerToolWindow({
-      id: DB_OUTPUT_WINDOW,
-      title: "Database Output",
-      icon: "db-table",
-      anchor: "bottom",
-      stripe: "onUse",
-      sessionContent: true,
-      order: 9,
-      component: lazyComponent(() => import("./DatabaseOutput").then((m) => m.DatabaseOutput)),
-    });
-  const disposeServices = registerServiceView({
-    id: RESULTS_VIEW,
-    title: "Database",
-    icon: "toolwindow-database",
-    order: 20,
-    onUse: true,
-    component: lazyComponent(() => import("./ResultsView").then((m) => m.ResultsView)),
+function registerDatabaseOutput() {
+  return registerToolWindow({
+    id: DB_OUTPUT_WINDOW,
+    title: "Database Output",
+    icon: "db-table",
+    anchor: "bottom",
+    stripe: "onUse",
+    sessionContent: true,
+    order: 9,
+    component: lazyComponent(() => import("./DatabaseOutput").then((m) => m.DatabaseOutput)),
   });
-  let destination = outputDestination();
-  let disposeOutput = destination === "databaseOutput" ? registerOutput() : undefined;
-  const off = useProject.subscribe((s) => {
-    const next = outputDestination(s.settings);
-    if (destination === next) return;
-    const windows = toolWindowService();
-    const previous = destination === "databaseOutput" ? DB_OUTPUT_WINDOW : SERVICES_WINDOW;
-    const reopen =
-      windows.isVisible(previous) &&
-      (destination === "databaseOutput" || useActiveServiceView.getState().active === RESULTS_VIEW);
-    if (reopen) windows.hide(previous);
-    disposeOutput?.();
-    destination = next;
-    disposeOutput = destination === "databaseOutput" ? registerOutput() : undefined;
-    if (reopen) revealDatabaseResults();
-  });
-  return () => {
-    off();
-    disposeOutput?.();
-    disposeServices();
-  };
 }
 
 /**
@@ -168,7 +120,6 @@ const TABLE_COMMANDS: Array<[TableCommand, string, string, string[]]> = [
   ["nextPage", "db.nextPage", "Next Page", ["pagination"]],
   ["lastPage", "db.lastPage", "Last Page", ["pagination"]],
   ["addRow", "db.addRow", "Add Row", ["insert row", "new row"]],
-  ["duplicateRows", "db.duplicateRows", "Duplicate Row", ["clone row", "copy row", "insert row"]],
   ["exportData", "db.exportData", "Export Data", ["export", "save as"]],
   ["deleteRows", "db.deleteRows", "Delete Rows", ["remove rows"]],
   ["restoreRows", "db.restoreRows", "Restore Rows", ["undelete rows"]],
@@ -182,52 +133,17 @@ function tableTarget(arg: unknown): TableCommandTarget {
   return { rows: activeCellGrid()?.selectedRows() ?? [], editor: null };
 }
 
-/** The Database window, on the stripe by default only while the project has data sources. */
 function registerDatabaseWindow(): () => void {
-  let withSources: boolean | null = null;
-  let dispose = () => {};
-  const sync = (next: boolean) => {
-    if (next === withSources) return;
-    withSources = next;
-    // Registering the same id again replaces the contribution in place.
-    dispose = registerToolWindow({
-      id: DB_TOOL_WINDOW,
-      title: "Database",
-      icon: "toolwindow-database",
-      anchor: "right",
-      order: 20,
-      ...(next ? {} : { stripe: "onUse" as const }),
-      component: lazyComponent(() => import("./DatabaseView").then((m) => m.DatabaseView)),
-      headerMenu: useDatabaseHeaderMenu,
-      headerActions: lazyComponent(() => import("./DatabaseView").then((m) => m.DatabaseHeaderActions)),
-    });
-  };
-  // Until the window loads the sources, a quiet probe decides; a failed one leaves it under "…".
-  let probe = 0;
-  const check = () => {
-    const seq = ++probe;
-    sync(false);
-    if (!useProject.getState().project) return;
-    Promise.resolve()
-      .then(() => call(commands.dbSources()))
-      .then(
-        (sources) => seq === probe && !useDatabase.getState().loaded && sync(sources.length > 0),
-        () => {},
-      );
-  };
-  check();
-  const offSources = useDatabase.subscribe((s) => {
-    if (s.loaded) sync(s.sources.length > 0 || (s.foldersLoaded && s.folders.length > 0));
+  return registerToolWindow({
+    id: DB_TOOL_WINDOW,
+    title: "Database",
+    icon: "toolwindow-database",
+    anchor: "right",
+    order: 20,
+    component: lazyComponent(() => import("./DatabaseView").then((m) => m.DatabaseView)),
+    headerMenu: useDatabaseHeaderMenu,
+    headerActions: lazyComponent(() => import("./DatabaseView").then((m) => m.DatabaseHeaderActions)),
   });
-  const offProject = useProject.subscribe((s, prev) => {
-    if (s.project?.root !== prev.project?.root) check();
-  });
-  return () => {
-    probe++;
-    offSources();
-    offProject();
-    dispose();
-  };
 }
 
 export function activate(): () => void {
@@ -257,9 +173,6 @@ export function activate(): () => void {
   };
   registerConsolesRoot();
   const disposers = [
-    useRemote.subscribe((state, previous) => {
-      if (state.session !== previous.session) registerConsolesRoot();
-    }),
     onFileOperation((op) => {
       const removed =
         consolesDir && op.kind === "deleted"
@@ -272,8 +185,7 @@ export function activate(): () => void {
       void loadSourceFolders();
     }),
     registerDatabaseWindow(),
-    registerResultsDestination(),
-    offerProjectDataSources(),
+    registerDatabaseOutput(),
     // Dropping column rows on an editor inserts their names at the drop position, one per caret.
     registerEditorDropHandler({
       accepts: (type) => type === DB_COLUMNS_DRAG,
@@ -301,31 +213,9 @@ export function activate(): () => void {
     }),
     registerTextEditorWrapper({
       id: "database.csv",
-      title: "CSV editor view",
-      fallback: true,
       matches: isCsvPath,
       component: lazyComponent(() => import("./CsvEditor").then((m) => m.CsvEditor)),
       useSourceHidden: useCsvSourceHidden,
-    }),
-    registerEditorKind({
-      kind: CSV_PREVIEW_KIND,
-      component: lazyComponent(() => import("./CsvPreviewEditor").then((m) => m.CsvPreviewEditor)),
-      title: (input) => basename(input.path ?? input.key),
-      icon: (input) => fileIconName(basename(input.path ?? input.key)),
-      keepAlive: true,
-    }),
-    // Oversized non-binary CSV/TSV files open as a partial read-only table preview instead of Hex View.
-    registerFileEditorProvider({
-      id: "database.csvPreview",
-      order: 45,
-      resolve: async (path, ctx) => {
-        if (!isCsvPath(path)) return null;
-        const found = await ctx.probe().catch((e: unknown) => {
-          if (isErrorKind(e, "notFound")) return null;
-          throw e;
-        });
-        return found && !found.binary && found.tooLarge ? csvPreviewInput(path, found.size) : null;
-      },
     }),
     registerCsvLiveSource(),
     registerEditorKind({
@@ -344,30 +234,6 @@ export function activate(): () => void {
       extensions: lazyEditorExtension(
         (ctx) => ctx.language === SQL_LANGUAGE && !ctx.virtual,
         () => import("./console").then((m) => m.consoleExtension),
-      ),
-    }),
-    registerEditorContribution({
-      id: "database.mybatis",
-      order: 58,
-      extensions: lazyEditorExtension(
-        (ctx) => /\.xml$/i.test(ctx.path) && !ctx.virtual,
-        () => import("./mybatis").then((m) => m.mapperExtension),
-      ),
-    }),
-    registerEditorContribution({
-      id: "database.javaSql",
-      order: 58,
-      extensions: lazyEditorExtension(
-        (ctx) => ctx.language === "java" && !ctx.virtual,
-        () => import("./javaSql").then((m) => m.javaSqlExtension),
-      ),
-    }),
-    registerEditorContribution({
-      id: "database.csharp",
-      order: 59,
-      extensions: lazyEditorExtension(
-        (ctx) => ctx.language === "csharp" && !ctx.virtual,
-        () => import("./csharpSql").then((m) => m.csharpSqlExtension),
       ),
     }),
     // A reopened project starts with a fresh backend: forget the old one's state.
@@ -417,17 +283,6 @@ export function activate(): () => void {
       }
     }),
     () => setFileDecorations("database", new Map()),
-    // An unfinished session (a manual commit, a pending transaction, a running query) keeps the tab awake.
-    useDatabase.subscribe((s) =>
-      setContext(
-        "databaseSessionState",
-        s.manualCommit.size > 0 ||
-          s.pendingTx.size > 0 ||
-          s.consoleModes.size > 0 ||
-          s.consolePendingTx.size > 0 ||
-          Object.keys(s.running).length > 0,
-      ),
-    ),
     watchConsoleSessions(),
     watchIdleConnections(),
     installTableEditorFocus(),
@@ -435,17 +290,6 @@ export function activate(): () => void {
     installCellActions(),
     registerResultTabActions(),
     registerDatabaseTreeActions(),
-    registerMenuGroup({
-      id: "database.runSqlScript",
-      menus: ["projectView"],
-      order: 45,
-      items: (_menu, ctx) => {
-        if (ctx.paths.length !== 1 || ctx.dirs?.[0]) return [];
-        const path = ctx.paths[0]!;
-        if (!/\.(sql|ddl)$/i.test(path)) return [];
-        return [{ kind: "action", action: "db.runSqlScriptFile", arg: path, label: "Run SQL Script" }];
-      },
-    }),
     registerActions([
       {
         id: "db.pluginConnect",
@@ -486,9 +330,9 @@ export function activate(): () => void {
         keywords: ["cross-database", "join", "workspace"],
         when: "projectOpen",
         run: async ({ arg }) => {
-          const location = projectLocation(useProject.getState().project?.root);
-          if (!location) return;
-          const key = "db-workspace:" + location;
+          const root = useProject.getState().project?.root;
+          if (!root) return;
+          const key = "db-workspace:" + root;
           const current = projectRequest();
           await editorService().openInput({ kind: "db-workspace", key }, { focus: true });
           if (arg === "configure" && current()) useDatabase.setState({ workspaceSettingsRequest: key });
@@ -501,12 +345,25 @@ export function activate(): () => void {
         icon: "plus",
         keywords: ["database", "connection", "postgres", "mysql", "sqlite"],
         when: "projectOpen",
-        run: async () => {
+        run: async ({ arg }) => {
           const current = projectRequest();
           if (!useDatabase.getState().loaded) await loadSources();
           if (!current()) return;
-          openSourceDialog(null);
+          const opts =
+            arg && typeof arg === "object" && "global" in arg
+              ? { global: Boolean((arg as { global?: unknown }).global) }
+              : undefined;
+          openSourceDialog(null, opts);
         },
+      },
+      {
+        id: "db.newDataSourceFromFile",
+        title: "Data Source from File…",
+        category: "Tools",
+        icon: "folder",
+        keywords: ["sqlite", "duckdb", "database file"],
+        when: "projectOpen",
+        run: async () => (await import("./treeMenu")).sourceFromFile(),
       },
       {
         id: "db.openConsole",
@@ -521,11 +378,14 @@ export function activate(): () => void {
           if (!s.loaded) await loadSources();
           if (!current()) return;
           const { sources, selectedSource } = useDatabase.getState();
-          // A tree node (New ▸ Query Console) opens its data source's console.
+          // A tree node (New ▸ Query Console) or explicit source id opens its data source's console.
+          const explicit = typeof arg === "string" && arg ? arg : null;
           const node = arg && typeof arg === "object" && "kind" in arg ? nodeTarget(arg as DbNode) : null;
-          const id = node ?? selectedSource ?? (sources.length === 1 ? sources[0]!.id : null);
-          if (id) await openConsole(id, consoleStartSchema(arg, id));
-          else toolWindowService().show(DB_TOOL_WINDOW, true);
+          const id = explicit ?? node ?? selectedSource ?? (sources.length === 1 ? sources[0]!.id : null);
+          if (id) {
+            if (explicit) useDatabase.setState({ selectedSource: explicit });
+            await openConsole(id, consoleStartSchema(arg, id));
+          } else toolWindowService().show(DB_TOOL_WINDOW, true);
         },
       },
       {
@@ -545,6 +405,20 @@ export function activate(): () => void {
           if (id) await newConsole(id, consoleStartSchema(arg, id));
           else toolWindowService().show(DB_TOOL_WINDOW, true);
         },
+      },
+      {
+        id: "db.askAgent",
+        title: "Ask Agent about SQL",
+        category: "Database",
+        icon: "toolwindow-agents",
+        when: `projectOpen && editorLangId == ${SQL_LANGUAGE}`,
+        enabled: () => {
+          const editor = activeEditor();
+          if (!editor || editor.ctx.virtual || !useProject.getState().project?.trusted) return false;
+          const source = sourceById(consoleSource(editor.ctx.path));
+          return !!source?.id;
+        },
+        run: askAgentAboutSql,
       },
       {
         id: "db.execute",
@@ -574,46 +448,6 @@ export function activate(): () => void {
         keywords: ["inline", "results", "console", "grid"],
         toggled: () => inEditorResults(),
         run: () => setInEditorResults(!inEditorResults()),
-      },
-      {
-        id: "db.toggleAlternateRowColors",
-        title: "Alternate Row Colors",
-        description: "Shade every second row of data grids",
-        category: "Tools",
-        keywords: ["striped", "zebra", "rows", "grid"],
-        toggled: () => alternateRowColors(),
-        run: () => setAlternateRowColors(!alternateRowColors()),
-      },
-      ...TABLE_COLOR_MAPPINGS.map(({ mapping, action, title, description }) => ({
-        id: action,
-        title,
-        description,
-        category: "Tools",
-        keywords: ["heatmap", "color", "numbers", "grid"],
-        toggled: () => tableColorMapping() === mapping,
-        run: () => setTableColorMapping(mapping),
-      })),
-      // The range and the boolean switch apply to a mapping: while it is Off they are disabled and
-      // unchecked, as IDEA's are before a mode is picked.
-      ...TABLE_COLOR_MAPPING_SCOPES.map(({ scope, action, title, description }) => ({
-        id: action,
-        title,
-        description,
-        category: "Tools",
-        keywords: ["heatmap", "color", "range", "grid"],
-        enabled: () => tableColorMapping() !== "off",
-        toggled: () => tableColorMapping() !== "off" && tableColorMappingScope() === scope,
-        run: () => setTableColorMappingScope(scope),
-      })),
-      {
-        id: "db.toggleColorBooleanColumns",
-        title: "Color Boolean Columns",
-        description: "Table Color Mapping also shades the true and false cells of boolean columns",
-        category: "Tools",
-        keywords: ["heatmap", "color", "boolean", "true", "false", "grid"],
-        enabled: () => tableColorMapping() !== "off",
-        toggled: () => tableColorMapping() !== "off" && colorBooleanColumns(),
-        run: () => setColorBooleanColumns(!colorBooleanColumns()),
       },
       {
         id: "db.executeScript",

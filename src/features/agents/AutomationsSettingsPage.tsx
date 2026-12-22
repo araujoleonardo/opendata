@@ -50,7 +50,7 @@ export function AutomationsSettingsPage({ backend = defaultAutomationsBackend }:
       <p className={page.lead}>
         <T>
           Agent Automations run recurring prompts on your local host or remote daemon without any cloud service. Turn on
-          Keep automations running when OpenIDEA is closed if you also want schedules to run via a user login service
+          Keep automations running when OpenData is closed if you also want schedules to run via a user login service
           when the app is closed.
         </T>
       </p>
@@ -123,7 +123,7 @@ export function AutomationsSettingsPage({ backend = defaultAutomationsBackend }:
             hint="Prevents openidea-server --daemon from exiting on idle timeout while remote schedules are enabled."
           />
           <Toggle
-            label="Keep automations running when OpenIDEA is closed"
+            label="Keep automations running when OpenData is closed"
             checked={autoStartService ?? false}
             onChange={setAutoStartService}
             hint="Registers a lightweight --scheduler user login service when enabled and at least one schedule is active, and unregisters it when turned off or when all schedules are paused or deleted."

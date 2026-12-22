@@ -158,30 +158,3 @@ export function domFromCaret(row: Element, offset: number): { node: Node; offset
   const end = nodes[nodes.length - 1];
   return end ? { node: end, offset: end.length } : { node: row, offset: 0 };
 }
-
-/** The mounted row of index `row` under `host`. */
-export function mountedRow(host: Element, row: number): HTMLElement | null {
-  return host.querySelector<HTMLElement>(`[data-index="${row}"]`);
-}
-
-/** Where to draw the caret for `position`, relative to `origin`, or null when its row is not mounted. */
-export function caretRect(
-  host: Element,
-  origin: Element,
-  position: CaretPosition,
-): { left: number; top: number; height: number } | null {
-  const row = mountedRow(host, position.row);
-  if (!row) return null;
-  const base = origin.getBoundingClientRect();
-  const point = domFromCaret(row, position.offset);
-  const range = row.ownerDocument.createRange();
-  range.setStart(point.node, point.offset);
-  range.collapse(true);
-  // jsdom has no layout for ranges; a blank row has no text box to measure.
-  const rects = typeof range.getClientRects === "function" ? range.getClientRects() : [];
-  const rect = rects[rects.length - 1];
-  if (rect) return { left: rect.left - base.left, top: rect.top - base.top, height: rect.height };
-  const box = row.getBoundingClientRect();
-  const padding = parseFloat(getComputedStyle(row).paddingLeft) || 0;
-  return { left: box.left - base.left + padding, top: box.top - base.top, height: box.height };
-}

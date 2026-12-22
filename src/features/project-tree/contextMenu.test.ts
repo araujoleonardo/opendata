@@ -1,11 +1,9 @@
 import { clearContext, setContext } from "@/platform/context";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { registerActions, registerArgContext } from "@/platform/actions";
-import { useBuildModel } from "@/platform/buildModel";
+import { registerActions } from "@/platform/actions";
 import { useProject } from "@/platform/project";
 import { useBuildPresentation } from "@/platform/projectPresentation";
 import { useProjectRoots } from "@/platform/projectRoots";
-import { useRemote } from "@/platform/remote";
 import { resolveMenuItems, type MenuItem } from "@/ui";
 import { prepareMenuGroups, registerMenuGroup, type MenuGroupContext } from "@/workbench/contributions";
 import { effectiveRoots, markFolder, rootRole, validateProjectStructure } from "@/platform/languageSettings";
@@ -95,7 +93,6 @@ afterEach(() => {
   useProject.setState({ project: null, settings: null });
   useProjectTree.setState({ root: null });
   useProjectRoots.setState({ root: null, detected: [] });
-  useRemote.setState({ session: null });
 });
 
 describe("project view context menu", () => {
@@ -428,33 +425,9 @@ describe("project view context menu", () => {
     }
   });
 
-  it("hides the OS file manager in an SSH or dev-container window, whose files are not on this desktop", () => {
+  it("offers the OS file manager for a read-only library file", () => {
     const library = { ...node("/root/.m2/lib.jar"), readOnly: true };
     expect(sub(contextMenuItems([library]), "Open In")).toEqual([revealLabel(), "Associated Application"]);
-    for (const target of [
-      { kind: "ssh", config: "box" },
-      { kind: "devContainer", folder: "/Users/me/app", config: "" },
-    ] as const) {
-      useRemote.setState({ session: { target, root: ROOT, host: "h", os: "linux", commands: [] } });
-      expect(sub(contextMenuItems([node(`${ROOT}/src/a.py`)]), "Open In")).toEqual(["Terminal"]);
-      expect(labels(contextMenuItems([library]))).not.toContain("Open In");
-    }
-  });
-
-  it("offers Download to… for remote project files only (#4718)", () => {
-    const off = registerActions([{ id: "project.downloadTo", title: "Download to…", run: () => undefined }]);
-    try {
-      const files = [node(`${ROOT}/src`, true), node(`${ROOT}/a.py`)];
-      expect(labels(contextMenuItems(files))).not.toContain("Download to…");
-      useRemote.setState({
-        session: { target: { kind: "ssh", config: "box" }, root: ROOT, host: "h", os: "linux", commands: [] },
-      });
-      const l = labels(contextMenuItems(files));
-      expect(l.indexOf("Download to…")).toBe(l.indexOf("Open In") + 1);
-      expect(labels(contextMenuItems([node(`${SCRATCHES}/s.py`)]))).not.toContain("Download to…");
-    } finally {
-      off();
-    }
   });
 
   it("offers file revision actions only for a single file", () => {
@@ -727,81 +700,6 @@ it("offers Git and Find Usages in workspace members outside the workspace folder
   } finally {
     clearContext("vcsAvailable");
   }
-});
-
-describe("modules outside the project folder", () => {
-  const MODULE = "/work/Transfer";
-  const importAs = {
-    "content root": () => useProject.setState({ settings: { projectStructure: { contentRoots: [MODULE] } } as never }),
-    "Maven module": () =>
-      useBuildModel.setState({
-        root: ROOT,
-        model: { gradle: [], maven: { projects: [{ dir: MODULE, aggregated: false }] } } as never,
-      }),
-    "Gradle module": () =>
-      useBuildModel.setState({
-        root: ROOT,
-        model: {
-          gradle: [
-            {
-              dir: "",
-              projects: [
-                { path: ":", dir: "" },
-                { path: ":t", dir: MODULE },
-              ],
-            },
-          ],
-        } as never,
-      }),
-  };
-
-  afterEach(() => {
-    useBuildModel.setState({ root: null, model: null });
-  });
-
-  it.each(Object.keys(importAs) as (keyof typeof importAs)[])("offers version control in a %s", (kind) => {
-    // As features/vcs does: the system of the repository holding the menu's files.
-    let moduleKind = "subversion";
-    disposers.push(
-      registerArgContext((arg) => ({
-        vcsKind: [arg].flat().every((p) => String(p).startsWith(MODULE)) ? moduleKind : "git",
-      })),
-      // Registered last, so it wins: nothing under `plain` is in a repository.
-      registerArgContext((arg) =>
-        [arg].flat().some((p) => String(p).includes("/plain")) ? { vcsKind: undefined } : null,
-      ),
-    );
-    // Not imported yet: a folder the project knows nothing about.
-    expect(sub(contextMenuItems([node(MODULE, true, true)]), "Subversion")).toBeUndefined();
-
-    importAs[kind]();
-    for (const target of [node(MODULE, true, true), node(`${MODULE}/src`, true), node(`${MODULE}/a.txt`)])
-      expect(sub(contextMenuItems([target]), "Subversion")).toContain(target.dir ? "Commit…" : "Commit File…");
-    expect(labels(contextMenuItems([node(`${MODULE}/a.txt`)]))).toContain("Find Usages");
-    // The project's own files keep their system.
-    expect(sub(contextMenuItems([node(`${ROOT}/a.txt`)]), "Git")).toContain("Commit File…");
-
-    // In no repository: the menu would act on the project's.
-    expect(labels(contextMenuItems([node(`${MODULE}/plain`, true)]))).not.toContain("Git");
-    expect(labels(contextMenuItems([node(`${MODULE}/plain`, true)]))).not.toContain("Subversion");
-
-    moduleKind = "git";
-    expect(sub(contextMenuItems([node(MODULE, true, true)]), "Git")).toContain("Commit…");
-
-    // Project structure is the project folder's; scratches and folders that only share a prefix stay outside.
-    expect(labels(contextMenuItems([node(`${MODULE}/src`, true)]))).not.toContain("Mark Directory as");
-    for (const path of [`${SCRATCHES}/s.py`, `${MODULE}2/a.txt`]) {
-      const shown = labels(contextMenuItems([node(path)]));
-      expect(shown).not.toContain("Git");
-      expect(shown).not.toContain("Subversion");
-    }
-  });
-
-  it("ignores the build model of another project", () => {
-    importAs["Maven module"]();
-    useBuildModel.setState({ root: "/other" });
-    expect(sub(contextMenuItems([node(MODULE, true, true)]), "Git")).toBeUndefined();
-  });
 });
 
 it("does not offer removal on the attached primary", () => {

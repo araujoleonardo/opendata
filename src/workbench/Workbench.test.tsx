@@ -211,7 +211,7 @@ describe("notifications", () => {
     uninstall();
   });
 
-  it.each(["en", "zh"])("adds Gradle JVM recovery before translating backend messages (%s)", async (locale) => {
+  it.each(["en", "pt"])("adds Gradle JVM recovery before translating backend messages (%s)", async (locale) => {
     await setLocale(locale);
     const uninstall = installNotifyEvents();
     try {
@@ -224,8 +224,10 @@ describe("notifications", () => {
         }),
       );
       const item = useNotifications.getState().items[0]!;
-      expect(item.actions?.map((a) => a.label)).toEqual([locale === "zh" ? "选择 Gradle JVM" : "Choose Gradle JVM"]);
-      expect(item.body).toContain(locale === "zh" ? "下载 JDK" : "Download JDK");
+      expect(item.actions?.map((a) => a.label)).toEqual([
+        locale === "pt" ? "Escolher JVM do Gradle" : "Choose Gradle JVM",
+      ]);
+      expect(item.body).toContain(locale === "pt" ? "Baixar JDK" : "Download JDK");
     } finally {
       uninstall();
       await setLocale("en");
@@ -534,47 +536,6 @@ describe("workbench shell", () => {
     }
   });
 
-  it("shows remote download progress inside the new tab instead of the welcome chrome", async () => {
-    const { useProject } = await import("@/platform/project");
-    const { useRemoteProgress } = await import("@/platform/remote");
-    const { useWindowGroup } = await import("@/platform/windowGroups");
-    const { Workbench } = await import("./Workbench");
-    const location = "ssh://mac@100.89.104.17/Users/mac/repo/idea";
-    useProject.setState({ project: null, opening: true, openingPath: location });
-    useRemoteProgress.setState({
-      location,
-      progress: { stage: "uploading", fraction: 0.68 },
-    });
-    useWindowGroup.setState({
-      tabs: [
-        { label: "main", name: "opengui", root: "/Users/me/opengui", current: false },
-        { label: "project-2", name: "idea", root: location, current: true },
-      ],
-    });
-    const { container, unmount } = render(<Workbench />);
-    try {
-      const opening = container.querySelector<HTMLElement>("[data-project-opening]")!;
-      expect(opening).not.toBeNull();
-      expect(within(opening).queryByText("Welcome to OpenIDEA")).toBeNull();
-      expect(screen.getByText("Welcome to OpenIDEA").closest("[inert]")).not.toBeNull();
-      expect(within(opening).getByRole("status", { name: "Opening idea…" })).toBeVisible();
-      expect(within(opening).getByRole("button", { name: "idea" })).toBeInTheDocument();
-      expect(within(opening).getByRole("tab", { name: "opengui" })).toBeInTheDocument();
-      expect(within(opening).getByRole("tab", { name: /idea/ })).toHaveAttribute("aria-selected", "true");
-      expect(within(opening).getByText("Installing the IDE backend on the host… 68%")).toBeVisible();
-      expect(within(opening).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "68");
-      expect(within(opening).getByText("SSH: mac@100.89.104.17 — /Users/mac/repo/idea")).toBeVisible();
-      fireEvent.click(within(opening).getByRole("button", { name: "Cancel" }));
-      expect(useRemoteProgress.getState()).toEqual({ progress: null, location: null });
-      expect(useProject.getState()).toMatchObject({ opening: false, openingPath: null });
-    } finally {
-      unmount();
-      useProject.setState({ project: null, opening: false, openingPath: null });
-      useRemoteProgress.setState({ progress: null, location: null });
-      useWindowGroup.setState({ tabs: [] });
-    }
-  });
-
   it("keeps project tabs visible if a grouped tab falls back to the welcome view", async () => {
     const { useProject } = await import("@/platform/project");
     const { useWindowGroup } = await import("@/platform/windowGroups");
@@ -583,7 +544,7 @@ describe("workbench shell", () => {
     useWindowGroup.setState({
       tabs: [
         { label: "main", name: "opengui", root: "/Users/me/opengui", current: false },
-        { label: "project-2", name: "idea", root: "ssh://box/srv/idea", current: true },
+        { label: "project-2", name: "idea", root: "/srv/idea", current: true },
       ],
     });
     const { unmount } = render(<Workbench />);
@@ -596,11 +557,10 @@ describe("workbench shell", () => {
     }
   });
 
-  it("lets the user switch to another project tab while a remote backend is installing", async () => {
+  it("lets the user switch to another project tab while a project opens", async () => {
     const { registerActions } = await import("@/platform/actions");
     const { windowActions } = await import("@/features/app/windows");
     const { useProject } = await import("@/platform/project");
-    const { useRemoteProgress } = await import("@/platform/remote");
     const { useWindowGroup } = await import("@/platform/windowGroups");
     const { Workbench } = await import("./Workbench");
     const invoke = vi.fn().mockResolvedValue(null);
@@ -611,7 +571,7 @@ describe("workbench shell", () => {
       metadata: { currentWindow: { label: "project-2" }, currentWebview: { windowLabel: "project-2" } },
     };
     const dispose = registerActions(windowActions());
-    const location = "ssh://mac@100.89.104.17/Users/mac/repo/idea";
+    const location = "/Users/mac/repo/idea";
     useWindowGroup.setState({
       tabs: [
         { label: "main", name: "opengui", root: "/Users/me/opengui", current: false },
@@ -619,7 +579,6 @@ describe("workbench shell", () => {
       ],
     });
     useProject.setState({ project: null, opening: true, openingPath: location });
-    useRemoteProgress.setState({ location, progress: { stage: "uploading", fraction: 0.74 } });
     const { container, unmount } = render(<Workbench />);
     try {
       const opening = container.querySelector<HTMLElement>("[data-project-opening]")!;
@@ -631,65 +590,6 @@ describe("workbench shell", () => {
       if (previousTauri === undefined) delete tauriWindow.__TAURI_INTERNALS__;
       else tauriWindow.__TAURI_INTERNALS__ = previousTauri;
       useProject.setState({ project: null, opening: false, openingPath: null });
-      useRemoteProgress.setState({ progress: null, location: null });
-      useWindowGroup.setState({ tabs: [] });
-    }
-  });
-
-  it("closes an empty grouped tab when cancelling a remote open, but keeps a window with an open project", async () => {
-    const { useProject } = await import("@/platform/project");
-    const { useRemoteProgress } = await import("@/platform/remote");
-    const { useWindowGroup } = await import("@/platform/windowGroups");
-    const { Workbench } = await import("./Workbench");
-    const invoke = vi.fn().mockResolvedValue(null);
-    const tauriWindow = window as unknown as { __TAURI_INTERNALS__?: Record<string, unknown> };
-    const previousTauri = tauriWindow.__TAURI_INTERNALS__;
-    tauriWindow.__TAURI_INTERNALS__ = {
-      invoke,
-      metadata: { currentWindow: { label: "project-2" }, currentWebview: { windowLabel: "project-2" } },
-    };
-    const location = "ssh://box/srv/idea";
-    useWindowGroup.setState({
-      tabs: [
-        { label: "main", name: "opengui", root: "/Users/me/opengui", current: false },
-        { label: "project-2", name: "idea", root: location, current: true },
-      ],
-    });
-    useProject.setState({ project: null, opening: true, openingPath: location });
-    useRemoteProgress.setState({ location, progress: { stage: "downloading", fraction: 0.4 } });
-    const { container, unmount } = render(<Workbench />);
-    try {
-      fireEvent.click(
-        within(container.querySelector<HTMLElement>("[data-project-opening]")!).getByRole("button", { name: "Cancel" }),
-      );
-      await vi.waitFor(() =>
-        expect(invoke).toHaveBeenCalledWith(
-          "plugin:window|close",
-          expect.objectContaining({ label: "project-2" }),
-          undefined,
-        ),
-      );
-      invoke.mockClear();
-      act(() => {
-        useProject.setState({
-          project: { root: "/Users/me/opengui", name: "opengui", trusted: true, isGit: false, settings: {} },
-          opening: true,
-          openingPath: location,
-        });
-        useRemoteProgress.setState({ location, progress: { stage: "downloading", fraction: 0.4 } });
-      });
-      fireEvent.click(
-        within(container.querySelector<HTMLElement>("[data-project-opening]")!).getByRole("button", { name: "Cancel" }),
-      );
-      await new Promise((r) => setTimeout(r, 0));
-      expect(invoke).not.toHaveBeenCalledWith("plugin:window|close", expect.anything(), expect.anything());
-      expect(useProject.getState().project?.root).toBe("/Users/me/opengui");
-    } finally {
-      unmount();
-      if (previousTauri === undefined) delete tauriWindow.__TAURI_INTERNALS__;
-      else tauriWindow.__TAURI_INTERNALS__ = previousTauri;
-      useProject.setState({ project: null, opening: false, openingPath: null });
-      useRemoteProgress.setState({ progress: null, location: null });
       useWindowGroup.setState({ tabs: [] });
     }
   });
@@ -716,7 +616,6 @@ describe("workbench shell", () => {
     loadToolWindowLayout("/shell");
     expect(await screen.findByText("shell-demo")).toBeInTheDocument();
     expect(screen.getByText("project view")).toBeInTheDocument();
-    expect(screen.getByText("Search Everywhere", { selector: "dt, dt *" })).toBeInTheDocument();
     expect(document.documentElement.dataset.theme).toBe("light");
     unmount();
     dispose();
@@ -741,57 +640,6 @@ describe("Don't Show Again", () => {
     try {
       expect(canSuppress({ level: "warning", group: "vcs" })).toBe(false);
       expect(canSuppress({ level: "warning", group: "run" })).toBe(true);
-    } finally {
-      useProject.setState({ settings: null });
-    }
-  });
-
-  it("is followed by its project-only variant while a project is open", async () => {
-    const { useProject } = await import("@/platform/project");
-    const base = { id: 1, time: 0, read: false, balloon: true, sticky: false, logged: true, title: "x" } as const;
-    const own = [{ label: "Open", run: () => {} }];
-    useProject.setState({ project: { root: "/work/a", name: "a" } } as never);
-    try {
-      expect(notificationActions({ ...base, level: "info", group: "vcs", actions: own }).map((a) => a.label)).toEqual([
-        "Open",
-        "Don't Show Again",
-        "Don't Show Again for This Project",
-      ]);
-      expect(notificationActions({ ...base, level: "info", group: "updates" }).map((a) => a.label)).toEqual([
-        "Don't Show Again",
-      ]);
-    } finally {
-      useProject.setState({ project: null });
-    }
-  });
-
-  it("is not offered for a notification muted by Don't Show Again", async () => {
-    const { useProject } = await import("@/platform/project");
-    const base = {
-      id: 1,
-      time: 0,
-      read: false,
-      balloon: true,
-      sticky: false,
-      logged: true,
-      level: "info",
-      group: "distractionFree",
-      key: "distractionFree.hint",
-      title: "Distraction Free Mode",
-    } as const;
-    useProject.setState({
-      settings: { notifications: { muted: [{ id: "distractionFree.hint", title: "Distraction Free Mode" }] } },
-    } as never);
-    try {
-      expect(
-        canSuppress({
-          level: "info",
-          group: "distractionFree",
-          key: "distractionFree.hint",
-          title: "Distraction Free Mode",
-        }),
-      ).toBe(false);
-      expect(notificationActions(base)).toEqual([]);
     } finally {
       useProject.setState({ settings: null });
     }

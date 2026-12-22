@@ -5,13 +5,11 @@ import { EmptyState, Toast, T } from "@/ui";
 import {
   balloonTimeout,
   canSuppress,
-  canSuppressInProject,
   clearNotifications,
   dismissBalloon,
   markAllNotificationsRead,
   removeNotification,
-  suppressKey,
-  suppressKeyInProject,
+  suppressGroup,
   useNotifications,
   type IdeNotification,
 } from "./notificationStore";
@@ -45,18 +43,11 @@ function useWindowActive(): boolean {
 
 const DONT_SHOW_AGAIN = "Don't Show Again";
 
-const DONT_SHOW_AGAIN_IN_PROJECT = "Don't Show Again for This Project";
-
-/**
- * The notification's own actions, then Don't Show Again and Don't Show Again for
- * This Project, muting this notification only (IDEA).
- */
+/** The notification's own actions, then "Don't Show Again" for its group (IDEA). */
 export function notificationActions(n: IdeNotification, wrap: (run: () => void) => () => void = (r) => r) {
   const own = n.actions ?? [];
   if (!canSuppress(n)) return own;
-  const everywhere = { label: DONT_SHOW_AGAIN, run: wrap(() => void suppressKey(n).catch(() => {})) };
-  if (!canSuppressInProject(n)) return [...own, everywhere];
-  return [...own, everywhere, { label: DONT_SHOW_AGAIN_IN_PROJECT, run: wrap(() => suppressKeyInProject(n)) }];
+  return [...own, { label: DONT_SHOW_AGAIN, run: wrap(() => void suppressGroup(n.group).catch(() => {})) }];
 }
 
 /** Title and action labels in the UI language; a plugin's own text stays as written. */

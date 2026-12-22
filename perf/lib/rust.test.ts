@@ -35,36 +35,24 @@ afterEach(() => {
 });
 
 describe("Rust workload contract", () => {
-  it("owns 56 unique IDs and exactly twenty-two observe-only metrics", () => {
+  it("owns 42 unique IDs and exactly ten observe-only metrics", () => {
     const ids = Object.values(RUST_BENCHMARKS).flat();
-    expect(ids).toHaveLength(56);
-    expect(new Set(ids).size).toBe(56);
+    expect(ids).toHaveLength(42);
+    expect(new Set(ids).size).toBe(42);
     const budgets = JSON.parse(readFileSync(resolve(import.meta.dirname, "../budgets.json"), "utf8")).rust;
     const selected = rustBudgets(selectRustPackages(), budgets);
-    expect(Object.keys(selected)).toHaveLength(34);
+    expect(Object.keys(selected)).toHaveLength(32);
     expect(ids.filter((id) => !(id in budgets))).toEqual([
       "lsp/did_change_incremental_1mb",
       "syntax_2mb/outline_uncached",
       "syntax_2mb/folding_uncached",
       "index_100k/find_files/zzzz",
       "index_100k/find_symbols/renderView",
-      "index_100k/hydrate_snapshot",
       "startup_20k/reopen_wait_idle",
       "search_excluded_subtrees/5k_dependencies",
       "search_long_line/1mb",
       "search_long_line/5mb",
       "search_long_line/20mb",
-      "jsonrpc/prepare_notify/small",
-      "jsonrpc/prepare_notify/text_1mb",
-      "jsonrpc/prepare_notify/text_5mb",
-      "jsonrpc/prepare_notify/items_10k",
-      "jsonrpc/roundtrip/notify_text_1mb",
-      "jsonrpc/roundtrip/echo_items_10k",
-      "vfs/natural_sort/numbered_10k",
-      "vfs/natural_sort/numbered_100k",
-      "vfs/natural_sort/source_names_10k",
-      "vfs/natural_sort/unicode_10k",
-      "vfs/read_dir/numbered_10k",
     ]);
     expect(Object.keys(rustBudgets(["ide-text"], budgets))).toHaveLength(9);
     const missing = { ...budgets };
@@ -111,7 +99,7 @@ describe("Rust workload contract", () => {
   it("accepts a complete full workload and converts nanoseconds to microseconds", () => {
     const root = fixture();
     complete(root, selectRustPackages());
-    expect(Object.keys(collectRustMetrics(root, selectRustPackages()))).toHaveLength(56);
+    expect(Object.keys(collectRustMetrics(root, selectRustPackages()))).toHaveLength(42);
     expect(collectRustMetrics(root, ["ide-text"])["text/open_1mb"]).toBe(1);
   });
 
@@ -130,7 +118,6 @@ describe("Rust workload contract", () => {
     ["ide-lsp", "lsp/did_change_incremental_1mb"],
     ["ide-index", "index_100k/find_files/zzzz"],
     ["ide-index", "index_100k/find_symbols/renderView"],
-    ["ide-index", "index_100k/hydrate_snapshot"],
     ["ide-index", "startup_20k/reopen_wait_idle"],
     ["ide-search", "search_excluded_subtrees/5k_dependencies"],
     ["ide-search", "search_long_line/20mb"],
@@ -144,8 +131,8 @@ describe("Rust workload contract", () => {
   it("ignores known unselected artifacts, including their malformed estimates", () => {
     const root = fixture();
     complete(root, ["ide-text"]);
-    artifact(root, "heap/index_1m_objects", "bad");
-    const unrelated = artifact(root, "heap/dominators_1m_random");
+    artifact(root, "plugins/load_50", "bad");
+    const unrelated = artifact(root, "plugins/cold_activation");
     writeFileSync(join(unrelated, "benchmark.json"), "{");
     expect(Object.keys(collectRustMetrics(root, ["ide-text"]))).toHaveLength(TEXT_BENCHMARKS);
   });

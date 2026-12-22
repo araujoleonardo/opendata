@@ -17,6 +17,7 @@ dist-ssr
 # Editor directories and files
 .vscode
 .idea
+.openidea
 .DS_Store
 *.suo
 *.ntvs*
@@ -43,4 +44,3 @@ CLAUDE.local.md
 
 # Local reference screenshots
 pycharm-screenshots/
-dist-phone

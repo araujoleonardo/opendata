@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { FileEntry } from "@/platform/ipc";
 
 const mocks = vi.hoisted(() => ({
@@ -7,7 +7,6 @@ const mocks = vi.hoisted(() => ({
   entryKind: vi.fn(),
   nativeOpen: vi.fn(),
   nativeSave: vi.fn(),
-  confirm: vi.fn(),
 }));
 
 vi.mock("@/platform/ipc", async (importOriginal) => {
@@ -19,11 +18,8 @@ vi.mock("@/platform/ipc", async (importOriginal) => {
   };
 });
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: mocks.nativeOpen, save: mocks.nativeSave }));
-vi.mock("./messages", async (original) => ({ ...(await original<object>()), confirm: mocks.confirm }));
 
-import { choosePath, choosePaths, chooseSavePath } from "@/platform/choosePath";
-import { useProject } from "@/platform/project";
-import { useRemote } from "@/platform/remote";
+import { choosePath } from "@/platform/choosePath";
 import { InputDialogsHost, parentPath } from "./inputDialogs";
 
 const tree: Record<string, [string, "dir" | "file"][]> = {
@@ -66,22 +62,18 @@ beforeEach(() => {
       return { status: "ok", data: "file" };
     return { status: "error", error: { kind: "notFound", message: "not found", detail: null } };
   });
-  useRemote.setState({ session: { root: "/srv/app", os: "linux", commands: [] } as never });
   render(<InputDialogsHost />);
 });
 
 afterEach(() => {
   for (const d of screen.queryAllByRole("dialog")) fireEvent.click(within(d).getByRole("button", { name: "Cancel" }));
   cleanup();
-  useRemote.setState({ session: null });
-  useProject.setState({ project: null });
   vi.clearAllMocks();
 });
 
 const dialog = () => within(screen.getByRole("dialog"));
 
 it.each(["plugins", "server.jar"])("accepts a library directory or archive locally: %s", async (name) => {
-  useRemote.setState({ session: null });
   let result!: Promise<string | null>;
   act(() => {
     result = choosePath({ directory: false, allowDirectory: true, defaultPath: "/srv/app/runner" });
@@ -92,164 +84,6 @@ it.each(["plugins", "server.jar"])("accepts a library directory or archive local
   fireEvent.click(dialog().getByRole("button", { name: "OK" }));
   await expect(result).resolves.toBe(`/srv/app/runner/${name}`);
   expect(mocks.nativeOpen).not.toHaveBeenCalled();
-});
-
-describe("choosePath in a remote window", () => {
-  it("browses the remote host instead of opening the desktop's dialog", async () => {
-    let result!: Promise<string | null>;
-    act(() => {
-      result = choosePath({ directory: false, title: "Select Library JAR", defaultPath: "/srv/app" });
-    });
-    await waitFor(() => expect(dialog().getByText("runner")).toBeTruthy());
-    expect(dialog().getByText("pom.xml")).toBeTruthy();
-    expect(mocks.nativeOpen).not.toHaveBeenCalled();
-
-    fireEvent.click(dialog().getByText("runner"), { detail: 2 });
-    await waitFor(() => expect(dialog().getByText("server.jar")).toBeTruthy());
-    fireEvent.mouseDown(dialog().getByText("server.jar"));
-    fireEvent.click(dialog().getByText("server.jar"));
-    expect((dialog().getByRole("textbox") as HTMLInputElement).value).toBe("/srv/app/runner/server.jar");
-    fireEvent.click(dialog().getByText("server.jar"), { detail: 2 });
-    await expect(result).resolves.toBe("/srv/app/runner/server.jar");
-  });
-
-  it("lists only folders when choosing one, goes up, and returns the folder shown", async () => {
-    let result!: Promise<string | null>;
-    act(() => {
-      result = choosePath({ directory: true, title: "Select Folder", defaultPath: "/srv/app" });
-    });
-    await waitFor(() => expect(dialog().getByText("runner")).toBeTruthy());
-    expect(dialog().queryByText("pom.xml")).toBeNull();
-
-    fireEvent.click(dialog().getByRole("button", { name: "Parent Folder" }));
-    await waitFor(() => expect(dialog().getByText("app")).toBeTruthy());
-    fireEvent.click(dialog().getByRole("button", { name: "OK" }));
-    await expect(result).resolves.toBe("/srv");
-  });
-
-  it("narrows the list to what is typed and opens a typed folder (#9361)", async () => {
-    let result!: Promise<string | null>;
-    act(() => {
-      result = choosePath({ directory: false, title: "Select File", defaultPath: "/srv/app" });
-    });
-    await waitFor(() => expect(dialog().getByText("runner")).toBeTruthy());
-    const field = dialog().getByRole("textbox");
-    fireEvent.change(field, { target: { value: "/srv/app/P" } });
-    expect(dialog().getByText("pom.xml")).toBeTruthy();
-    expect(dialog().queryByText("build.xml")).toBeNull();
-    expect(dialog().queryByText("runner")).toBeNull();
-    fireEvent.change(field, { target: { value: "/srv/app/x" } });
-    expect(dialog().getByText("Nothing matches the filter")).toBeTruthy();
-    // A typed folder opens, and what follows it narrows that folder.
-    fireEvent.change(field, { target: { value: "/srv/app/runner/s" } });
-    await waitFor(() => expect(dialog().getByText("server.jar")).toBeTruthy());
-    expect(dialog().queryByText("plugins")).toBeNull();
-    expect((field as HTMLInputElement).value).toBe("/srv/app/runner/s");
-    // A folder that doesn't exist is reported only on OK.
-    fireEvent.change(field, { target: { value: "/srv/nowhere/a" } });
-    await waitFor(() => expect(mocks.readDir).toHaveBeenCalledWith("/srv/nowhere"));
-    expect(dialog().queryByText("No such file or folder")).toBeNull();
-    fireEvent.click(dialog().getByRole("button", { name: "OK" }));
-    await waitFor(() => expect(dialog().getByText("No such file or folder")).toBeTruthy());
-    fireEvent.change(field, { target: { value: "/srv/app/runner/server.jar" } });
-    fireEvent.click(dialog().getByRole("button", { name: "OK" }));
-    await expect(result).resolves.toBe("/srv/app/runner/server.jar");
-  });
-
-  it("starts in a file's folder and rejects a missing path", async () => {
-    let result!: Promise<string | null>;
-    act(() => {
-      result = choosePath({ directory: false, title: "Select File", defaultPath: "/srv/app/pom.xml" });
-    });
-    await waitFor(() => expect(dialog().getByText("runner")).toBeTruthy());
-    const field = dialog().getByRole("textbox");
-    expect((field as HTMLInputElement).value).toBe("/srv/app/pom.xml");
-    fireEvent.change(field, { target: { value: "/srv/app/missing.jar" } });
-    fireEvent.click(dialog().getByRole("button", { name: "OK" }));
-    await waitFor(() => expect(dialog().getByText("No such file or folder")).toBeTruthy());
-    fireEvent.click(dialog().getByRole("button", { name: "Cancel" }));
-    await expect(result).resolves.toBeNull();
-  });
-
-  it("selects multiple matching files on the host", async () => {
-    let result!: Promise<string[]>;
-    act(() => {
-      result = choosePaths({
-        directory: false,
-        title: "Add Maven Projects",
-        defaultPath: "/srv/app",
-        filters: [{ name: "XML", extensions: ["xml"] }],
-      });
-    });
-    fireEvent.click(await dialog().findByRole("checkbox", { name: "pom.xml" }));
-    fireEvent.click(dialog().getByRole("checkbox", { name: "build.xml" }));
-    expect(dialog().queryByText("README.txt")).toBeNull();
-    fireEvent.click(dialog().getByRole("button", { name: "OK" }));
-    await expect(result).resolves.toEqual(["/srv/app/pom.xml", "/srv/app/build.xml"]);
-    expect(mocks.nativeOpen).not.toHaveBeenCalled();
-  });
-
-  it("starts an unnamed save destination in the project folder", async () => {
-    useProject.setState({ project: { root: "/srv/app" } as never });
-    let result!: Promise<string | null>;
-    act(() => {
-      result = chooseSavePath({ title: "Destination file", defaultPath: "/srv/app" });
-    });
-    await dialog().findByText("runner");
-    fireEvent.change(dialog().getByRole("textbox"), { target: { value: "new.go" } });
-    fireEvent.click(dialog().getByRole("button", { name: "OK" }));
-    await expect(result).resolves.toBe("/srv/app/new.go");
-  });
-
-  it("keeps a proposed name while browsing to a new save destination", async () => {
-    let result!: Promise<string | null>;
-    act(() => {
-      result = chooseSavePath({ title: "Save As", defaultPath: "/srv/app/new.txt" });
-    });
-    await dialog().findByText("runner");
-    expect(dialog().getByRole("textbox")).toHaveValue("/srv/app/new.txt");
-    fireEvent.click(dialog().getByText("runner"), { detail: 2 });
-    await dialog().findByText("plugins");
-    expect(dialog().getByRole("textbox")).toHaveValue("/srv/app/runner/new.txt");
-    fireEvent.click(dialog().getByRole("button", { name: "OK" }));
-    await expect(result).resolves.toBe("/srv/app/runner/new.txt");
-    expect(mocks.nativeSave).not.toHaveBeenCalled();
-    expect(mocks.confirm).not.toHaveBeenCalled();
-  });
-
-  it("does not accept an existing save destination when overwrite is declined", async () => {
-    mocks.confirm.mockResolvedValueOnce(false);
-    let result!: Promise<string | null>;
-    act(() => {
-      result = chooseSavePath({ title: "Save As", defaultPath: "/srv/app/pom.xml" });
-    });
-    await dialog().findByText("runner");
-    fireEvent.click(dialog().getByRole("button", { name: "OK" }));
-    await waitFor(() => expect(mocks.confirm).toHaveBeenCalledOnce());
-    expect(mocks.nativeSave).not.toHaveBeenCalled();
-    expect(screen.getByRole("dialog")).toBeTruthy();
-
-    fireEvent.click(dialog().getByRole("button", { name: "Cancel" }));
-    await expect(result).resolves.toBeNull();
-  });
-
-  it("asks before accepting an existing save destination", async () => {
-    mocks.confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
-    let result!: Promise<string | null>;
-    act(() => {
-      result = chooseSavePath({ title: "Save As", defaultPath: "/srv/app/pom.xml" });
-    });
-    await dialog().findByText("runner");
-    const ok = dialog().getByRole("button", { name: "OK" });
-    fireEvent.click(ok);
-    await waitFor(() => expect(mocks.confirm).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(ok).toBeEnabled());
-    fireEvent.click(ok);
-    await expect(result).resolves.toBe("/srv/app/pom.xml");
-    expect(mocks.confirm).toHaveBeenCalledWith(
-      expect.objectContaining({ message: expect.stringContaining("pom.xml") }),
-    );
-  });
 });
 
 describe("parentPath", () => {

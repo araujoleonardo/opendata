@@ -2,20 +2,30 @@
 //! remote server ([`crate::rpc`]). `db_export_file` stays in the desktop
 //! shell: its path comes from a local save dialog, so the export must land
 //! on the user's machine, not the side the project runs on.
-use super::{Channel, blocking};
+use super::Channel;
 use crate::Host;
 use ide_command::command;
 use ide_core::{CancellationToken, IdeError, IdeResult, IpcPath, RequestId};
 use ide_db::split::SqlStatement;
 use ide_db::workspace::WorkspaceJoinPlan;
 use ide_db::{
-    CompletionModel, ConsoleId, DataSource, Databases, DbObjectKind, DbRowEdit, DbSourceFolder, DbVisibilityChange,
-    HistoryEntry, PlanNode, QueryResult, SchemaObjects, SortKey, TableDetails, TableGrant, TableInfo, TablePage,
-    TableSize,
+    CompletionModel, ConsoleId, DataSource, Databases, DbActiveSession, DbExportProgress, DbExportResult,
+    DbExportStreamOptions, DbObjectKind, DbRowEdit, DbSourceFolder, DbVisibilityChange, HistoryEntry, PlanNode,
+    QueryResult, SchemaObjects, SortKey, TableDetails, TableGrant, TableInfo, TablePage, TableSize,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+/// The Java the JDBC bridge runs on: the newest installed JDK 17 or later, as for the IDE's tools.
+pub(crate) fn jdbc_runtime(cache: &Path) -> IdeResult<ide_db::JdbcRuntime> {
+    let jdks = ide_sdk::java::installed_jdks();
+    let java = ide_sdk::java::java_runtime(&jdks, 17)
+        .ok_or_else(|| IdeError::invalid("Install a Java 17 or newer runtime to use custom JDBC drivers"))?;
+    let bridge_jar = ide_sdk::java::jdbc_bridge_jar(cache)
+        .ok_or_else(|| IdeError::invalid("Cannot install the JDBC bridge in the application data directory"))?;
+    Ok(ide_db::JdbcRuntime { java: ide_sdk::java::java_executable(&java.home), bridge_jar })
+}
 
 #[command(trust = trusted)]
 pub async fn db_workspace_join(
@@ -51,27 +61,9 @@ pub struct StatementOutcome {
 #[derive(Serialize, Deserialize, Type)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum ExecutionEvent {
-    Prepared { total: u32 },
     Started { index: u32 },
     Completed { index: u32, outcome: StatementOutcome },
     Done { error: Option<IdeError> },
-}
-
-/// Maximum characters of a file-script statement echoed back over IPC for Output logging.
-const FILE_STATEMENT_PREVIEW_CHARS: usize = 512;
-
-fn truncate_statement_preview(text: &str, max_chars: usize) -> String {
-    match text.char_indices().nth(max_chars) {
-        Some((byte_idx, _)) => format!("{}…", &text[..byte_idx]),
-        None => text.to_owned(),
-    }
-}
-
-fn cap_outcome_sql(outcome: &mut StatementOutcome) {
-    outcome.statement.text = truncate_statement_preview(&outcome.statement.text, FILE_STATEMENT_PREVIEW_CHARS);
-    if let Some(ref mut result) = outcome.result {
-        result.statement = truncate_statement_preview(&result.statement, FILE_STATEMENT_PREVIEW_CHARS);
-    }
 }
 
 #[command(trust = trusted)]
@@ -105,6 +97,30 @@ pub fn db_save_jdbc_driver(host: &Host, window: &str, driver: ide_db::DbJdbcDriv
 #[command(trust = trusted)]
 pub fn db_remove_jdbc_driver(host: &Host, window: &str, id: String) -> IdeResult<()> {
     host.project(window)?.db.remove_jdbc_driver(&id)
+}
+
+#[command(trust = always)]
+pub fn db_global_sources(host: &Host) -> IdeResult<Vec<DataSource>> {
+    let mut all = ide_db::source::load_global(&host.data_dir)?;
+    let default_ws = host.data_dir.join("default-workspace");
+    if default_ws.is_dir()
+        && let Ok(ws_sources) = ide_db::source::load(&default_ws)
+    {
+        for s in ws_sources {
+            if all.iter().all(|existing| existing.id != s.id) {
+                all.push(s);
+            }
+        }
+    }
+    Ok(all)
+}
+
+#[command(trust = always)]
+pub fn db_default_workspace(host: &Host) -> IdeResult<IpcPath> {
+    let dir = host.data_dir.join("default-workspace");
+    std::fs::create_dir_all(&dir)?;
+    let _ = host.trust.decide(&dir, true, false);
+    Ok(IpcPath::from(dir))
 }
 
 #[command(trust = trusted)]
@@ -468,8 +484,8 @@ pub async fn db_explain(
     id: String,
     statement: String,
     schema: Option<String>,
-    #[default] console: Option<String>,
-    #[default] console_manual: Option<bool>,
+    console: Option<String>,
+    console_manual: Option<bool>,
 ) -> IdeResult<Vec<PlanNode>> {
     // Explain Plan: the execution plan of `statement` on `id`, without running it.
     let db = host.project(window)?.db.clone();
@@ -501,34 +517,21 @@ pub async fn db_completion(host: &Host, window: &str, id: String) -> IdeResult<C
 }
 
 #[command(trust = trusted)]
-pub async fn db_statements(
+pub fn db_statements(
     host: &Host,
     window: &str,
     id: String,
     text: String,
     from: u32,
     to: u32,
-    // Preview passes an id so a newer caret move can stop this split; a run may omit it.
-    #[default] request: Option<RequestId>,
 ) -> IdeResult<Vec<SqlStatement>> {
     // Statements a console runs: the selection's (`from < to`) or the one at the caret (`from`).
     let driver = host.project(window)?.db.source(&id)?.driver;
-    let cancel = request.map(|request| host.begin_project_read_request(window, request));
-    let result = blocking(move || {
-        if cancel.as_ref().is_some_and(CancellationToken::is_cancelled) {
-            return Err(IdeError::cancelled());
-        }
-        Ok(if from < to {
-            ide_db::split::statements_in_until(&text, from, to, driver, cancel.as_ref())?
-        } else {
-            ide_db::split::statement_at_until(&text, from, driver, cancel.as_ref())?.into_iter().collect()
-        })
+    Ok(if from < to {
+        ide_db::split::statements_in(&text, from, to, driver)
+    } else {
+        ide_db::split::statement_at(&text, from, driver).into_iter().collect()
     })
-    .await;
-    if let Some(request) = request {
-        host.end_request(request);
-    }
-    result
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -540,13 +543,13 @@ pub async fn db_execute(
     id: String,
     statements: Vec<SqlStatement>,
     // Clients before pagination send no `skip`.
-    #[default] skip: u32,
+    skip: u32,
     max_rows: u32,
     schema: Option<String>,
     // Cells longer than this many UTF-16 units come back cut (`truncated` lists them); none: whole.
-    #[default] cell_limit: Option<u32>,
-    #[default] console: Option<String>,
-    #[default] console_manual: Option<bool>,
+    cell_limit: Option<u32>,
+    console: Option<String>,
+    console_manual: Option<bool>,
 ) -> IdeResult<Vec<StatementOutcome>> {
     let mut outcomes = Vec::new();
     let limits = Limits { skip, max_rows, cell_limit };
@@ -583,8 +586,8 @@ pub async fn db_result_row(
     statement: SqlStatement,
     row: u32,
     schema: Option<String>,
-    #[default] console: Option<String>,
-    #[default] console_manual: Option<bool>,
+    console: Option<String>,
+    console_manual: Option<bool>,
 ) -> IdeResult<QueryResult> {
     let db = host.project(window)?.db.clone();
     let (cancel, console) = console_request(host, window, request, console.as_deref(), console_manual)?;
@@ -601,7 +604,7 @@ pub fn db_release_result(
     id: String,
     statement: String,
     schema: Option<String>,
-    #[default] console: Option<String>,
+    console: Option<String>,
 ) -> IdeResult<()> {
     let console = console.as_deref().map(|path| ConsoleId::new(window, path));
     host.project(window)?.db.release_console_result(&id, &statement, schema.as_deref(), console);
@@ -609,12 +612,7 @@ pub fn db_release_result(
 }
 
 #[command(trust = trusted)]
-pub async fn db_release_console(
-    host: &Host,
-    window: &str,
-    console: String,
-    #[default] id: Option<String>,
-) -> IdeResult<()> {
+pub async fn db_release_console(host: &Host, window: &str, console: String, id: Option<String>) -> IdeResult<()> {
     host.project(window)?.db.release_target_console(ConsoleId::new(window, &console), id.as_deref()).await
 }
 
@@ -628,10 +626,10 @@ pub async fn db_execute_stream(
     statements: Vec<SqlStatement>,
     max_rows: u32,
     schema: Option<String>,
-    #[default] cell_limit: Option<u32>,
+    cell_limit: Option<u32>,
     on_progress: Channel<ExecutionEvent>,
-    #[default] console: Option<String>,
-    #[default] console_manual: Option<bool>,
+    console: Option<String>,
+    console_manual: Option<bool>,
 ) -> IdeResult<()> {
     let limits = Limits { skip: 0, max_rows, cell_limit };
     let result = execute_statements(
@@ -651,75 +649,12 @@ pub async fn db_execute_stream(
     on_progress.send(ExecutionEvent::Done { error: result.err() })
 }
 
-#[allow(clippy::too_many_arguments)]
-#[command(trust = trusted)]
-pub async fn db_execute_file_stream(
-    host: &Host,
-    window: &str,
-    request: RequestId,
-    id: String,
-    path: PathBuf,
-    max_rows: u32,
-    schema: Option<String>,
-    #[default] cell_limit: Option<u32>,
-    on_progress: Channel<ExecutionEvent>,
-) -> IdeResult<()> {
-    let cancel = host.begin_request(request);
-    let limits = Limits { skip: 0, max_rows, cell_limit };
-    let result = async {
-        let project = host.project(window)?;
-        let driver = project.db.source(&id)?.driver;
-        if cancel.is_cancelled() {
-            return Err(IdeError::cancelled());
-        }
-        let statements = {
-            let project = project.clone();
-            let path = path.clone();
-            host.blocking(move || {
-                let text = project.text_of(&path)?;
-                Ok(ide_db::split::split(&text, driver))
-            })
-            .await?
-        };
-        if cancel.is_cancelled() {
-            return Err(IdeError::cancelled());
-        }
-        on_progress.send(ExecutionEvent::Prepared { total: statements.len() as u32 })?;
-        let run = format!("\0script {request}");
-        let script = script_console(window, &run, statements.len() > 1);
-        execute_statements_with_cancel(
-            &project.db,
-            &cancel,
-            &id,
-            statements,
-            limits,
-            schema.as_deref(),
-            None,
-            script,
-            |mut event| {
-                if let ExecutionEvent::Completed { ref mut outcome, .. } = event {
-                    cap_outcome_sql(outcome);
-                }
-                on_progress.send(event)
-            },
-        )
-        .await
-    }
-    .await;
-    host.end_request(request);
-    on_progress.send(ExecutionEvent::Done { error: result.err() })
-}
-
 /// What a run of statements returns of each result.
 #[derive(Clone, Copy)]
 struct Limits {
     skip: u32,
     max_rows: u32,
     cell_limit: Option<u32>,
-}
-
-fn script_console<'a>(window: &'a str, run: &'a str, active: bool) -> Option<ConsoleId<'a>> {
-    active.then(|| ConsoleId::script(window, run))
 }
 
 /// Runs in order on one request and stops on cancellation or the first error.
@@ -730,38 +665,20 @@ async fn execute_statements(
     request: RequestId,
     id: &str,
     statements: Vec<SqlStatement>,
-    limits: Limits,
+    Limits { skip, max_rows, cell_limit }: Limits,
     schema: Option<&str>,
     console: Option<&str>,
     console_manual: Option<bool>,
-    emit: impl FnMut(ExecutionEvent) -> IdeResult<()>,
+    mut emit: impl FnMut(ExecutionEvent) -> IdeResult<()>,
 ) -> IdeResult<()> {
     let db = host.project(window)?.db.clone();
     let (cancel, console) = console_request(host, window, request, console, console_manual)?;
     // Without a console, several statements still share one connection and its session: what one
     // sets, locks or begins holds for the next, and none of it is left on the pool afterwards.
     let run = format!("\0script {request}");
-    let script = script_console(window, &run, console.is_none() && statements.len() > 1);
-    let result =
-        execute_statements_with_cancel(&db, &cancel, id, statements, limits, schema, console, script, emit).await;
-    host.end_request(request);
-    result
-}
-
-#[allow(clippy::too_many_arguments)]
-async fn execute_statements_with_cancel(
-    db: &ide_db::DbManager,
-    cancel: &CancellationToken,
-    id: &str,
-    statements: Vec<SqlStatement>,
-    Limits { skip, max_rows, cell_limit }: Limits,
-    schema: Option<&str>,
-    console: Option<ConsoleId<'_>>,
-    script: Option<ConsoleId<'_>>,
-    mut emit: impl FnMut(ExecutionEvent) -> IdeResult<()>,
-) -> IdeResult<()> {
+    let script = (console.is_none() && statements.len() > 1).then(|| ConsoleId::script(window, &run));
     let result = async {
-        db.validate_console_script(id, &statements, console, cancel).await?;
+        db.validate_console_script(id, &statements, console).await?;
         for (index, statement) in statements.into_iter().enumerate() {
             if cancel.is_cancelled() {
                 return Err(IdeError::cancelled());
@@ -773,7 +690,7 @@ async fn execute_statements_with_cancel(
                     &statement.text,
                     skip as usize,
                     max_rows.max(1) as usize,
-                    cancel,
+                    &cancel,
                     schema,
                     console.or(script),
                 )
@@ -805,6 +722,7 @@ async fn execute_statements_with_cancel(
     {
         tracing::warn!("closing the connection of a script on {id}: {}", error.message);
     }
+    host.end_request(request);
     result
 }
 
@@ -987,9 +905,75 @@ pub async fn server_version(host: &Host, window: &str, id: &str) -> IdeResult<u3
     host.project(window)?.db.server_version(id).await
 }
 
+#[allow(clippy::too_many_arguments)]
+#[command(trust = trusted)]
+pub async fn db_export_table_stream(
+    host: &Host,
+    window: &str,
+    request: RequestId,
+    id: String,
+    schema: String,
+    table: String,
+    filter: Option<String>,
+    sort: Vec<SortKey>,
+    path: IpcPath,
+    options: DbExportStreamOptions,
+    on_progress: Channel<DbExportProgress>,
+) -> IdeResult<DbExportResult> {
+    let cancel = host.begin_project_request(window, request);
+    let result = async {
+        let db = host.project(window)?.db.clone();
+        db.export_table_stream(&id, &schema, &table, filter.as_deref(), &sort, &path.0, options, &cancel, move |p| {
+            let _ = on_progress.send(p);
+        })
+        .await
+    }
+    .await;
+    host.end_request(request);
+    result
+}
+
+#[command(trust = trusted)]
+pub async fn db_active_sessions(
+    host: &Host,
+    window: &str,
+    request: RequestId,
+    id: String,
+) -> IdeResult<Vec<DbActiveSession>> {
+    let cancel = host.begin_project_request(window, request);
+    let result = async {
+        let db = host.project(window)?.db.clone();
+        db.active_sessions(&id, &cancel).await
+    }
+    .await;
+    host.end_request(request);
+    result
+}
+
+#[command(trust = trusted)]
+pub async fn db_cancel_server_session(
+    host: &Host,
+    window: &str,
+    request: RequestId,
+    id: String,
+    session_id: String,
+    terminate: bool,
+) -> IdeResult<()> {
+    let cancel = host.begin_project_request(window, request);
+    let result = async {
+        let db = host.project(window)?.db.clone();
+        db.cancel_server_session(&id, &session_id, terminate, &cancel).await
+    }
+    .await;
+    host.end_request(request);
+    result
+}
+
 ide_command::domain!(
     db:
+    db_active_sessions,
     db_apply_edits,
+    db_cancel_server_session,
     db_workspace_join,
     db_completion,
     db_connect,
@@ -1004,14 +988,16 @@ ide_command::domain!(
     db_catalog_table_page,
     db_databases,
     db_ddl,
+    db_default_workspace,
     db_disconnect,
     db_drop_database,
     db_execute,
-    db_execute_file_stream,
     db_execute_stream,
     db_explain,
+    db_export_table_stream,
     db_finish_transaction,
     db_finish_console_transaction,
+    db_global_sources,
     db_history,
     db_jdbc_driver_classes,
     db_jdbc_drivers,
@@ -1057,7 +1043,7 @@ mod tests {
 
     /// A trusted project with an empty SQLite data source `test`.
     async fn host_with_sqlite(temp: &tempfile::TempDir) -> Host {
-        let base = ide_core::canonicalize(temp.path()).unwrap();
+        let base = dunce::canonicalize(temp.path()).unwrap();
         let root = base.join("project");
         std::fs::create_dir(&root).unwrap();
         let host = Host::new(HostConfig { local_data_dir: base.join("local"), ..HostConfig::for_test(&base) });
@@ -1096,17 +1082,6 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn db_statements_respects_an_early_cancel() {
-        let temp = tempfile::tempdir().unwrap();
-        let host = host_with_sqlite(&temp).await;
-        let request = RequestId(1);
-        host.cancel_request(request);
-        let error =
-            db_statements(&host, "main", "test".into(), "SELECT 1;".into(), 0, 0, Some(request)).await.unwrap_err();
-        assert_eq!(error.kind, ide_core::error::ErrorKind::Cancelled);
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn workspace_join_respects_an_early_cancel() {
         let temp = tempfile::tempdir().unwrap();
         let host = host_with_sqlite(&temp).await;
@@ -1127,17 +1102,21 @@ mod tests {
         let window = "main";
         let active = host.begin_project_request(window, RequestId(1));
         std::thread::scope(|threads| {
-            // Hold close at heap cleanup, which follows cancellation of registered requests.
-            let heap = host.heap_windows.lock();
-            let close = threads.spawn(|| host.close_project_detached(window));
-            let deadline = Instant::now() + Duration::from_secs(3);
-            while !active.is_cancelled() && Instant::now() < deadline {
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            let drained = active.is_cancelled();
-            let detached = host.project(window).is_err();
-            drop(heap);
-            close.join().unwrap();
+            // Hold close at the project's view detach, which follows cancellation of registered requests.
+            let project = host.project(window).unwrap();
+            let mut close = None;
+            let (mut drained, mut detached) = (false, false);
+            project.views.replay(window, || {
+                close = Some(threads.spawn(|| host.close_project_detached(window)));
+                let deadline = Instant::now() + Duration::from_secs(3);
+                while !active.is_cancelled() && Instant::now() < deadline {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                drained = active.is_cancelled();
+                detached = host.project(window).is_err();
+                None
+            });
+            close.unwrap().join().unwrap();
 
             assert!(drained, "close did not reach the cancellation step");
             assert!(detached, "close drained its requests while the old project was still available");
@@ -1524,135 +1503,5 @@ mod tests {
         let all = all[0].result.as_ref().unwrap();
         assert!(all.truncated.is_empty());
         assert_eq!(all.rows[2][1].as_deref(), Some(wide.as_str()));
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn execute_file_stream_runs_large_sql_from_disk_and_caps_ipc_statement_previews() {
-        let temp = tempfile::tempdir().unwrap();
-        let host = host_with_sqlite(&temp).await;
-        let (window, id) = ("main", "test");
-        let pad = "a".repeat(20_000);
-        let script = temp.path().join("seed.sql");
-        std::fs::write(
-            &script,
-            format!(
-                "CREATE TABLE file_items (id INTEGER PRIMARY KEY, note TEXT);\n\
-                 INSERT INTO file_items (id, note) VALUES (1, '{pad}');\n\
-                 SELECT count(*), length(note) FROM file_items;"
-            ),
-        )
-        .unwrap();
-
-        let events = std::sync::Arc::new(parking_lot::Mutex::new(Vec::new()));
-        let sink = events.clone();
-        db_execute_file_stream(
-            &host,
-            window,
-            RequestId(10),
-            id.into(),
-            script,
-            10,
-            None,
-            None,
-            Channel::new(move |event| sink.lock().push(event)),
-        )
-        .await
-        .unwrap();
-
-        let captured = std::mem::take(&mut *events.lock());
-        assert!(matches!(captured.first(), Some(ExecutionEvent::Prepared { total: 3 })));
-        assert!(matches!(captured.last(), Some(ExecutionEvent::Done { error: None })));
-        let completed: Vec<_> = captured
-            .into_iter()
-            .filter_map(|e| match e {
-                ExecutionEvent::Completed { outcome, .. } => Some(outcome),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(completed.len(), 3);
-        assert!(completed[1].statement.text.chars().count() <= FILE_STATEMENT_PREVIEW_CHARS + 1);
-        assert!(completed[1].statement.text.ends_with('…'));
-        assert_eq!(completed[2].result.as_ref().unwrap().rows, vec![vec![Some("1".into()), Some("20000".into())]]);
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn execute_file_stream_stops_on_error_honors_cancel_and_reports_missing_file() {
-        let temp = tempfile::tempdir().unwrap();
-        let host = host_with_sqlite(&temp).await;
-        let (window, id) = ("main", "test");
-
-        let failing_script = temp.path().join("failing.sql");
-        std::fs::write(
-            &failing_script,
-            "BEGIN; CREATE TABLE rolled_back (n INTEGER); SELECT * FROM missing_tbl; INSERT INTO rolled_back VALUES (1);",
-        )
-        .unwrap();
-        let events = std::sync::Arc::new(parking_lot::Mutex::new(Vec::new()));
-        let sink = events.clone();
-        db_execute_file_stream(
-            &host,
-            window,
-            RequestId(20),
-            id.into(),
-            failing_script,
-            10,
-            None,
-            None,
-            Channel::new(move |event| sink.lock().push(event)),
-        )
-        .await
-        .unwrap();
-        let captured = std::mem::take(&mut *events.lock());
-        assert!(matches!(captured.first(), Some(ExecutionEvent::Prepared { total: 4 })));
-        let completed: Vec<_> = captured
-            .iter()
-            .filter_map(|e| match e {
-                ExecutionEvent::Completed { index, outcome } => Some((*index, outcome.error.clone())),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(completed.len(), 3);
-        assert!(completed[2].1.is_some());
-        assert!(matches!(captured.last(), Some(ExecutionEvent::Done { error: None })));
-
-        let ok_script = temp.path().join("ok.sql");
-        std::fs::write(&ok_script, "SELECT 1;").unwrap();
-        host.cancel_request(RequestId(21));
-        let cancel_events = std::sync::Arc::new(parking_lot::Mutex::new(Vec::new()));
-        let cancel_sink = cancel_events.clone();
-        db_execute_file_stream(
-            &host,
-            window,
-            RequestId(21),
-            id.into(),
-            ok_script,
-            10,
-            None,
-            None,
-            Channel::new(move |event| cancel_sink.lock().push(event)),
-        )
-        .await
-        .unwrap();
-        assert!(matches!(
-            cancel_events.lock().last(),
-            Some(ExecutionEvent::Done { error: Some(e) }) if e.kind == ide_core::error::ErrorKind::Cancelled
-        ));
-
-        let missing_events = std::sync::Arc::new(parking_lot::Mutex::new(Vec::new()));
-        let missing_sink = missing_events.clone();
-        db_execute_file_stream(
-            &host,
-            window,
-            RequestId(22),
-            id.into(),
-            temp.path().join("missing.sql"),
-            10,
-            None,
-            None,
-            Channel::new(move |event| missing_sink.lock().push(event)),
-        )
-        .await
-        .unwrap();
-        assert!(matches!(missing_events.lock().last(), Some(ExecutionEvent::Done { error: Some(_) })));
     }
 }

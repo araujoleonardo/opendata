@@ -149,6 +149,7 @@ export const overviewStyles = {
     width: "5px",
     borderRadius: "1px",
     pointerEvents: "auto",
+    cursor: "pointer",
   },
   ".cm-openidea-overviewMark-thin": { left: "2px", width: "3px" },
   ".cm-openidea-overviewMark-full": { left: "0", width: "6px", borderRadius: "0" },
@@ -343,6 +344,7 @@ export const openideaTheme = EditorView.theme({
     top: "-6px",
     width: "12px",
     height: "12px",
+    cursor: "pointer",
     zIndex: "1",
   },
   ".cm-openidea-laneDeleted::after": {
@@ -362,6 +364,7 @@ export const openideaTheme = EditorView.theme({
     alignItems: "center",
     justifyContent: "center",
     color: "var(--fg-fold-marker, var(--fg-gutter))",
+    cursor: "pointer",
     transition: "opacity var(--dur-fast) var(--ease)",
   },
   ".cm-foldGutter .cm-openidea-foldOpen, .cm-foldGutter .cm-openidea-foldClosed": { display: "inline-flex" },
@@ -377,6 +380,7 @@ export const openideaTheme = EditorView.theme({
     border: "none",
     background: "none",
     color: "inherit",
+    cursor: "pointer",
   },
   ".cm-foldGutter button svg": { maxWidth: "100%" },
   ".cm-openidea-foldBottom svg": { transform: "rotate(180deg)" },
@@ -389,7 +393,7 @@ export const openideaTheme = EditorView.theme({
     borderRadius: "var(--radius-small)",
     padding: "0 5px",
     margin: "0 2px",
-    cursor: "default",
+    cursor: "pointer",
   },
   ".cm-foldPlaceholder.cm-foldCompact": { color: "var(--fg-editor)", padding: "0", margin: "0" },
   ".cm-foldPlaceholder:hover": { backgroundColor: "color-mix(in srgb, var(--fg-muted) 24%, transparent)" },
@@ -463,9 +467,6 @@ export const openideaTheme = EditorView.theme({
   // their own `max-height` + `overflow` for the space they get when not squeezed.
   ".cm-tooltip.cm-tooltip-hover": { display: "flex", flexDirection: "column" },
   ".cm-tooltip-hover > .cm-tooltip-section": { minHeight: 0, flexShrink: 1 },
-  // CodeMirror's light base theme hardcodes a `#bbb` top border here; stacked sections
-  // separate with the popup border, like every other divider in the app.
-  ".cm-tooltip-hover > .cm-tooltip-section:not(:first-child)": { borderTop: "1px solid var(--border-popup)" },
   ".cm-tooltip .cm-tooltip-arrow:before": {
     borderTopColor: "var(--border-popup)",
     borderBottomColor: "var(--border-popup)",
@@ -486,7 +487,7 @@ export const openideaTheme = EditorView.theme({
     borderBottom: "1px solid var(--editor-gutter-border)",
     boxShadow: "0 3px 6px -2px color-mix(in srgb, var(--fg-strong) 12%, transparent)",
     overflow: "hidden",
-    cursor: "default",
+    cursor: "pointer",
   },
   ".cm-openidea-stickyLine": { display: "flex", whiteSpace: "pre" },
   ".cm-openidea-stickyLine:hover": { backgroundColor: "var(--editor-caret-row)" },

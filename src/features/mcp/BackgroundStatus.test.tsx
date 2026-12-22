@@ -21,7 +21,6 @@ vi.mock("@/platform/ipc", async (original) => {
 });
 
 const { emitLocalIdeEvent } = await import("@/platform/ipc");
-const { useRemote } = await import("@/platform/remote");
 const { BackgroundStatus } = await import("./BackgroundStatus");
 
 const ok = <T,>(data: T) => ({ status: "ok" as const, data });
@@ -51,7 +50,6 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
-  useRemote.setState({ session: null });
 });
 
 describe("background projects in the status bar", () => {
@@ -79,14 +77,6 @@ describe("background projects in the status bar", () => {
     const popup = await openPopup();
     expect(popup.contains(document.activeElement)).toBe(true);
     expect(document.activeElement).not.toBeInstanceOf(HTMLButtonElement);
-  });
-
-  it("stays hidden in a remote window, whose server serves no background projects", async () => {
-    useRemote.setState({
-      session: { root: "/srv/app" } as NonNullable<ReturnType<typeof useRemote.getState>["session"]>,
-    });
-    await show([inventory]);
-    expect(screen.queryByRole("button")).toBeNull();
   });
 
   it("names a project at the file system root by its path", async () => {

@@ -41,7 +41,11 @@ export function McpConfirmHost() {
           <div>{t`Project: ${request.project}`}</div>
         )}
         <div>{t`Tool: ${request.tool}`}</div>
-        {request.detail && <pre className={styles.detail}>{request.detail}</pre>}
+        {request.detail && (
+          <pre className={styles.detail} tabIndex={0}>
+            {request.detail}
+          </pre>
+        )}
         {request.error && <div role="alert">{t`Could not send the answer: ${request.error}`}</div>}
       </div>
     </Dialog>

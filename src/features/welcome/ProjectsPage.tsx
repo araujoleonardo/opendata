@@ -1,17 +1,13 @@
-/** Welcome › Projects: search, New Project / Open / Clone Repository / Remote Development, and the recent projects list. */
+/** Welcome › Projects: open a folder, clone a repository, or reopen a recent project. */
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import clsx from "clsx";
 import { executeAction, useActions } from "@/platform/actions";
-import { shortcutLabel } from "@/platform/keymap";
 import { useProject } from "@/platform/project";
-import { useRemoteProgress } from "@/platform/remote";
-import { stageLabel } from "@/features/remote-dev/model";
 import {
   Button,
   HighlightedText,
   Icon,
   IconButton,
-  Kbd,
   Menu,
   type MenuItem,
   SearchField,
@@ -22,7 +18,6 @@ import {
   T,
 } from "@/ui";
 import { askRemoveRecent, groupMenu, ProjectBadge, recentMenu, unavailableTitle } from "./RecentList";
-import { RemoteKindTag } from "@/workbench/ProjectBadge";
 import { openRecent, recentRows, setGroupExpanded, useRecent, type RecentMatch, type RecentRow } from "./recent";
 import { projectWindowOverride } from "@/workbench/projectWindow";
 import type { RecentProjectGroup } from "@/platform/ipc";
@@ -31,25 +26,24 @@ import { tx } from "@/platform/i18n";
 
 function HeaderButtons() {
   const canClone = useActions((s) => s.actions.has("vcs.clone"));
-  const canRemote = useActions((s) => s.actions.has("remote.connect"));
   const opening = useProject((s) => s.opening);
-  const canCreate = useActions((s) => s.actions.has("file.newProject"));
-  const openKey = shortcutLabel("file.openProject");
   const [moreOpen, setMoreOpen] = useState(false);
   const more = useRef<HTMLButtonElement>(null);
-  const primary = [
-    { id: "file.newProject", label: "New Project", icon: "plus", available: canCreate, disabled: opening },
-    {
-      id: "file.openProject",
-      label: "Open",
-      icon: "folder-open",
-      title: openKey ? tx`Open (${openKey})` : undefined,
-      available: true,
-      disabled: opening,
-    },
-    { id: "vcs.clone", label: "Clone Repository", icon: "branch", available: canClone },
-    { id: "remote.connect", label: "Remote Development", icon: "remote", available: canRemote, disabled: opening },
-  ];
+  const open = {
+    id: "file.openProject",
+    label: "Open Folder",
+    icon: "folder-open",
+    available: true,
+    disabled: opening,
+  };
+  const primary: {
+    id: string;
+    label: string;
+    icon: string;
+    title?: string;
+    available: boolean;
+    disabled?: boolean;
+  }[] = [open, { id: "vcs.clone", label: "Clone Repository", icon: "branch", available: canClone }];
   const secondary: MenuItem[] = [
     { kind: "action", action: "file.newUntitled", label: "New File", disabled: opening },
     { kind: "action", action: "file.openFile", label: "Open File", disabled: opening },
@@ -103,91 +97,24 @@ function HeaderButtons() {
   );
 }
 
-/** Shown when there are no recent projects (IntelliJ's empty welcome). */
 function Landing() {
-  const canCreate = useActions((s) => s.actions.has("file.newProject"));
-  const canClone = useActions((s) => s.actions.has("vcs.clone"));
-  const canRemote = useActions((s) => s.actions.has("remote.connect"));
   const opening = useProject((s) => s.opening);
-  const shortcut = shortcutLabel("file.openProject");
   return (
     <div className={styles.landing}>
       <div className={styles.landingTitle}>
-        <T>Welcome to OpenIDEA</T>
+        <T>Database Workbench</T>
       </div>
       <p className={styles.landingText}>
-        {canCreate && canClone
-          ? tx("Create a project, open a folder from disk or clone a repository from version control.")
-          : canClone
-            ? tx("Open a folder from disk or clone a repository from version control.")
-            : tx("Open a folder from disk.")}
-        <br />
-        <T>You can also drop a folder onto this window.</T>
+        <T>Open a folder for your data sources and SQL files.</T>
       </p>
-      <div className={styles.landingActions}>
-        <button type="button" className={styles.landingAction} onClick={() => void executeAction("file.newUntitled")}>
-          <span className={styles.landingIcon}>
-            <Icon name="file-new" size={20} />
-          </span>
-          <T>New File</T>
-        </button>
-        {canCreate && (
-          <button
-            type="button"
-            className={styles.landingAction}
-            disabled={opening}
-            onClick={() => void executeAction("file.newProject")}
-          >
-            <span className={styles.landingIcon}>
-              <Icon name="plus" size={20} />
-            </span>
-            <T>New Project</T>
-          </button>
-        )}
-        <button
-          type="button"
-          className={styles.landingAction}
-          disabled={opening}
-          onClick={() => void executeAction("file.openProject")}
-        >
-          <span className={styles.landingIcon}>
-            <Icon name="folder-open" size={20} />
-          </span>
-          <T>Open</T>
-        </button>
-        <button type="button" className={styles.landingAction} onClick={() => void executeAction("file.openFile")}>
-          <span className={styles.landingIcon}>
-            <Icon name="file" size={20} />
-          </span>
-          <T>Open File</T>
-        </button>
-        {canClone && (
-          <button type="button" className={styles.landingAction} onClick={() => void executeAction("vcs.clone")}>
-            <span className={styles.landingIcon}>
-              <Icon name="branch" size={20} />
-            </span>
-            <T>Clone Repository</T>
-          </button>
-        )}
-        {canRemote && (
-          <button
-            type="button"
-            className={styles.landingAction}
-            disabled={opening}
-            onClick={() => void executeAction("remote.connect")}
-          >
-            <span className={styles.landingIcon}>
-              <Icon name="remote" size={20} />
-            </span>
-            <T>Remote Development</T>
-          </button>
-        )}
-      </div>
-      {shortcut && (
-        <div className={styles.landingHint}>
-          <T>Open a folder</T> <Kbd>{shortcut}</Kbd>
-        </div>
-      )}
+      <Button
+        variant="primary"
+        icon="folder-open"
+        disabled={opening}
+        onClick={() => void executeAction("file.openProject")}
+      >
+        <T>Open Folder</T>
+      </Button>
     </div>
   );
 }
@@ -269,11 +196,6 @@ function ProjectRow({
   onOpen: (e: MouseEvent<HTMLDivElement>) => void;
 }) {
   const opening = useRecent((s) => s.opening === m.project.path);
-  // Opening a remote project: which stage of connecting it is at.
-  const progress = useRemoteProgress((s) => (opening ? s.progress : null));
-  const stage = progress
-    ? tx(stageLabel(progress.stage)) + (progress.fraction == null ? "" : ` ${Math.round(progress.fraction * 100)}%`)
-    : null;
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (selected) ref.current?.scrollIntoView?.({ block: "nearest" });
@@ -284,7 +206,7 @@ function ProjectRow({
       id={id}
       role="option"
       aria-selected={selected}
-      title={unavailableTitle(m.project) ?? (m.remote ? `${m.remote.kindLabel}: ${m.displayPath}` : m.project.path)}
+      title={unavailableTitle(m.project) ?? m.project.path}
       className={clsx(styles.project, nested && styles.projectNested, selected && styles.projectSelected)}
       onMouseDown={(e) => e.preventDefault()}
       onClick={(e) => {
@@ -311,15 +233,8 @@ function ProjectRow({
             indices={m.nameMatch}
             tone="strong"
           />
-          {m.remote && <RemoteKindTag kind={m.remote.kind} label={m.remote.kindLabel} />}
         </span>
-        {stage ? (
-          <span className={styles.projectPath} role="status">
-            {stage}
-          </span>
-        ) : (
-          <HighlightedText className={styles.projectPath} text={m.displayPath} indices={m.pathMatch} />
-        )}
+        <HighlightedText className={styles.projectPath} text={m.displayPath} indices={m.pathMatch} />
         {m.project.branch && (
           <span className={styles.projectBranch}>
             <Icon name="branch" size={14} />

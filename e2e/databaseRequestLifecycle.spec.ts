@@ -42,6 +42,7 @@ async function setup(page: Page) {
     useDatabase.setState({
       sources,
       loaded: true,
+      foldersLoaded: true,
       connected: new Set(),
       schemas: {},
       tables: {},

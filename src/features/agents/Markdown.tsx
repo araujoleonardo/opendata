@@ -29,16 +29,7 @@ import { editorService, type DeclarationChoice } from "@/workbench/contributions
 import { hasMermaid, renderMermaidIn } from "@/features/viewers/markdown/mermaid";
 import { subscribeTheme, themeKey } from "@/platform/themeWatch";
 import { fileHref, pathLink, symbolRef, webUrl, type PathLink, type SymbolRef } from "./conversation";
-import {
-  fetchGithubMeta,
-  getResolvedMeta,
-  isStaleMeta,
-  issueIcon,
-  openGithubItem,
-  parseGithubItemUrl,
-  prIcon,
-  type ParsedGithubItemUrl,
-} from "./ghMeta";
+import { issueIcon, openGithubItem, parseGithubItemUrl, prIcon, type ParsedGithubItemUrl } from "./ghMeta";
 import { useAgentsHomeDir } from "./home";
 import { loadImages, type MessageImages } from "./markdownImages";
 import { fileExists, referenceHover } from "./ReferenceChip";
@@ -84,9 +75,6 @@ const marked = new Marked({
 /** Rendered messages by text, least recently used first: reopening a conversation renders it again. */
 const rendered = new Map<string, string>();
 const RENDERED_MAX = 500;
-/** Cap total cached HTML characters (~4 MB UTF-16) so 500 large replies cannot pin tens of MB in WebKit. */
-const RENDERED_MAX_CHARS = 2 * 1024 * 1024;
-let renderedChars = 0;
 
 let purifier: ReturnType<typeof DOMPurify> | null = null;
 
@@ -162,18 +150,8 @@ export function markdownHtml(text: string): string {
   let html = rendered.get(text);
   if (html === undefined) {
     html = renderHtml(text);
-    const entryChars = text.length + html.length;
-    if (entryChars > RENDERED_MAX_CHARS) return html;
-    while (rendered.size >= RENDERED_MAX || (rendered.size > 0 && renderedChars + entryChars > RENDERED_MAX_CHARS)) {
-      const oldestKey = rendered.keys().next().value!;
-      const oldestVal = rendered.get(oldestKey)!;
-      rendered.delete(oldestKey);
-      renderedChars -= oldestKey.length + oldestVal.length;
-    }
-    renderedChars += entryChars;
-  } else {
-    rendered.delete(text);
-  }
+    if (rendered.size >= RENDERED_MAX) rendered.delete(rendered.keys().next().value!);
+  } else rendered.delete(text);
   rendered.set(text, html);
   return html;
 }
@@ -195,7 +173,6 @@ function renderHtml(text: string): string {
   if (!(root instanceof HTMLElement)) return "";
   renderMath(root);
   root.querySelectorAll("li").forEach(wrapLooseText);
-  setTextDirections(root);
   // WebKit cuts controls inside <pre> out of a text selection, even when transparent.
   root.querySelectorAll("pre").forEach((pre) => {
     if (pre.parentElement?.hasAttribute("data-mermaid")) return;
@@ -205,35 +182,6 @@ function renderHtml(text: string): string {
     block.appendChild(pre);
   });
   return takeDetachedHtml(root);
-}
-
-const UNDIRECTED = "pre, code, .katex";
-const RTL_LETTER = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/u;
-
-/**
- * Text blocks take the direction of their first letter outside code, so a Persian, Arabic or
- * Hebrew paragraph, list, quote or table runs right to left. Set on each block rather than
- * `dir="auto"`, which skips descendants that have their own `dir` (a quote's paragraphs, a
- * list's items). Inline code follows its own text; code blocks and math stay left to right.
- */
-function setTextDirections(root: HTMLElement) {
-  for (const el of root.querySelectorAll("p, li, ul, ol, h1, h2, h3, h4, h5, h6, blockquote, table"))
-    el.setAttribute("dir", textDirection(el));
-  for (const el of root.querySelectorAll(":not(pre) > code")) el.setAttribute("dir", "auto");
-  for (const el of root.querySelectorAll("pre, .katex")) el.setAttribute("dir", "ltr");
-}
-
-function textDirection(block: Element): "ltr" | "rtl" {
-  const walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
-    acceptNode: (node) =>
-      node instanceof Element && node.matches(UNDIRECTED) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
-  });
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (node.nodeType !== Node.TEXT_NODE) continue;
-    const letter = /\p{L}/u.exec(node.textContent ?? "")?.[0];
-    if (letter) return RTL_LETTER.test(letter) ? "rtl" : "ltr";
-  }
-  return "ltr";
 }
 
 const BLOCK = new Set(["UL", "OL", "P", "PRE", "BLOCKQUOTE", "TABLE", "HR", "DIV", "H1", "H2", "H3", "H4", "H5", "H6"]);
@@ -663,7 +611,7 @@ function enhance(root: HTMLElement, cwd: string, home: string | null, images: Me
       anchor.dataset.ghRepo = gh.ownerRepo;
       anchor.dataset.ghNumber = String(gh.number);
       githubPills.set(anchor, { item: gh, pending: false });
-      paintGithubPill(anchor, gh, getResolvedMeta(gh.cacheKey));
+      paintGithubPill(anchor, gh, undefined);
     }
   });
   const copies: HTMLButtonElement[] = [];
@@ -855,24 +803,6 @@ export function Markdown({
     const blocks = painted.current;
     return () => clearBlocks(blocks, 0);
   }, []);
-  // Include pills in blocks reused across streamed chunks.
-  useEffect(() => {
-    const root = ref.current;
-    if (!root || !isTauri()) return;
-    for (const anchor of root.querySelectorAll<HTMLAnchorElement>("a[data-gh-kind]")) {
-      const pill = githubPills.get(anchor);
-      if (!pill || pill.pending) continue;
-      const { item } = pill;
-      const cached = getResolvedMeta(item.cacheKey);
-      if (cached) paintGithubPill(anchor, item, cached);
-      if (!isStaleMeta(item.cacheKey)) continue;
-      pill.pending = true;
-      void fetchGithubMeta(null, item.cacheKey, item.ownerRepo, item.kind, item.number).then((meta) => {
-        pill.pending = false;
-        if (meta && root.contains(anchor)) paintGithubPill(anchor, item, meta);
-      });
-    }
-  });
   useEffect(() => (ref.current ? referenceHover(ref.current) : undefined), []);
   /** Symbol spans resolved using the last set of reply and session hints. */
   const looked = useRef(new WeakSet<Element>());

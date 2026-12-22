@@ -13,12 +13,10 @@ import * as lsp from "@/editor/lsp/lsp";
 import { diagnosticsExtension, setFileDiagnostics } from "@/editor/lsp/diagnostics";
 import { formatDocument } from "@/editor/lsp/format";
 import { vimExtension } from "@/features/vim/engine";
-import { breakpointGutter } from "@/features/debugger/editor/breakpointGutter";
-import { breakpointsOf, loadBreakpoints, toggleBreakpoint } from "@/features/debugger/breakpoints/store";
 import { createMemoryBackend } from "../backend";
 import { _resetLanguages } from "../cm/languages";
 import { DocumentManager, useDocMeta } from "./document";
-import { EditorSlot, releaseKeptViews, type SlotHost } from "./slot";
+import { EditorSlot, type SlotHost } from "./slot";
 
 const host: SlotHost = {
   onFocus: () => {},
@@ -153,19 +151,6 @@ describe("a hidden tab's kept view", () => {
     expect(getCM(shown)?.state.vim?.insertMode).toBe(true);
   });
 
-  it("moves breakpoints with edits made while the tab is hidden", async () => {
-    localStorage.clear();
-    loadBreakpoints("/p");
-    const path = "/p/bp.py";
-    const { backend, model, slot } = await open(path, "a\nb\nc\n", (ctx) => breakpointGutter(ctx));
-    slot.mount(document.body);
-    toggleBreakpoint(path, 2);
-    await settle();
-    slot.unmount();
-    backend.patch(model.doc, [{ from: 0, to: 0, insert: "new\nnew\n" }]);
-    expect(breakpointsOf(path).map((b) => b.line)).toEqual([4]);
-  });
-
   it("shows the same view again at its scroll offset", async () => {
     const { backend, model, slot } = await open("/p/a.txt", "line\n".repeat(500));
     const view = slot.mount(document.body);
@@ -178,20 +163,5 @@ describe("a hidden tab's kept view", () => {
     backend.patch(model.doc, [{ from: 0, to: 0, insert: "x\n" }]);
     expect(slot.mount(document.body)).toBe(view);
     expect(view.scrollDOM.scrollTop).toBe(400);
-  });
-
-  it("releases kept views on cache clear while preserving document state and selection", async () => {
-    const { slot } = await open("/p/a.txt", "alpha\nbeta\ngamma\n");
-    const view = slot.mount(document.body);
-    view.dispatch({ selection: { anchor: 6, head: 10 } });
-    slot.unmount();
-
-    expect(releaseKeptViews()).toBe(1);
-    expect(releaseKeptViews()).toBe(0);
-
-    const rebuilt = slot.mount(document.body);
-    expect(rebuilt).not.toBe(view);
-    expect(rebuilt.state.doc.toString()).toBe("alpha\nbeta\ngamma\n");
-    expect(rebuilt.state.selection.main).toMatchObject({ anchor: 6, head: 10 });
   });
 });

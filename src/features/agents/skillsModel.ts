@@ -56,7 +56,7 @@ export const SKILL_SOURCE_GROUPS: Record<AgentSkillSource, { label: string; path
   cursorUser: { label: "Cursor", paths: "~/.cursor/skills", agent: "cursor" },
 };
 
-/** Skill folders the CLI discovers itself: OpenIDEA only reads them, and its "off" holds only where the CLI supports it. */
+/** Skill folders the CLI discovers itself: OpenData only reads them, and its "off" holds only where the CLI supports it. */
 export function isDiscoveredSource(source: AgentSkillSource): boolean {
   return source !== "workspace" && source !== "user" && source !== "plugin";
 }

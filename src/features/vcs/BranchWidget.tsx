@@ -4,9 +4,9 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import clsx from "clsx";
 import { create } from "zustand";
 import type { Branch } from "@/bindings";
-import { executeAction, useActions } from "@/platform/actions";
-import { useContextKeys } from "@/platform/context";
+import { executeAction } from "@/platform/actions";
 import { useFormFactor } from "@/platform/formFactor";
+import { call, commands } from "@/platform/ipc";
 import { useProject } from "@/platform/project";
 import { bindingsFor, normalizeBinding, registerKeyClaim, shortcutLabel, strokeOf } from "@/platform/keymap";
 import {
@@ -25,7 +25,7 @@ import {
   T,
 } from "@/ui";
 import { useRowHeight } from "@/ui/density";
-import { isGitActionArgument, useGitBranchActions } from "@/workbench/gitActions";
+import { isGitActionArgument } from "@/workbench/gitActions";
 import type { PopupAnchor } from "@/ui/Popup";
 import { isSubmenuAim, type MenuPointer } from "@/ui/menuAim";
 import { useActiveRepository, useWidgetBranch } from "./activeRepository";
@@ -41,7 +41,6 @@ import {
 import { branchPresentation, extensionPopupActions, useBranchWidgetExtensions } from "./branchWidgetExtensions";
 import { branchMenu, commonBranchMenu, inRepo, tagMenu } from "./branchMenu";
 import { recentBranches, configuredRemoteNames, toggleFavoriteBranch, useFavoriteBranchesOf } from "./branchOps";
-import { gitBranchPopupActions } from "./gitPluginActions";
 import { inProgress, operationTitle, type InProgress } from "./operations";
 import {
   branchRepositoryRoots,
@@ -53,13 +52,11 @@ import {
   type RepoRow,
 } from "./repoBranches";
 import {
-  branchLines,
   currentRepo,
   currentRepoRoot,
   focusRepo,
   loadBranches,
   repoName,
-  tagLines,
   unfetchedBranch,
   useVcs,
   useVcsKind,
@@ -405,7 +402,6 @@ export function operationActions(op: InProgress | null, conflicts: number): Popu
 const NO_BRANCHES: readonly Branch[] = [];
 const INDENT = 16;
 const ROW_HEIGHT = 24;
-const PHONE_SECTION_HEIGHT = 28;
 const SEPARATOR_HEIGHT = 9;
 const listHeight = (rows: readonly { type: string; key: string }[], rowHeight: number) =>
   Math.min(
@@ -439,23 +435,7 @@ function BranchesPopup({ anchor, onClose }: { anchor: PopupAnchor; onClose: () =
   const multi = roots.length > 1;
   const worktreeFor = useBranchWorktrees();
   const extensions = useBranchWidgetExtensions((s) => s.extensions);
-  const kinds = useVcs((s) => s.kinds);
-  const menu = useGitBranchActions((s) => s["git.branches.popup"]);
-  const registered = useActions((s) => s.actions);
-  const context = useContextKeys();
-  const actions = useMemo(
-    () => [
-      ...POPUP_ACTIONS,
-      ...extensionPopupActions(extensions),
-      ...gitBranchPopupActions(
-        roots.filter((root) => (kinds[root] ?? "git") === "git"),
-        menu,
-        registered,
-        context,
-      ),
-    ],
-    [extensions, roots, kinds, menu, registered, context],
-  );
+  const actions = useMemo(() => [...POPUP_ACTIONS, ...extensionPopupActions(extensions)], [extensions]);
   // ⌥⌘N is also Inline (enabled while a popup is open over an editor): the search field handles it here.
   useEffect(() => registerKeyClaim((_e, stroke) => isNewBranchStroke(stroke)), []);
   const [initialSize] = useState(loadPopupSize);
@@ -521,7 +501,7 @@ function useBranchSubmenu() {
 /** Search, actions and the branches of one repository (the selected one, or `root`). */
 function BranchesPanel({ onClose, actions: baseActions, worktreeFor, root, fallback, onBack }: BranchesPanelProps) {
   const phone = useFormFactor((s) => s.formFactor === "phone");
-  const rowHeight = useRowHeight(ROW_HEIGHT);
+  const rowHeight = useRowHeight(phone ? 32 : ROW_HEIGHT);
   const selected = useVcs((s) => s.repo);
   const live = root === undefined || selected === root;
   const storeBranches = useVcs((s) => s.branches);
@@ -535,25 +515,19 @@ function BranchesPanel({ onClose, actions: baseActions, worktreeFor, root, fallb
   );
   const [query, setQuery] = useState("");
   const recent = useMemo(() => recentBranches(root ?? selected), [root, selected]);
-  const [active, setActive] = useState(phone ? -1 : 0);
+  const [active, setActive] = useState(0);
   const { menuFor, setMenuFor, openTagMenu } = useBranchSubmenu();
   const listRef = useRef<HTMLDivElement>(null);
   const favoritesOf = useFavoriteBranchesOf();
   const favorites = useMemo(() => favoritesOf(root), [favoritesOf, root]);
   const [tags, setTags] = useState<string[]>([]);
-  const repoHasTags = useVcs((s) => s.repoHasTags);
-  const tagTarget = root ?? selected ?? currentRepo();
-  const visibleTags = useMemo(
-    () => (tagTarget && repoHasTags[tagTarget] === false ? [] : tags),
-    [tagTarget, repoHasTags, tags],
-  );
   useEffect(() => {
     if (live) void loadBranches().catch(() => undefined);
   }, [root, live]);
   useEffect(() => {
     if (!root || live || fallback) return;
     let active = true;
-    branchLines(root).then(
+    call(commands.vcsBranches(root)).then(
       (branches) => active && setFetched({ root, branches }),
       () => undefined,
     );
@@ -563,15 +537,14 @@ function BranchesPanel({ onClose, actions: baseActions, worktreeFor, root, fallb
   }, [root, live, fallback]);
   useEffect(() => {
     let live = true;
-    if (tagTarget && repoHasTags[tagTarget] === false) return;
-    tagLines(tagTarget).then(
+    call(commands.vcsTags(root ?? currentRepo())).then(
       (t) => live && setTags(t),
       () => live && setTags([]),
     );
     return () => {
       live = false;
     };
-  }, [tagTarget, repoHasTags, branches]);
+  }, [root, selected, branches]);
 
   const op = useVcs((s) => inProgress(root ? s.operations[root] : s.branch?.operation));
   const conflicts = useVcs((s) => s.status.filter((f) => f.unstaged === "conflicted").length);
@@ -579,12 +552,11 @@ function BranchesPanel({ onClose, actions: baseActions, worktreeFor, root, fallb
   const options = usePopupOptions();
   const [expanded, setOpen] = useExpanded("single", root);
   const rows = useMemo(
-    () => buildBranchRows(branches, recent, query, actions, favorites, visibleTags, { ...options, expanded }),
-    [branches, recent, query, actions, favorites, visibleTags, options, expanded],
+    () => buildBranchRows(branches, recent, query, actions, favorites, tags, { ...options, expanded }),
+    [branches, recent, query, actions, favorites, tags, options, expanded],
   );
   const isSection = (r: BranchRow) => r.type === "section";
-  const activeIndex =
-    phone && active < 0 ? -1 : pickActive(rows, active, isSection, () => preferredBranchRow(rows, query));
+  const activeIndex = pickActive(rows, active, isSection, () => preferredBranchRow(rows, query));
   const scoped = (items: MenuItem[]) => (root ? inRepo(root, items) : items);
 
   const closeAll = () => {
@@ -697,7 +669,6 @@ function BranchesPanel({ onClose, actions: baseActions, worktreeFor, root, fallb
           items={rows}
           getKey={(r) => r.key}
           isSection={isSection}
-          sectionHeight={phone ? PHONE_SECTION_HEIGHT : undefined}
           sectionHeightOf={(r) => (r.type === "section" && !r.label ? SEPARATOR_HEIGHT : undefined)}
           renderSection={(r) =>
             r.type === "section" && r.label ? (
@@ -770,7 +741,7 @@ function MultiRepoPanel({
   current: string | null;
 }) {
   const phone = useFormFactor((s) => s.formFactor === "phone");
-  const rowHeight = useRowHeight(ROW_HEIGHT);
+  const rowHeight = useRowHeight(phone ? 32 : ROW_HEIGHT);
   const branchRoots = useVcs((s) => s.branchRoots);
   const heads = useVcs((s) => s.heads);
   const operations = useVcs((s) => s.operations);
@@ -780,7 +751,7 @@ function MultiRepoPanel({
   const recent = useMemo(() => recentBranches(current), [current]);
   const [tags, setTags] = useState<string[]>([]);
   const [query, setQuery] = useState("");
-  const [active, setActive] = useState(phone ? -1 : 0);
+  const [active, setActive] = useState(0);
   const [expanded, setOpen] = useExpanded("multi");
   const options = usePopupOptions();
   const sync = useWorkflowSettings((s) => s.vcs.git.syncBranchOperations);
@@ -817,23 +788,17 @@ function MultiRepoPanel({
       live = false;
     };
   }, [roots, version]);
-  const repoHasTags = useVcs((s) => s.repoHasTags);
-  const visibleTags = useMemo(
-    () => (current && repoHasTags[current] === false ? [] : tags),
-    [current, repoHasTags, tags],
-  );
   useEffect(() => {
     let live = true;
-    if (current && repoHasTags[current] !== false) {
-      tagLines(current).then(
+    if (current)
+      call(commands.vcsTags(current)).then(
         (t) => live && setTags(t),
         () => live && setTags([]),
       );
-    }
     return () => {
       live = false;
     };
-  }, [current, version, repoHasTags]);
+  }, [current, version]);
 
   const repos = useMemo<RepoEntry[]>(
     () =>
@@ -874,14 +839,13 @@ function MultiRepoPanel({
         favorites,
         current,
         recent,
-        tags: visibleTags,
+        tags,
         sync,
       }),
-    [repos, all, query, actions, expanded, favorites, current, recent, visibleTags, options, sync],
+    [repos, all, query, actions, expanded, favorites, current, recent, tags, options, sync],
   );
   const isSection = (r: RepoRow) => r.type === "section" || r.type === "notice";
-  const activeIndex =
-    phone && active < 0 ? -1 : pickActive(rows, active, isSection, () => preferredRepoRow(rows, query));
+  const activeIndex = pickActive(rows, active, isSection, () => preferredRepoRow(rows, query));
 
   const closeAll = () => {
     setMenuFor(null);
@@ -1086,7 +1050,6 @@ function MultiRepoPanel({
           items={rows}
           getKey={(r) => r.key}
           isSection={isSection}
-          sectionHeight={phone ? PHONE_SECTION_HEIGHT : undefined}
           sectionHeightOf={(r) => (r.type === "section" && !r.label ? SEPARATOR_HEIGHT : undefined)}
           renderSection={(r) =>
             r.type === "notice" ? (
@@ -1209,7 +1172,7 @@ function RepoRowView({
           <Icon
             name={row.branch.current ? "current-branch" : row.branch.favorite ? "star" : "branch"}
             size={14}
-            className={clsx(styles.rowIcon, styles.treeIcon, row.branch.current && styles.currentIcon)}
+            className={clsx(styles.rowIcon, row.branch.current && styles.currentIcon)}
           />
           <HighlightedText
             className={clsx(styles.label, styles.branchName, row.branch.current && styles.current)}
@@ -1240,12 +1203,8 @@ function GroupRowView({ row }: { row: { key: string; label: string; expanded: bo
       style={branchIndent(row.depth)}
       aria-expanded={row.expanded}
     >
-      <Icon
-        name={row.expanded ? "chevron-down" : "chevron-right"}
-        size={12}
-        className={clsx(styles.rowIcon, row.depth > 0 && styles.folderChevron)}
-      />
-      {row.depth > 0 && <Icon name="folder" size={14} className={clsx(styles.rowIcon, styles.treeIcon)} />}
+      <Icon name={row.expanded ? "chevron-down" : "chevron-right"} size={12} className={styles.rowIcon} />
+      {row.depth > 0 && <Icon name="folder" size={14} className={styles.rowIcon} />}
       <span className={styles.label}>{row.depth > 0 ? row.label : tx(row.label)}</span>
     </span>
   );
@@ -1297,7 +1256,7 @@ function BranchRowView({
   if (row.type === "tag") {
     return (
       <span className={styles.row} data-row-key={row.key} style={indent} title={row.tag}>
-        <Icon name="tag" size={14} className={clsx(styles.rowIcon, styles.treeIcon)} />
+        <Icon name="tag" size={14} className={styles.rowIcon} />
         <HighlightedText
           className={clsx(styles.label, styles.branchName)}
           text={row.tag}
@@ -1313,7 +1272,7 @@ function BranchRowView({
   return (
     <span className={styles.row} data-row-key={row.key} style={indent} title={b.name}>
       {b.current ? (
-        <Icon name="current-branch" size={14} className={clsx(styles.rowIcon, styles.treeIcon, styles.currentIcon)} />
+        <Icon name="current-branch" size={14} className={clsx(styles.rowIcon, styles.currentIcon)} />
       ) : (
         // Like IDEA: favorites show a star; others show an empty star on hover. Click toggles.
         <button

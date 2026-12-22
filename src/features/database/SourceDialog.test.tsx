@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { useRemote } from "@/platform/remote";
+import { usePlatform } from "@/platform/platformInfo";
 import { SourceDialog } from "./SourceDialog";
 
 const ipc = vi.hoisted(() => ({ call: vi.fn(), cancel: vi.fn(), saveSource: vi.fn(), desktop: true }));
@@ -30,6 +30,8 @@ vi.mock("./store", async (importOriginal) => ({
   saveSource: ipc.saveSource,
 }));
 
+const originalOs = usePlatform.getState().os;
+
 const savePassword = () => screen.getByRole("checkbox", { name: "Save password" }) as HTMLInputElement;
 const sshTab = () => fireEvent.click(screen.getByRole("tab", { name: "SSH/SSL" }));
 const button = (name: string) => screen.getByRole("button", { name });
@@ -43,7 +45,7 @@ beforeEach(() => {
   ipc.desktop = true;
   ipc.call.mockResolvedValue([]);
   ipc.saveSource.mockResolvedValue(undefined);
-  useRemote.setState({ session: null });
+  usePlatform.setState({ os: originalOs });
 });
 
 describe("new data source", () => {
@@ -80,15 +82,7 @@ describe("new data source", () => {
   });
 
   it("keeps Windows authentication visible in URL mode and omits hidden credentials", async () => {
-    useRemote.setState({
-      session: {
-        target: { kind: "ssh", config: "example" },
-        root: "/project",
-        host: "example",
-        os: "windows",
-        commands: [],
-      },
-    });
+    usePlatform.setState({ os: "windows" });
     render(<SourceDialog initial={null} preset={{ driver: "sqlServer", host: "sql.example" }} />);
     fireEvent.change(screen.getByLabelText("User:"), { target: { value: "old" } });
     fireEvent.change(screen.getByLabelText("Password:"), { target: { value: "draft" } });
@@ -313,21 +307,5 @@ describe("External TCP tunnel", () => {
       expect(screen.getByLabelText("Executable:")).toBeVisible();
       unmount();
     }
-  });
-
-  it("keeps the legacy SSH editor in remote windows", () => {
-    useRemote.setState({
-      session: {
-        target: { kind: "ssh", config: "example" },
-        root: "/project",
-        host: "example",
-        os: "linux",
-        commands: [],
-      },
-    });
-    render(<SourceDialog initial={null} />);
-    sshTab();
-    expect(screen.queryByRole("button", { name: "Connection method" })).toBeNull();
-    expect(screen.getByRole("checkbox", { name: "Use SSH tunnel" })).toBeVisible();
   });
 });

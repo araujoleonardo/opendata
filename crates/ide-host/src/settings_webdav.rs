@@ -92,14 +92,8 @@ impl WebdavStore {
         Ok(Self { dir: dir.to_path_buf(), base, url, username: username.to_owned(), password })
     }
 
-    /// The directory and user this store syncs, as its base snapshot is recorded for.
-    pub fn identity(&self) -> String {
-        let identity = Identity { url: self.base.clone(), username: self.username.clone() };
-        serde_json::to_string(&identity).unwrap_or_default()
-    }
-
     fn client(&self) -> IdeResult<reqwest::Client> {
-        ide_http::client::shared()
+        ide_net::client::shared()
     }
 
     fn request(&self, builder: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
@@ -136,8 +130,20 @@ impl WebdavStore {
     /// collection is missing. Each present file's ETag is the version a later PUT must match.
     /// While the `openidea/` folder has none of them, settings an earlier version synced
     /// straight into the configured directory are read (and later written) there instead.
+    fn webdav_runtime() -> &'static tokio::runtime::Runtime {
+        static RT: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
+        RT.get_or_init(|| {
+            tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .thread_name("openidea-webdav")
+                .enable_all()
+                .build()
+                .expect("webdav tokio runtime")
+        })
+    }
+
     pub fn fetch(&self, names: &[String]) -> IdeResult<WebdavRemote> {
-        crate::plugins::net_runtime().block_on(async {
+        Self::webdav_runtime().block_on(async {
             let client = self.client()?;
             let mut out = WebdavRemote::default();
             self.read(&client, &mut out, names).await?;
@@ -168,7 +174,7 @@ impl WebdavStore {
     /// error, never an overwrite; the caller fetches and merges again. The `openidea/`
     /// collection is created first. On success the written files become the merge base.
     pub fn publish(&self, remote: &WebdavRemote, files: &BTreeMap<String, String>) -> IdeResult<()> {
-        crate::plugins::net_runtime().block_on(async {
+        Self::webdav_runtime().block_on(async {
             let client = self.client()?;
             if !remote.legacy {
                 self.ensure_collection(&client).await?;
@@ -213,7 +219,7 @@ impl WebdavStore {
     /// Settings › Settings Sync › Test Connection: creates the `openidea/` collection, so a
     /// server that refuses the write (a read-only path) is reported here, not only on Sync Now.
     pub fn test_connection(&self) -> IdeResult<()> {
-        crate::plugins::net_runtime().block_on(async {
+        Self::webdav_runtime().block_on(async {
             let client = self.client()?;
             self.ensure_collection(&client).await
         })

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { DEFAULT_SSH_CONFIG } from "@/platform/remoteSettings";
 import { commands, type Settings } from "@/platform/ipc";
 
@@ -30,7 +30,6 @@ import { getAction, registerAction, executeAction } from "@/platform/actions";
 import { writeClipboardText } from "@/platform/clipboard";
 import { setLocale } from "@/platform/i18n";
 import { usePlatform } from "@/platform/platformInfo";
-import { setMachineRoute } from "@/platform/tauriCore";
 import { useProject } from "@/platform/project";
 import { useKeymap } from "@/platform/keymap";
 import { ContextMenuHost, hideContextMenu, useContextMenuStore } from "@/ui";
@@ -60,7 +59,7 @@ beforeEach(() => {
   settingsGet.mockReset().mockImplementation(async () => current);
   settingsGetGlobal.mockReset().mockImplementation(async () => current);
   useProject.setState({ settings: current, project: null });
-  dispose = activate();
+  dispose = activate({ development: true });
 });
 
 afterEach(() => {
@@ -86,50 +85,6 @@ async function openDialog(page?: string) {
 }
 
 describe("Settings dialog", () => {
-  it("rejects partial heap values and applies or clears a javac limit", async () => {
-    const dialog = await openDialog("build.compiler");
-    const heap = within(dialog).getByLabelText("Java build process heap size (MB)");
-    const apply = within(dialog).getByRole("button", { name: "Apply" });
-    expect(heap).toHaveValue("");
-    for (const invalid of ["0", "4g", "4.5", "-1", "4294967296"]) {
-      fireEvent.change(heap, { target: { value: "4" } });
-      fireEvent.change(heap, { target: { value: invalid } });
-      expect(heap).toHaveAttribute("aria-invalid", "true");
-      fireEvent.blur(heap);
-      expect(heap).toHaveValue("");
-      expect(apply).toBeDisabled();
-    }
-    fireEvent.change(heap, { target: { value: "4096" } });
-    fireEvent.blur(heap);
-    expect(settingsSet).not.toHaveBeenCalled();
-    await act(async () => fireEvent.click(apply));
-    expect(settingsSet).toHaveBeenCalledWith("global", "build.javacHeapMb", "4096");
-    fireEvent.change(heap, { target: { value: "" } });
-    fireEvent.blur(heap);
-    await act(async () => fireEvent.click(apply));
-    expect(settingsSet).toHaveBeenLastCalledWith("global", "build.javacHeapMb", "null");
-  });
-
-  it("keeps the project javac limit separate from the global limit", async () => {
-    const global = setAt(current, "build.javacHeapMb", 2048);
-    settingsGetGlobal.mockResolvedValue(global);
-    current = setAt(current, "build.javacHeapMb", 3072);
-    useProject.setState({
-      settings: current,
-      project: { root: "/synthetic", name: "synthetic", settings: current } as never,
-    });
-    const dialog = await openDialog("build.compiler");
-    const heap = () => within(dialog).getByLabelText("Java build process heap size (MB)");
-    fireEvent.click(within(dialog).getByRole("radio", { name: "This project" }));
-    expect(heap()).toHaveValue("3072");
-    fireEvent.change(heap(), { target: { value: "4096" } });
-    fireEvent.blur(heap());
-    fireEvent.click(within(dialog).getByRole("radio", { name: "Global" }));
-    expect(heap()).toHaveValue("2048");
-    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Apply" })));
-    expect(settingsSet).toHaveBeenCalledExactlyOnceWith("project", "build.javacHeapMb", "4096");
-  });
-
   it("applies a whole-number code insight file size limit from Editor General", async () => {
     const dialog = await openDialog("editor.general");
     const limit = within(dialog).getByLabelText("Maximum file size for code insight");
@@ -208,82 +163,6 @@ describe("Settings dialog", () => {
     expect(settingsSet).toHaveBeenLastCalledWith("global", "editor.encodings.nativeToAscii", "false");
   });
 
-  it("edits CMake profiles in project settings and persists them on Apply", async () => {
-    useProject.setState({ project: { root: "/project" } as never });
-    const dialog = await openDialog("build.cmake");
-    expect(within(dialog).getByRole("option", { name: "Debug" })).toBeInTheDocument();
-    fireEvent.click(
-      within(within(dialog).getByRole("toolbar", { name: "CMake profile actions" })).getByRole("button", {
-        name: "Add",
-      }),
-    );
-    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Release" } });
-    fireEvent.change(within(dialog).getByLabelText("Build type"), { target: { value: "Release" } });
-    fireEvent.change(within(dialog).getByLabelText("Generator"), { target: { value: "Ninja" } });
-    fireEvent.change(within(dialog).getByLabelText("Build options"), { target: { value: "-j 8" } });
-    expect(settingsSet).not.toHaveBeenCalled();
-    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Apply" })));
-    const write = settingsSet.mock.calls.find((c) => c[1] === "cmake.profiles")!;
-    expect(write[0]).toBe("project");
-    expect(JSON.parse(write[2])).toEqual([
-      expect.objectContaining({ name: "Debug", buildType: "Debug" }),
-      expect.objectContaining({ name: "Release", buildType: "Release", generator: "Ninja", buildArgs: ["-j", "8"] }),
-    ]);
-  });
-
-  it("finds Gradle JVM and applies project Gradle settings", async () => {
-    useProject.setState({ project: { root: "/project" } as never });
-    const dialog = await openDialog("build.gradle");
-    fireEvent.change(within(dialog).getByLabelText("Search settings"), { target: { value: "Gradle JVM" } });
-    expect(within(dialog).getByRole("tree", { name: "Settings pages" }).textContent).toContain("Gradle");
-    expect(within(dialog).getByLabelText("Gradle JVM")).toBeInTheDocument();
-    await act(async () => stage("build.gradle", "project", "languages.java.gradle.jvm", "/jdk21"));
-    await act(async () => stage("build.gradle", "project", "languages.java.gradle.distribution", "local"));
-    expect(within(dialog).getByPlaceholderText("Gradle installation directory")).toBeInTheDocument();
-    await act(async () => stage("build.gradle", "project", "languages.java.gradle.home", "/gradle"));
-    await act(async () => stage("build.gradle", "project", "languages.java.gradle.userHome", "/gradle-cache"));
-    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Apply" })));
-    expect(settingsSet.mock.calls).toEqual(
-      expect.arrayContaining([
-        ["project", "languages.java.gradle.jvm", '"/jdk21"'],
-        ["project", "languages.java.gradle.distribution", '"local"'],
-        ["project", "languages.java.gradle.home", '"/gradle"'],
-        ["project", "languages.java.gradle.userHome", '"/gradle-cache"'],
-      ]),
-    );
-  });
-
-  it("persists Maven toolchains and profiles in project settings", async () => {
-    useProject.setState({ project: { root: "/project" } as never });
-    const dialog = await openDialog("build.maven");
-    fireEvent.change(within(dialog).getByLabelText("Toolchains file"), {
-      target: { value: "config files/toolchains.xml" },
-    });
-    fireEvent.change(within(dialog).getByLabelText("Active profiles"), { target: { value: "a, b,!c" } });
-    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Apply" })));
-    expect(settingsSet.mock.calls).toEqual(
-      expect.arrayContaining([
-        ["project", "languages.java.maven.toolchains", '"config files/toolchains.xml"'],
-        ["project", "languages.java.maven.activeProfiles", '"a, b,!c"'],
-      ]),
-    );
-  });
-
-  it("finds the Maven active profiles setting", async () => {
-    useProject.setState({ project: { root: "/project" } as never });
-    const dialog = await openDialog("build.maven");
-    fireEvent.change(within(dialog).getByLabelText("Search settings"), { target: { value: "Active profiles" } });
-    expect(within(dialog).getByLabelText("Active profiles")).toBeInTheDocument();
-  });
-
-  it("finds the Maven toolchains setting", async () => {
-    useProject.setState({ project: { root: "/project" } as never });
-    const dialog = await openDialog("build.maven");
-    // "Toolchains" alone names the Build › Toolchains page.
-    fireEvent.change(within(dialog).getByLabelText("Search settings"), { target: { value: "Toolchains file" } });
-    expect(within(dialog).getByLabelText("Toolchains file")).toBeInTheDocument();
-  });
-
   it("selects the page a search names over pages that mention it", async () => {
     const dialog = await openDialog("appearance");
     fireEvent.change(within(dialog).getByLabelText("Search settings"), { target: { value: "Font" } });
@@ -333,52 +212,6 @@ describe("Settings dialog", () => {
     expect(settingsGet).toHaveBeenCalled();
     expect(useProject.getState().settings?.editor?.softWrap).toBe(false);
     expect(within(dialog).getByRole("button", { name: "Apply" })).toBeDisabled();
-  });
-
-  it("keeps Ruff safe fixes on save separate from formatting", async () => {
-    useProject.setState({ project: { root: "/project" } as never });
-    const dialog = await openDialog("python.ruff");
-    const format = within(dialog).getByRole("checkbox", { name: "Format on save" });
-    const fix = within(dialog).getByRole("checkbox", { name: "Fix safe lint issues on save" });
-    expect(format).not.toBeChecked();
-    expect(fix).not.toBeChecked();
-    expect(within(dialog).getByText(/ruff check --fix-only/)).toBeInTheDocument();
-    fireEvent.click(fix);
-    expect(format).not.toBeChecked();
-    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Apply" })));
-    expect(settingsSet).toHaveBeenCalledExactlyOnceWith("project", "languages.ruff.fixOnSave", "true");
-  });
-
-  it("notes on both pages that a selected Black wins when Ruff is selected too", async () => {
-    useProject.setState({ project: { root: "/project" } as never });
-    useProject.setState({
-      settings: setAt(setAt(current, "languages.ruff.prefer", true), "languages.black.prefer", true),
-    });
-    // The Ruff page names Black as the winner and the way out.
-    const ruff = await openDialog("python.ruff");
-    expect(within(ruff).getByRole("note")).toHaveTextContent(
-      /Black is selected on its page too\. When both are selected, Black formats Python; switch Black's formatting provider back to Automatic/,
-    );
-    // The Black page states the same outcome without the switch instruction.
-    cleanup();
-    const black = await openDialog("python.black");
-    expect(within(black).getByRole("note")).toHaveTextContent(
-      /Black is selected here and Ruff is selected on its page too\. When both are selected, Black formats Python\./,
-    );
-  });
-
-  it("shows no overlap note while only one of the tools is selected", async () => {
-    useProject.setState({ project: { root: "/project" } as never });
-    useProject.setState({ settings: setAt(current, "languages.ruff.prefer", true) });
-    const ruff = await openDialog("python.ruff");
-    expect(within(ruff).queryByRole("note")).not.toBeInTheDocument();
-    // An unrelated formatter page never grows the note, even with both Python tools selected.
-    useProject.setState({
-      settings: setAt(setAt(current, "languages.ruff.prefer", true), "languages.black.prefer", true),
-    });
-    cleanup();
-    const prettier = await openDialog("languages.prettier");
-    expect(within(prettier).queryByRole("note")).not.toBeInTheDocument();
   });
 
   it("offers Ruff safe fixes as a distinct before-commit modification", async () => {
@@ -671,100 +504,6 @@ describe("Settings dialog", () => {
     expect(useKeymap.getState().overrides).toEqual({ "t.dup": ["Ctrl+Alt+Shift+Meta+F9"] });
   });
 
-  describe("toolchain settings with a project open", () => {
-    let global: Settings;
-    beforeEach(() => {
-      // Global layer: -Xmx1g; the project overrides it with -Xmx4g.
-      global = setAt(structuredClone(DEFAULT_SETTINGS) as Settings, "languages.java.jdtlsVmArgs", "-Xmx1g");
-      current = setAt(global, "languages.java.jdtlsVmArgs", "-Xmx4g");
-      settingsGetGlobal.mockImplementation(async () => global);
-      useProject.setState({
-        settings: current,
-        project: { root: "/p", name: "p", settings: current } as never,
-      });
-    });
-
-    it("edit the project first; Global shows and writes the global layer", async () => {
-      const dialog = await openDialog("languages.java");
-      expect(within(dialog).getByRole("radio", { name: "This project" })).toHaveAttribute("aria-checked", "true");
-      expect(within(dialog).getByLabelText("JVM options")).toHaveValue("-Xmx4g");
-
-      fireEvent.click(within(dialog).getByRole("radio", { name: "Global" }));
-      expect(within(dialog).getByLabelText("JVM options")).toHaveValue("-Xmx1g");
-      expect(within(dialog).getByText(/used by new projects/)).toBeInTheDocument();
-
-      fireEvent.change(within(dialog).getByLabelText("JVM options"), { target: { value: "-Xmx2g" } });
-      await act(async () => {
-        fireEvent.click(within(dialog).getByRole("button", { name: "Apply" }));
-      });
-      expect(settingsSet.mock.calls).toEqual([["global", "languages.java.jdtlsVmArgs", '"-Xmx2g"']]);
-    });
-
-    it("stages shared JDT LS in the project and writes it on Apply", async () => {
-      const dialog = await openDialog("languages.java");
-      fireEvent.click(within(dialog).getByRole("radio", { name: "This project" }));
-      const checkbox = within(dialog).getByRole("checkbox", { name: "Share JDT LS across builds" });
-      expect(checkbox).not.toBeChecked();
-      fireEvent.click(checkbox);
-      expect(checkbox).toBeChecked();
-      expect(settingsSet).not.toHaveBeenCalled();
-      await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Apply" })));
-      expect(settingsSet.mock.calls).toEqual([["project", "languages.java.jdtlsShared", "true"]]);
-    });
-
-    it("keeps the global shared JDT LS preference separate from the project's override", async () => {
-      global = setAt(global, "languages.java.jdtlsShared", true);
-      current = setAt(global, "languages.java.jdtlsShared", false);
-      useProject.setState({ settings: current });
-      const dialog = await openDialog("languages.java");
-      fireEvent.click(within(dialog).getByRole("radio", { name: "This project" }));
-      expect(within(dialog).getByRole("checkbox", { name: "Share JDT LS across builds" })).not.toBeChecked();
-      fireEvent.click(within(dialog).getByRole("radio", { name: "Global" }));
-      const checkbox = within(dialog).getByRole("checkbox", { name: "Share JDT LS across builds" });
-      expect(checkbox).toBeChecked();
-      fireEvent.click(checkbox);
-      await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Apply" })));
-      expect(settingsSet.mock.calls).toEqual([["global", "languages.java.jdtlsShared", "false"]]);
-    });
-
-    it("discards a shared JDT LS toggle on Cancel", async () => {
-      const dialog = await openDialog("languages.java");
-      fireEvent.click(within(dialog).getByRole("radio", { name: "This project" }));
-      fireEvent.click(within(dialog).getByRole("checkbox", { name: "Share JDT LS across builds" }));
-      fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-      expect(settingsSet).not.toHaveBeenCalled();
-      expect(current.languages?.java?.jdtlsShared).toBe(false);
-    });
-
-    it("disables shared JDT LS only in a native Workspace's project scope", async () => {
-      useProject.setState((s) => ({
-        project: { ...s.project!, workspace: { version: 1, name: "Workspace", projects: ["/p/member"] } },
-      }));
-      const dialog = await openDialog("languages.java");
-      fireEvent.click(within(dialog).getByRole("radio", { name: "This project" }));
-      expect(within(dialog).getByRole("checkbox", { name: "Share JDT LS across builds" })).toBeDisabled();
-      expect(within(dialog).getByText(/Open a workspace member as a project/)).toBeInTheDocument();
-      fireEvent.click(within(dialog).getByRole("radio", { name: "Global" }));
-      const checkbox = within(dialog).getByRole("checkbox", { name: "Share JDT LS across builds" });
-      expect(checkbox).toBeEnabled();
-      fireEvent.click(checkbox);
-      await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Apply" })));
-      expect(settingsSet.mock.calls).toEqual([["global", "languages.java.jdtlsShared", "true"]]);
-    });
-
-    it("Settings for New Projects edits the global layer on every page", async () => {
-      render(<SettingsDialog />);
-      await act(async () => {
-        await executeAction("file.newProjectsSettings");
-      });
-      const dialog = screen.getByRole("dialog", { name: "Settings for New Projects" });
-      expect(within(dialog).queryByRole("radiogroup", { name: "Settings scope" })).toBeNull();
-      expect(within(dialog).getByLabelText("JVM options")).toHaveValue("-Xmx1g");
-      expect(within(dialog).getByLabelText("Language server JDK")).toBeInTheDocument();
-      expect(within(dialog).getByText(/used by new projects/)).toBeInTheDocument();
-    });
-  });
-
   it("keeps object settings stable when child keys are staged (HTTP Proxy)", async () => {
     const seen: Array<{ mode: string; host: string }> = [];
     function Probe() {
@@ -968,21 +707,21 @@ describe("Settings dialog", () => {
 
   it("matches translated Project Structure labels and clears the filter for a direct navigation", async () => {
     try {
-      await act(async () => setLocale("zh"));
+      await act(async () => setLocale("pt"));
       useProject.setState({ project: { name: "demo", root: "/project" } as never });
       render(<ProjectStructureDialog />);
       await act(async () => executeAction("file.projectStructure"));
 
-      const nav = screen.getByRole("navigation", { name: "项目结构分区" });
-      const search = within(nav).getByRole("textbox", { name: "搜索设置" });
-      fireEvent.change(search, { target: { value: "测试输出路径" } });
-      expect(within(nav).getByRole("button", { name: "模块" })).toHaveAttribute("aria-current", "page");
-      expect(screen.getByRole("tab", { name: "路径" })).toHaveAttribute("aria-selected", "true");
-      expect(screen.getByLabelText("测试输出路径").closest("[data-search-match]")).toBeInTheDocument();
+      const nav = screen.getByRole("navigation", { name: "Seções da Estrutura do projeto" });
+      const search = within(nav).getByRole("textbox", { name: "Pesquisar configurações" });
+      fireEvent.change(search, { target: { value: "Caminho de saída de testes" } });
+      expect(within(nav).getByRole("button", { name: "Módulos" })).toHaveAttribute("aria-current", "page");
+      expect(screen.getByRole("tab", { name: "Caminhos" })).toHaveAttribute("aria-selected", "true");
+      expect(screen.getByLabelText("Caminho de saída de testes").closest("[data-search-match]")).toBeInTheDocument();
 
       await act(async () => executeAction("file.projectStructure", "project"));
       expect(search).toHaveValue("");
-      expect(within(nav).getByRole("button", { name: "项目" })).toHaveAttribute("aria-current", "page");
+      expect(within(nav).getByRole("button", { name: "Projeto" })).toHaveAttribute("aria-current", "page");
     } finally {
       await act(async () => setLocale("en"));
     }
@@ -1123,26 +862,13 @@ describe("native Settings window background", () => {
 });
 
 describe("Open Settings in a separate window (#3797)", () => {
-  it("a phone opens Settings in its own page even when separate windows are enabled", async () => {
-    const native = vi.spyOn(commands, "windowOpenSettings").mockResolvedValue({ status: "ok", data: null });
-    setMachineRoute(() => null);
-    try {
-      await act(async () => executeAction("file.settings"));
-      expect(native).not.toHaveBeenCalled();
-      expect(useSettingsDialog.getState().open).toBe(true);
-    } finally {
-      setMachineRoute(null);
-      native.mockRestore();
-    }
-  });
-
   // Action, its argument, the page it shows, Settings for New Projects.
   const actions: Array<[string, string | undefined, string | null, boolean]> = [
     ["file.settings", undefined, null, false],
     ["file.settings", "editor.inlayHints", "editor.inlayHints", false],
     ["settings.keymap", undefined, "keymap", false],
     ["settings.appearance", undefined, "appearance", false],
-    ["file.newProjectsSettings", undefined, "languages.java", true],
+    ["file.newProjectsSettings", undefined, "appearance", true],
   ];
 
   it.each(actions)("off: %s %s opens the in-page dialog, with no new window", async (id, arg, page, newProjects) => {
@@ -1198,18 +924,6 @@ describe("Open Settings in a separate window (#3797)", () => {
     await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Apply" })));
     expect(settingsSet).toHaveBeenCalledWith("global", "appearance.settingsInSeparateWindow", "true");
   });
-});
-
-it("uses the attached primary name for run-target paths", async () => {
-  useProject.setState({ project: { name: "primary", displayName: "primary, other", root: "/primary" } as never });
-  await openDialog("build.runTargets");
-  fireEvent.click(
-    within(screen.getByRole("toolbar", { name: "Run targets actions" })).getByRole("button", { name: "Add" }),
-  );
-  expect(screen.getByPlaceholderText("~/primary")).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Type" }));
-  fireEvent.click(screen.getByRole("option", { name: "Docker" }));
-  expect(screen.getByPlaceholderText("/workspaces/primary")).toBeInTheDocument();
 });
 
 it("uses the primary name for module labels and artifact defaults", async () => {

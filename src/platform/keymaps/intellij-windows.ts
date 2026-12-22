@@ -228,7 +228,6 @@ export const intellijWindows: Record<string, string[]> = {
   "code.fillParagraph": [],
   "code.convertIndentsToSpaces": [],
   "code.convertIndentsToTabs": [],
-  "code.escapeEntities": [],
   "code.unwrap": ["Ctrl+Shift+Delete"],
   "code.foldSelection": ["Ctrl+."],
   "editor.toggleColumnSelection": ["Alt+Shift+Insert"],
@@ -367,7 +366,6 @@ export const intellijWindows: Record<string, string[]> = {
   "run.debug": ["Shift+F9"],
   "run.runContext": ["Ctrl+Shift+F10"],
   // In HTML editors (keyWhen) Run opens the browser; listed later, so it wins over run.runContext.
-  "web.openInBrowser": ["Ctrl+Shift+F10"],
   "run.debugContext": [],
   "run.stop": ["Ctrl+F2"],
   "workbench.stopBackgroundProcesses": ["Ctrl+Shift+F2"],
@@ -400,10 +398,6 @@ export const intellijWindows: Record<string, string[]> = {
   "debug.toggleTemporaryBreakpoint": ["Ctrl+Alt+Shift+F8"],
   "debug.attachToProcess": ["Ctrl+Alt+F5"],
   "debug.setValue": ["F2"],
-  "debug.markObject": ["F11"],
-  "debug.moveWatchUp": ["Alt+Shift+Up"],
-  "debug.moveWatchDown": ["Alt+Shift+Down"],
-  "debug.jumpToTypeSource": ["Shift+F4"],
   "debug.jumpToSource": jumpToSource,
   "debug.evaluate": ["Alt+F8"],
   "debug.quickEvaluate": ["Ctrl+Alt+F8", "Alt+Button1"],
@@ -436,7 +430,6 @@ export const intellijWindows: Record<string, string[]> = {
   "vcs.annotate": [],
   "vcs.localHistory": [],
   "localHistory.recentChanges": ["Alt+Shift+C"],
-  "localHistory.showSelectionHistory": [],
   // Run Anything (⌃⌃) and View › Quick Switch Scheme… (⌃`)
   "runAnything.show": ["Ctrl Ctrl"],
   "view.quickSwitchScheme": ["Ctrl+`"],
@@ -479,7 +472,6 @@ export const intellijWindows: Record<string, string[]> = {
   // Compare Directories (DirDiffMenu): Enter opens the selected file's diff; the table takes Undo.
   "diff.dirs.synchronizeAll": ["Ctrl+Enter"],
   "diff.dirs.showDiff": ["Ctrl+D"],
-  "analysis.duplicates.showDiff": ["Ctrl+D"],
   // After Show Diff: Ctrl+D is Compare With… in the project view.
   "project.compareWith": ["Ctrl+D"],
   "diff.compareFileWithEditor": [],
@@ -500,7 +492,6 @@ export const intellijWindows: Record<string, string[]> = {
   "image.actualSize": ["Ctrl+/"],
   "image.fitToWindow": [],
   "image.toggleChessboard": [],
-  "image.toggleGrid": [],
   "image.copyImage": [],
   "image.showColorPicker": [],
   "markdown.editorOnly": [],
@@ -536,7 +527,6 @@ export const intellijWindows: Record<string, string[]> = {
   "db.nextPage": ["Ctrl+Alt+Down"],
   "db.lastPage": [],
   "db.addRow": ["Alt+Insert"],
-  "db.duplicateRows": ["Ctrl+D"],
   "db.deleteRows": ["Ctrl+Y", "Alt+Delete"],
   "db.restoreRows": [],
   // Revert Selected takes ⌥⌘Z while the selected rows have changes; Revert (everything) otherwise.

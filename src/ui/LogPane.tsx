@@ -273,7 +273,7 @@ function LogStream(
                 data-index={item.index}
                 ref={virtualizer.measureElement}
                 className={styles.row}
-                style={{ top: item.start }}
+                style={{ transform: `translateY(${item.start}px)` }}
               >
                 <LogLineRow line={line} levelColors={levelColors} />
               </div>

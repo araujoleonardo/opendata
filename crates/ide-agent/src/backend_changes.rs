@@ -6,8 +6,8 @@
 //! What the Git path does in [`crate::worktree`] is mirrored here.
 
 use crate::model::AgentChange;
-use crate::worktree::{self, CheckoutSnapshot, Entry, PutBack, Stamp, TurnSnapshot, TurnStart};
-use ide_core::{CancellationToken, IdeError, IdeResult, IpcPath};
+use crate::worktree::{self, CheckoutSnapshot, Entry, PutBack, Stamp, TurnStart};
+use ide_core::{IdeError, IdeResult, IpcPath};
 use ide_vcs::{Backend, ChangeKind, FileStatus, Repo};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -273,7 +273,7 @@ pub(crate) fn task_start(wc: &dyn Backend) -> IdeResult<CheckoutSnapshot> {
     let untracked = untracked(&files);
     let mut before = stamped(files);
     before.extend(missing.into_iter().map(|rel| (format!("{MISSING}{rel}"), None)));
-    Ok(CheckoutSnapshot { base: Some(wc.root().to_path_buf()), before, untracked })
+    Ok(CheckoutSnapshot { before, untracked })
 }
 
 /// The content of `path` as committed; `None` when it isn't (new, or unversioned).
@@ -457,41 +457,6 @@ pub(crate) fn base_text(
     Ok(then.map(|entry| worktree::decode(path, &entry.bytes)))
 }
 
-/// Pre-task content of `path` for recorded-change inspection in a non-Git working copy: returns
-/// only the saved baseline copy when present (never fails on expired/missing checkpoints).
-pub(crate) fn before_text(
-    wc: &dyn Backend,
-    path: &Path,
-    before: &BTreeMap<String, Stamp>,
-    saved: Option<&Path>,
-) -> IdeResult<Option<String>> {
-    let abs = worktree::normalize_lexical(path);
-    let rel = worktree::rel_in(wc.root(), &abs)?;
-    if matches!(before.get(&rel), Some(Some(_))) {
-        return Ok(saved
-            .and_then(|dir| worktree::saved_copy(dir, &rel))
-            .filter(|entry| !entry.is_link())
-            .map(|entry| worktree::decode(&abs, &entry.bytes)));
-    }
-    Ok(None)
-}
-
-/// Checks whether a pre-task saved copy exists for each `rel` in a non-Git working copy.
-pub(crate) fn before_availability(
-    rel_paths: &[String],
-    before: &BTreeMap<String, Stamp>,
-    saved: Option<&Path>,
-) -> BTreeMap<String, bool> {
-    rel_paths
-        .iter()
-        .map(|rel| {
-            let has =
-                matches!(before.get(rel), Some(Some(_))) && saved.is_some_and(|dir| worktree::has_saved_copy(dir, rel));
-            (rel.clone(), has)
-        })
-        .collect()
-}
-
 /// Adds to the task's baseline the files a turn changed that it has no copy of yet, as the turn
 /// found them: what to add to `before`, the copies saved in `into`.
 pub(crate) fn keep_task_start(
@@ -554,47 +519,15 @@ pub(crate) fn keep_task_start(
     Ok(out)
 }
 
-/// Captures one working-copy status pass for both task baseline and turn start.
-pub(crate) fn capture_turn_snapshot(wc: &dyn Backend, cancel: Option<&CancellationToken>) -> IdeResult<TurnSnapshot> {
-    if cancel.is_some_and(CancellationToken::is_cancelled) {
-        return Err(IdeError::cancelled());
-    }
+/// Records the working copy as a turn starts, with copies of its changed files in `dir`.
+pub(crate) fn start_turn(wc: &dyn Backend, dir: &Path) -> IdeResult<TurnStart> {
     let (files, missing) = read_status(wc)?;
     let untracked = untracked(&files);
     let linked = linked(wc.root(), &files);
     let before = stamped(files);
-    let mut baseline_before = before.clone();
-    baseline_before.extend(missing.iter().map(|rel| (format!("{MISSING}{rel}"), None)));
-    Ok(TurnSnapshot {
-        head: None,
-        heads: BTreeMap::new(),
-        snapshot: CheckoutSnapshot { base: Some(wc.root().to_path_buf()), before, untracked },
-        missing,
-        linked,
-        baseline_before,
-    })
-}
-
-/// Records the working copy as a turn starts, with copies of its changed files in `dir`.
-pub(crate) fn start_turn(wc: &dyn Backend, dir: &Path, cancel: Option<&CancellationToken>) -> IdeResult<TurnStart> {
-    let snap = capture_turn_snapshot(wc, cancel)?;
-    let (saved, links) = worktree::save_checkpoint_copies_cancellable(
-        wc.root(),
-        &snap.snapshot.before,
-        &snap.snapshot.untracked,
-        dir,
-        worktree::turn_copy_name,
-        cancel,
-    )?;
-    Ok(TurnStart {
-        before: snap.snapshot.before,
-        saved,
-        links,
-        missing: snap.missing,
-        linked: snap.linked,
-        stamped: true,
-        ..Default::default()
-    })
+    let (saved, links) =
+        worktree::save_checkpoint_copies(wc.root(), &before, &untracked, dir, worktree::turn_copy_name)?;
+    Ok(TurnStart { before, saved, links, missing, linked, stamped: true, ..Default::default() })
 }
 
 /// The files that changed since the turn `start` began.
@@ -641,9 +574,7 @@ pub(crate) fn turn_changes(
     dir: &Path,
     changed: &BTreeSet<String>,
 ) -> IdeResult<Vec<AgentChange>> {
-    let new = new_here(&statuses_by_file(wc)?, &start.before);
-    let existed = |rel: &str| start.before.get(rel).is_some_and(|stamp| stamp.is_some()) || !new.contains(rel);
-    let mut out = worktree::compare_turn(wc.root(), changed, turn_reader(wc, start, dir)?, existed);
+    let mut out = worktree::compare_turn(wc.root(), changed, turn_reader(wc, start, dir)?);
     // A folder copied or moved there has no content to compare: it is one row, as in the whole
     // task's list.
     for status in status_files(wc)? {

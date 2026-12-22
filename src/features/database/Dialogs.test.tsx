@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { DataSource } from "@/platform/ipc";
+import { IpcError, type DataSource } from "@/platform/ipc";
 
 const backend = vi.hoisted(() => ({
   save: vi.fn(),
@@ -24,7 +24,7 @@ vi.mock("@/platform/ipc", async (importOriginal) => {
   };
 });
 import { DatabaseDialogs } from "./Dialogs";
-import { useDatabase } from "./store";
+import { useDatabase, withConnection } from "./store";
 
 const ok = <T,>(data: T) => ({ status: "ok" as const, data });
 const mysql: DataSource = { id: "my", name: "MySQL", driver: "mysql", user: "manage" };
@@ -74,6 +74,36 @@ describe("connect-time secret prompts", () => {
     await waitFor(() => expect(resolve).toHaveBeenCalledWith(true));
     expect(backend.save).not.toHaveBeenCalled();
     expect(backend.password).toHaveBeenCalledWith("my", "secret", true);
+  });
+
+  it("shows a failed password save and lets the user connect for the session", async () => {
+    backend.password.mockResolvedValueOnce({
+      status: "error",
+      error: { kind: "unavailable", message: "No credential store" },
+    });
+    const resolve = ask("password", { ...mysql, savePassword: true });
+    const input = screen.getByLabelText("Password:");
+    fireEvent.change(input, { target: { value: "fixture" } });
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not save the password.");
+    expect(resolve).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Save password" }));
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    await waitFor(() => expect(resolve).toHaveBeenCalledWith(true));
+    expect(backend.password).toHaveBeenLastCalledWith("my", "fixture", false);
+  });
+
+  it("retries the interrupted connection after changing Save password", async () => {
+    useDatabase.setState({ sources: [mysql], dialog: null });
+    render(<DatabaseDialogs />);
+    const op = vi.fn().mockRejectedValueOnce(new IpcError({ kind: "permissionDenied", message: "Password required" }));
+    op.mockResolvedValue("connected");
+    const pending = withConnection("my", op);
+    await screen.findByRole("dialog");
+    answer("fixture");
+    await expect(pending).resolves.toBe("connected");
+    expect(op).toHaveBeenCalledTimes(2);
   });
 
   it("turns on the SSH tunnel's Save password of the data source's own SSH settings", async () => {

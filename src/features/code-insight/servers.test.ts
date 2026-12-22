@@ -172,10 +172,9 @@ describe("server status", () => {
     }
   });
 
-  it("clears servers and cancels pending busy timers on project switch, close, and remote loss", async () => {
+  it("clears servers and cancels pending busy timers on project switch and close", async () => {
     vi.useFakeTimers();
     try {
-      const { useRemote } = await import("@/platform/remote");
       const proj = (root: string) => ({ name: root, root, trusted: true, isGit: false, settings: {} }) as never;
       useProject.setState({ project: proj("/a") });
       dispose = installServerEvents();
@@ -189,24 +188,6 @@ describe("server status", () => {
       expect(useServers.getState().servers.size).toBe(0);
       vi.advanceTimersByTime(BUSY_SHOW_DELAY_MS * 2);
       expect(useServers.getState().servers.size).toBe(0);
-
-      // Remote disconnect must also drop remote servers and cancel pending timers even when root stays the same.
-      const session = {
-        host: "Ubuntu",
-        root: "/srv/app",
-        os: "linux",
-        target: { kind: "ssh" as const, config: "s1" },
-        commands: [],
-      };
-      useProject.setState({ project: proj("/srv/app") });
-      useRemote.setState({ session, lost: null });
-      emitLocalIdeEvent({ type: "languageServer", server: id, name: "java-analyzer", status: "ready", message: null });
-      emitLocalIdeEvent({ type: "languageServer", server: id, name: "java-analyzer", status: "busy", message: null });
-      useRemote.setState({ lost: session.host });
-      expect(useServers.getState().servers.size).toBe(0);
-      vi.advanceTimersByTime(BUSY_SHOW_DELAY_MS * 2);
-      expect(useServers.getState().servers.size).toBe(0);
-      useRemote.setState({ session: null, lost: null });
     } finally {
       vi.useRealTimers();
     }

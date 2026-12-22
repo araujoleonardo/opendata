@@ -71,7 +71,11 @@ beforeEach(async () => {
     runningProcesses: vi.fn(async () => []),
     onSaveFailed: vi.fn(),
   };
-  useProject.setState({ project: { root: "/project", name: "project" }, lightEdit: false, settings: {} } as never);
+  useProject.setState({
+    project: { root: "/project", name: "project" },
+    lightEdit: false,
+    settings: {},
+  } as never);
   setContext("projectOpen", true);
   dispose.push(installCloseGuard(deps), registerShellActions(), () => clearContext("projectOpen"));
   await vi.waitFor(() => expect(native.close).toBeDefined());
@@ -112,29 +116,7 @@ it.each([1, 2])("keeps the project open when the unsaved-changes prompt is cance
   expect(useProject.getState().project?.root).toBe("/project");
 });
 
-it("ignores a phone close for a project this window no longer shows", async () => {
-  await executeAction("file.closeProject", "/other");
-  expect(deps.saveAll).not.toHaveBeenCalled();
-  expect(ipc.commands.closeProject).not.toHaveBeenCalled();
-});
-
-it("saves on a confirmed phone close and keeps the project open if saving fails", async () => {
-  context(1);
-  dirty = [7];
-  const error = new Error("disk full");
-  vi.mocked(deps.saveAll).mockRejectedValueOnce(error);
-  await executeAction("file.closeProject", "/project");
-  expect(deps.onSaveFailed).toHaveBeenCalledWith(error);
-  expect(ipc.commands.closeProject).not.toHaveBeenCalled();
-  vi.mocked(deps.saveAll).mockImplementationOnce(async () => {
-    dirty = [];
-  });
-  await executeAction("file.closeProject", "/project");
-  expect(deps.ask).not.toHaveBeenCalled();
-  expect(ipc.commands.closeProject).toHaveBeenCalledOnce();
-});
-
-it("still checks unsaved documents when a phone keeps the project open", async () => {
+it("still checks unsaved documents when another window keeps the project open", async () => {
   dirty = [7];
   deps.projectShared = async () => true;
   await closeProjectAction();

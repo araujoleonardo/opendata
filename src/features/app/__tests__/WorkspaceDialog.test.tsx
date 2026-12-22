@@ -8,31 +8,31 @@ import { useProject } from "@/platform/project";
 import { MessagesHost } from "@/workbench/messages";
 import { WorkspaceDialogHost, showWorkspaceDialog } from "../WorkspaceDialog";
 import { openProjectWithPolicy } from "../windows";
-import { openRemoteProject } from "@/workbench/projectWindow";
 
 vi.mock("../windows", () => ({ openProjectWithPolicy: vi.fn(async () => {}) }));
-const remote = vi.hoisted(() => ({ session: null as null | { target: { kind: "ssh"; config: string } } }));
-vi.mock("@/platform/remote", () => ({ isRemoteWindow: () => !!remote.session, useRemote: { getState: () => remote } }));
-vi.mock("@/workbench/projectWindow", () => ({ openRemoteProject: vi.fn(async () => true) }));
-// The folder chooser of the host the window's commands run on (the remote machine in a remote window).
-vi.mock("@/platform/choosePath", () => ({ choosePaths: vi.fn(async () => []), choosePath: vi.fn(async () => null) }));
+vi.mock("@/platform/choosePath", () => ({
+  choosePaths: vi.fn(async () => []),
+  choosePath: vi.fn(async () => null),
+}));
 
 beforeEach(() => {
   vi.restoreAllMocks();
   vi.mocked(openProjectWithPolicy).mockClear();
-  vi.mocked(openRemoteProject).mockClear();
-  remote.session = null;
   vi.mocked(choosePaths).mockReset();
   vi.spyOn(commands, "projectTrustStatus").mockResolvedValue({
     status: "ok",
     data: { root: "/work", trusted: true, decided: true },
   });
-  vi.spyOn(commands, "scaffoldFreeName").mockImplementation(async (_location, base) => ({ status: "ok", data: base }));
+  vi.spyOn(commands, "fsFreeName").mockImplementation(async (_location, base) => ({ status: "ok", data: base }));
   useProject.setState({ project: null, settings: null, lightEdit: false });
 });
 
 const created = (root: string) => ({ status: "ok" as const, data: root });
-const discovered = (path: string, root: string) => ({ path, root, relative_path: path.slice(root.length + 1) });
+const discovered = (path: string, root: string) => ({
+  path,
+  root,
+  relative_path: path.slice(root.length + 1),
+});
 
 it.each(["create", "manage"] as const)(
   "merges folder selections and adds only checked projects in %s mode",
@@ -86,7 +86,11 @@ it.each(["create", "manage"] as const)(
     fireEvent.click(screen.getByRole("checkbox", { name: "group/backend" }));
     fireEvent.click(screen.getByRole("button", { name: "Add Selected" }));
     expect(screen.getAllByRole("listitem")).toHaveLength(4);
-    fireEvent.click(screen.getByRole("button", { name: mode === "create" ? /^Create$/ : /^Apply$/ }));
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: mode === "create" ? /^Create$/ : /^Apply$/,
+      }),
+    );
     const included = ["/work/one/linked", "/work/empty", "/work/one/direct", "/work/one/frontend"];
     await waitFor(() =>
       mode === "create"
@@ -101,7 +105,11 @@ it("adds direct and empty folders without a checklist and retains an entry-limit
   vi.mocked(choosePaths).mockResolvedValue(["/work/direct", "/work/empty"]);
   vi.spyOn(commands, "workspaceDiscoverProjects").mockResolvedValue({
     status: "ok",
-    data: { direct: ["/work/direct", "/work/empty"], projects: [], truncated: true },
+    data: {
+      direct: ["/work/direct", "/work/empty"],
+      projects: [],
+      truncated: true,
+    },
   });
   showWorkspaceDialog("create");
   render(<WorkspaceDialogHost />);
@@ -115,7 +123,11 @@ it("returns from the checklist without adding unchecked projects", async () => {
   vi.mocked(choosePaths).mockResolvedValue(["/work"]);
   vi.spyOn(commands, "workspaceDiscoverProjects").mockResolvedValue({
     status: "ok",
-    data: { direct: [], projects: [discovered("/work/app", "/work")], truncated: false },
+    data: {
+      direct: [],
+      projects: [discovered("/work/app", "/work")],
+      truncated: false,
+    },
   });
   showWorkspaceDialog("create");
   render(<WorkspaceDialogHost />);
@@ -143,7 +155,14 @@ it("cancels scanning on the window's host on close and ignores late results (#90
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(cancel).toHaveBeenCalledWith(scan.mock.calls[0]![0]);
   await act(async () =>
-    finish({ status: "ok", data: { direct: [], projects: [discovered("/work/app", "/work")], truncated: false } }),
+    finish({
+      status: "ok",
+      data: {
+        direct: [],
+        projects: [discovered("/work/app", "/work")],
+        truncated: false,
+      },
+    }),
   );
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
@@ -162,8 +181,12 @@ it("creates a workspace from the pending project field without an extra Add clic
   const save = vi.spyOn(commands, "workspaceCreate").mockResolvedValue(created("/work/full"));
   showWorkspaceDialog("create");
   render(<WorkspaceDialogHost />);
-  fireEvent.change(screen.getByLabelText("Workspace location"), { target: { value: "/work/full" } });
-  fireEvent.change(screen.getByLabelText("Project folder path"), { target: { value: "/work/frontend" } });
+  fireEvent.change(screen.getByLabelText("Workspace location"), {
+    target: { value: "/work/full" },
+  });
+  fireEvent.change(screen.getByLabelText("Project folder path"), {
+    target: { value: "/work/frontend" },
+  });
   fireEvent.click(screen.getByRole("button", { name: /^Create$/ }));
   await waitFor(() => expect(save).toHaveBeenCalledWith("/work/full", "Workspace", ["/work/frontend"], false));
   expect(openProjectWithPolicy).toHaveBeenCalledWith("/work/full");
@@ -172,32 +195,24 @@ it("creates a workspace from the pending project field without an extra Add clic
 
 it("uses the shared opening policy after creation from an already open project", async () => {
   useProject.setState({
-    project: { root: "/work/frontend", name: "frontend", trusted: true, isGit: false, settings: {} },
+    project: {
+      root: "/work/frontend",
+      name: "frontend",
+      trusted: true,
+      isGit: false,
+      settings: {},
+    },
     settings: { general: { openProjectIn: "ask" } },
   } as never);
   vi.spyOn(commands, "workspaceCreate").mockResolvedValue(created("/work/full"));
   showWorkspaceDialog("create");
   render(<WorkspaceDialogHost />);
-  fireEvent.change(screen.getByLabelText("Workspace location"), { target: { value: "/work/full" } });
+  fireEvent.change(screen.getByLabelText("Workspace location"), {
+    target: { value: "/work/full" },
+  });
   fireEvent.click(screen.getByRole("button", { name: /^Create$/ }));
   await waitFor(() => expect(openProjectWithPolicy).toHaveBeenCalledWith("/work/full"));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-});
-
-it("opens a workspace created in a remote window on that window's host (#9085)", async () => {
-  remote.session = { target: { kind: "ssh", config: "box" } };
-  useProject.setState({
-    project: { root: "/srv/app", name: "app", trusted: true, isGit: false, settings: {} },
-    settings: {},
-  } as never);
-  vi.spyOn(commands, "workspaceCreate").mockResolvedValue(created("/srv/workspace"));
-  showWorkspaceDialog("create");
-  render(<WorkspaceDialogHost />);
-  expect(screen.getByLabelText("Workspace location")).toHaveValue("/srv/workspace");
-  fireEvent.click(screen.getByRole("button", { name: /^Create$/ }));
-  await waitFor(() => expect(openRemoteProject).toHaveBeenCalledWith({ kind: "ssh", config: "box" }, "/srv/workspace"));
-  expect(commands.workspaceCreate).toHaveBeenCalledWith("/srv/workspace", "Workspace", ["/srv/app"], false);
-  expect(openProjectWithPolicy).not.toHaveBeenCalled();
 });
 
 it("retains the form and linked folders when saving fails", async () => {
@@ -207,8 +222,12 @@ it("retains the form and linked folders when saving fails", async () => {
   } as never);
   showWorkspaceDialog("create");
   render(<WorkspaceDialogHost />);
-  fireEvent.change(screen.getByLabelText("Workspace location"), { target: { value: "/work/full" } });
-  fireEvent.change(screen.getByLabelText("Project folder path"), { target: { value: "/work/missing" } });
+  fireEvent.change(screen.getByLabelText("Workspace location"), {
+    target: { value: "/work/full" },
+  });
+  fireEvent.change(screen.getByLabelText("Project folder path"), {
+    target: { value: "/work/missing" },
+  });
   fireEvent.click(screen.getByRole("button", { name: /^Create$/ }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Folder does not exist");
   expect(screen.getByLabelText("Project folder path")).toHaveValue("/work/missing");
@@ -236,7 +255,9 @@ it.each(["restricted", "cancelled"])("retains Manage Workspace when project trus
   try {
     showWorkspaceDialog("manage");
     render(<WorkspaceDialogHost />);
-    fireEvent.change(screen.getByLabelText("Project folder path"), { target: { value: "/work/restricted" } });
+    fireEvent.change(screen.getByLabelText("Project folder path"), {
+      target: { value: "/work/restricted" },
+    });
     fireEvent.click(screen.getByRole("button", { name: /^Apply$/ }));
     await waitFor(() => expect(screen.getByRole("button", { name: /^Apply$/ })).toBeEnabled());
     expect(update).not.toHaveBeenCalled();
@@ -252,56 +273,13 @@ it.each(["restricted", "cancelled"])("retains Manage Workspace when project trus
   }
 });
 
-it("asks about trust for each project before creating the workspace", async () => {
-  const create = vi.spyOn(commands, "workspaceCreate").mockResolvedValue(created("/work/full"));
-  const trust = vi.fn(async (_path: string) => {
-    expect(create).not.toHaveBeenCalled();
-    return true;
-  });
-  const dispose = provideProjectTrustPrompt(trust);
-  try {
-    showWorkspaceDialog("create");
-    render(<WorkspaceDialogHost />);
-    fireEvent.change(screen.getByLabelText("Workspace location"), { target: { value: "/work/full" } });
-    fireEvent.change(screen.getByLabelText("Project folder path"), { target: { value: "/work/frontend" } });
-    fireEvent.click(screen.getByRole("button", { name: "Add" }));
-    fireEvent.change(screen.getByLabelText("Project folder path"), { target: { value: "/work/backend" } });
-    fireEvent.click(screen.getByRole("button", { name: "Create" }));
-    await waitFor(() => expect(openProjectWithPolicy).toHaveBeenCalledWith("/work/full"));
-  } finally {
-    dispose();
-  }
-  expect(trust.mock.calls.map(([path]) => path)).toEqual(["/work/frontend", "/work/backend"]);
-});
-
-it.each(["restricted", "cancelled"])("keeps the New Workspace form when project trust is %s", async (decision) => {
-  vi.mocked(commands.projectTrustStatus).mockResolvedValue({
-    status: "ok",
-    data: { root: "/work/restricted", trusted: false, decided: true },
-  });
-  const create = vi.spyOn(commands, "workspaceCreate").mockResolvedValue(created("/work/full"));
-  const dispose = provideProjectTrustPrompt(async () => decision !== "cancelled");
-  try {
-    showWorkspaceDialog("create");
-    render(<WorkspaceDialogHost />);
-    fireEvent.change(screen.getByLabelText("Workspace location"), { target: { value: "/work/full" } });
-    fireEvent.change(screen.getByLabelText("Project folder path"), { target: { value: "/work/restricted" } });
-    fireEvent.click(screen.getByRole("button", { name: "Create" }));
-    await waitFor(() => expect(screen.getByLabelText("Workspace location")).toHaveFocus());
-  } finally {
-    dispose();
-  }
-  expect(create).not.toHaveBeenCalled();
-  expect(openProjectWithPolicy).not.toHaveBeenCalled();
-  if (decision === "restricted")
-    expect(screen.getByRole("alert")).toHaveTextContent("Cannot attach /work/restricted because it is restricted.");
-  else expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-  expect(screen.getByLabelText("Project folder path")).toHaveValue("/work/restricted");
-});
-
 const existing = (open = false, projects = ["/work/storefront", "/work/billing"]) => ({
   status: "ok" as const,
-  data: { root: "/work/shop", workspace: { version: 1, name: "Shop", projects }, open },
+  data: {
+    root: "/work/shop",
+    workspace: { version: 1, name: "Shop", projects },
+    open,
+  },
 });
 
 /** New Workspace filled in for a folder that already has one, with Create pressed. */
@@ -313,10 +291,16 @@ async function createOverExisting() {
       <MessagesHost />
     </>,
   );
-  fireEvent.change(screen.getByLabelText("Workspace name"), { target: { value: "Mine" } });
-  fireEvent.change(screen.getByLabelText("Workspace location"), { target: { value: "/work/shop" } });
+  fireEvent.change(screen.getByLabelText("Workspace name"), {
+    target: { value: "Mine" },
+  });
+  fireEvent.change(screen.getByLabelText("Workspace location"), {
+    target: { value: "/work/shop" },
+  });
   for (const path of ["/work/storefront", "/work/notifications"]) {
-    fireEvent.change(screen.getByLabelText("Project folder path"), { target: { value: path } });
+    fireEvent.change(screen.getByLabelText("Project folder path"), {
+      target: { value: path },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
   }
   fireEvent.click(screen.getByRole("button", { name: "Create" }));
@@ -335,15 +319,19 @@ it("opens the workspace that is already at the location", async () => {
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 });
 
-it("replaces the existing workspace without asking about trust again", async () => {
+it("replaces the existing workspace after confirming trust for the projects it gains", async () => {
   const create = vi
     .spyOn(commands, "workspaceCreate")
     .mockResolvedValueOnce(existing())
     .mockResolvedValueOnce(created("/work/shop"));
-  const trust = vi.fn(async (..._args: unknown[]) => true);
+  const trust = vi.fn(async () => true);
   const dispose = provideProjectTrustPrompt(trust);
   try {
-    fireEvent.click(within(await createOverExisting()).getByRole("button", { name: "Replace" }));
+    fireEvent.click(
+      within(await createOverExisting()).getByRole("button", {
+        name: "Replace",
+      }),
+    );
     await waitFor(() => expect(openProjectWithPolicy).toHaveBeenCalledWith("/work/shop"));
   } finally {
     dispose();
@@ -353,7 +341,20 @@ it("replaces the existing workspace without asking about trust again", async () 
     ["/work/shop", "Mine", projects, false],
     ["/work/shop", "Mine", projects, true],
   ]);
-  expect(trust.mock.calls).toEqual(projects.map((path) => [path, "current", false]));
+  expect(trust).toHaveBeenCalledTimes(1);
+  expect(trust).toHaveBeenCalledWith("/work/notifications", "current", false);
+});
+
+it("keeps the existing workspace when a project it would gain is restricted", async () => {
+  const create = vi.spyOn(commands, "workspaceCreate").mockResolvedValue(existing());
+  vi.mocked(commands.projectTrustStatus).mockResolvedValue({
+    status: "ok",
+    data: { root: "/work/notifications", trusted: false, decided: true },
+  });
+  fireEvent.click(within(await createOverExisting()).getByRole("button", { name: "Replace" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Cannot attach /work/notifications");
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(openProjectWithPolicy).not.toHaveBeenCalled();
 });
 
 it("reaches all choices by keyboard and returns to the location on Escape", async () => {
@@ -387,9 +388,10 @@ it("returns to the filled form when the question is cancelled", async () => {
 
 it.each(["focused", "current"] as const)("shows the window of an open workspace (%s)", async (kind) => {
   vi.spyOn(commands, "workspaceCreate").mockResolvedValue(existing(true, []));
-  const show = vi
-    .spyOn(commands, "windowOpenProject")
-    .mockResolvedValue({ status: "ok", data: kind === "focused" ? { kind, label: "project-2" } : { kind } });
+  const show = vi.spyOn(commands, "windowOpenProject").mockResolvedValue({
+    status: "ok",
+    data: kind === "focused" ? { kind, label: "project-2" } : { kind },
+  });
   const question = await createOverExisting();
   expect(question).toHaveTextContent('/work/shop already contains the workspace "Shop". It has no projects.');
   expect(question).toHaveTextContent("It is open in a window. To change its projects, use Manage Workspace there.");
@@ -409,12 +411,18 @@ it("counts the projects of the existing workspace it does not name", async () =>
 
 it("proposes a free folder next to the project and keeps a location typed meanwhile", async () => {
   useProject.setState({
-    project: { root: "/work/frontend", name: "frontend", trusted: true, isGit: false, settings: {} },
+    project: {
+      root: "/work/frontend",
+      name: "frontend",
+      trusted: true,
+      isGit: false,
+      settings: {},
+    },
     settings: {},
   } as never);
   let answer!: (result: { status: "ok"; data: string }) => void;
   const free = vi
-    .mocked(commands.scaffoldFreeName)
+    .mocked(commands.fsFreeName)
     .mockResolvedValueOnce({ status: "ok", data: "workspace1" })
     .mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
   showWorkspaceDialog("create");
@@ -424,7 +432,9 @@ it("proposes a free folder next to the project and keeps a location typed meanwh
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
   act(() => showWorkspaceDialog("create"));
-  fireEvent.change(screen.getByLabelText("Workspace location"), { target: { value: "/work/mine" } });
+  fireEvent.change(screen.getByLabelText("Workspace location"), {
+    target: { value: "/work/mine" },
+  });
   await act(async () => answer({ status: "ok", data: "workspace1" }));
   expect(screen.getByLabelText("Workspace location")).toHaveValue("/work/mine");
 });

@@ -1,7 +1,7 @@
-//! Data Source › SSH/SSL › Test SSH Tunnel against an in-process SSH server: the SSH login and
-//! the SSH host reaching the database host and port, with no database login.
+//! Data source SSH forwarding through an in-process SSH server. The tunnel check verifies
+//! the SSH login and TCP reachability. The PostgreSQL fixture also exercises queries.
 
-use ide_core::error::ErrorKind;
+use ide_core::{CancellationToken, IdeResult, error::ErrorKind};
 use ide_db::{DataSource, DbDriver, DbManager, DbSsh, DbSshAuth};
 use ide_ssh::{SshFiles, SshManager};
 use std::sync::Arc;
@@ -93,4 +93,26 @@ async fn a_source_without_a_tunnel_has_nothing_to_test() {
     source.ssh.as_mut().unwrap().enabled = false;
     let err = env.db.test_tunnel(&source, None).await.unwrap_err();
     assert_eq!(err.kind, ErrorKind::InvalidInput, "{err:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires a disposable PostgreSQL on OPENIDEA_TEST_SSH_POSTGRES_PORT, with trust auth for postgres"]
+async fn queries_postgres_through_the_ssh_tunnel() -> IdeResult<()> {
+    let env = env().await;
+    let port =
+        std::env::var("OPENIDEA_TEST_SSH_POSTGRES_PORT").expect("PostgreSQL port").parse().expect("numeric port");
+    let source = DataSource { user: "postgres".into(), database: "postgres".into(), ..env.source(port) };
+    env.db.save_sources(vec![source]).await?;
+    env.db.set_ssh_secret("pg", Some("secret".into()), false).await?;
+
+    let cancel = CancellationToken::new();
+    let query = "SELECT current_database(), 42";
+    let unknown = env.db.execute("pg", query, 1, &cancel).await.unwrap_err();
+    assert!(unknown.message.contains("Unknown SSH host key"), "{unknown:?}");
+    env.db.trust_ssh_host("pg").await?;
+    assert_eq!(env.db.execute("pg", query, 1, &cancel).await?.rows, [[Some("postgres".into()), Some("42".into())]]);
+    env.db.disconnect("pg").await;
+    assert_eq!(env.db.execute("pg", "SELECT 43", 1, &cancel).await?.rows, [[Some("43".into())]]);
+    env.db.disconnect("pg").await;
+    Ok(())
 }

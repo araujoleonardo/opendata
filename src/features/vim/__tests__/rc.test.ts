@@ -5,7 +5,7 @@ import { IDEA_ACTIONS } from "@/platform/ideaActions";
 import { readSourcedFiles } from "../rcFile";
 
 const RC = `
-" OpenIDEA vimrc
+" OpenData vimrc
 set textwidth=100 nopcre
 set ideajoin surround
 let mapleader = " "
@@ -187,7 +187,7 @@ describe("ideavimrc parsing", () => {
 });
 
 describe(":action ids", () => {
-  it("maps IdeaVim ids to OpenIDEA ids and passes our own ids through", () => {
+  it("maps IdeaVim ids to OpenData ids and passes our own ids through", () => {
     expect(resolveActionId("GotoDeclaration")).toBe("navigate.declaration");
     expect(resolveActionId("ReformatCode")).toBe("code.reformat");
     expect(resolveActionId("FindInPath")).toBe("find.inPath");
@@ -213,7 +213,6 @@ describe(":action ids", () => {
   it("targets actions that exist", () => {
     const known = new Set([
       ...Object.values(PRESETS).flatMap((k) => Object.keys(k)),
-      "console.clearAll",
       "editor.closeAllTabs",
       "code.cutLineBackward",
       "editor.disableStickyLinesForLanguage",
@@ -236,13 +235,6 @@ describe(":action ids", () => {
       "project.copyRelativePath",
       "project.copySourceRootPath",
       "view.showBytecode",
-      "bookmarks.bookmarkOpenTabs",
-      "db.tableColorMappingOff",
-      "db.tableColorMappingSequential",
-      "db.tableColorMappingDiverging",
-      "db.tableColorMappingEachColumn",
-      "db.tableColorMappingWholeTable",
-      "db.toggleColorBooleanColumns",
     ]);
     const missing = Object.entries(IDEA_ACTIONS).filter(([, id]) => !known.has(id));
     expect(missing).toEqual([]);

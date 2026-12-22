@@ -99,8 +99,8 @@ async fn completion_model_has_foreign_keys() -> IdeResult<()> {
     for stmt in [
         "CREATE TABLE orders (id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES users(id), status TEXT DEFAULT 'new')",
         // Implicit reference to the primary key; composite key.
-        "CREATE TABLE notes (user_id INTEGER REFERENCES users ON DELETE CASCADE, a INT, b INT, \
-         FOREIGN KEY (a, b) REFERENCES pairs (x, y) ON UPDATE SET NULL)",
+        "CREATE TABLE notes (user_id INTEGER REFERENCES users, a INT, b INT, \
+         FOREIGN KEY (a, b) REFERENCES pairs (x, y))",
         "CREATE TABLE pairs (x INT, y INT, PRIMARY KEY (x, y))",
     ] {
         db.execute("s1", stmt, 1, &c).await?;
@@ -128,11 +128,6 @@ async fn completion_model_has_foreign_keys() -> IdeResult<()> {
     let keys: Vec<_> =
         d.foreign_keys.iter().map(|k| (k.columns.join(","), k.ref_table.as_str(), k.ref_columns.join(","))).collect();
     assert_eq!(keys, vec![("a,b".into(), "pairs", "x,y".into()), ("user_id".into(), "users", "id".into())]);
-    // SQLite's keys have no name; their actions are read.
-    use ide_db::DbReferentialAction::{Cascade, NoAction, SetNull};
-    let actions: Vec<_> = d.foreign_keys.iter().map(|k| (k.name.as_deref(), k.on_delete, k.on_update)).collect();
-    assert_eq!(actions, vec![(None, Some(NoAction), Some(SetNull)), (None, Some(Cascade), Some(NoAction))]);
-    assert!(m.foreign_keys.iter().all(|k| k.name.is_none() && k.on_delete.is_none()));
     Ok(())
 }
 
@@ -230,6 +225,37 @@ async fn pages_sorts_filters_and_edits_in_a_transaction() -> IdeResult<()> {
     assert!(err.is_err());
     let count = db.execute("s1", "SELECT count(*) FROM users", 10, &c).await?;
     assert_eq!(count.rows[0][0].as_deref(), Some("3"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn concurrent_grid_change_rolls_back_the_batch() -> IdeResult<()> {
+    let (_tmp, db) = setup().await;
+    let c = CancellationToken::new();
+    let page = db.table_page("s1", "main", "users", Some("id = 1"), &[], 0, 10, &c).await?;
+    let cell = |col: usize| CellValue {
+        column: page.result.columns[col].name.clone(),
+        value: page.result.rows[0][col].clone(),
+    };
+    db.execute("s1", "UPDATE users SET note = 'from another editor' WHERE id = 1", 0, &c).await?;
+    let err = db
+        .apply_edits(
+            "s1",
+            "main",
+            "users",
+            &[
+                DbRowEdit::Insert { values: vec![CellValue { column: "name".into(), value: Some("draft".into()) }] },
+                DbRowEdit::Update {
+                    key: vec![cell(0), cell(2)],
+                    values: vec![CellValue { column: "note".into(), value: Some("stale draft".into()) }],
+                },
+            ],
+        )
+        .await
+        .unwrap_err();
+    assert!(err.message.contains("expected to change 1 row, changed 0"), "{err}");
+    let rows = db.execute("s1", "SELECT note FROM users WHERE id = 1 OR name = 'draft'", 10, &c).await?.rows;
+    assert_eq!(rows, [[Some("from another editor".into())]]);
     Ok(())
 }
 

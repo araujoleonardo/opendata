@@ -1,12 +1,11 @@
 import { useEffect, useState } from "react";
 import type { AiModel, AiService, AiProtocol, AiSelection } from "@/bindings";
 import { tx } from "@/platform/i18n";
-import { Button, Checkbox, Dialog, EmptyState, IconButton, Input, SearchField, Select, T } from "@/ui";
+import { Button, Checkbox, Dialog, EditableCombo, IconButton, Input, SearchField, Select, T } from "@/ui";
 import { useSettingsPageFocus } from "@/workbench/contributions";
 import { confirm } from "@/workbench/messages";
 import { modelServices, protocolLabels, useModelServices } from "@/workbench/modelServices";
 import { AgentMasterDetailShell, MasterRow, masterStyles as master } from "./AgentMasterDetail";
-import { agentsFor } from "./agentProtocols";
 import { tauriCommands } from "./registry";
 import { newService, parseNewApi, presets, validEndpoint } from "./servicePresets";
 import styles from "./ModelServicesPage.module.css";
@@ -14,8 +13,6 @@ import styles from "./ModelServicesPage.module.css";
 const protocols = Object.entries(protocolLabels).map(([value, label]) => ({
   value: value as AiProtocol,
   label,
-  detail: agentsFor(value as AiProtocol),
-  verbatimDetail: true,
 }));
 function hasName(services: AiService[], name: string) {
   return services.some((s) => s.name.trim().toLowerCase() === name.trim().toLowerCase());
@@ -62,7 +59,10 @@ function AddService({
           <Select
             aria-label="Preset"
             value={preset}
-            options={Object.entries(presets).map(([value, p]) => ({ value, label: p.brand }))}
+            options={Object.entries(presets).map(([value, p]) => ({
+              value,
+              label: p.brand,
+            }))}
             onChange={(value) => {
               setPreset(value);
               setText("");
@@ -130,16 +130,6 @@ export function ModelServicesPage() {
       () => {},
     );
   }, [field.available]);
-  if (field.unsupported)
-    return (
-      <EmptyState>
-        {field.unsupported === "desktop" ? (
-          <T>Update OpenIDEA on the paired computer to manage providers.</T>
-        ) : (
-          <T>Update the remote OpenIDEA server to manage providers.</T>
-        )}
-      </EmptyState>
-    );
   if (field.error)
     return (
       <p role="alert">
@@ -177,7 +167,11 @@ export function ModelServicesPage() {
       return;
     const next = { ...bindings };
     for (const [id] of linked) delete next[id];
-    field.set({ ...data, services: services.filter((s) => s.id !== service.id), bindings: next });
+    field.set({
+      ...data,
+      services: services.filter((s) => s.id !== service.id),
+      bindings: next,
+    });
   };
   return (
     <>
@@ -227,7 +221,10 @@ export function ModelServicesPage() {
               selections={linked.flatMap(([, s]) => (s ? [s] : []))}
               saving={field.saving}
               update={(value) =>
-                field.set({ ...data, services: services.map((s) => (s.id === current.id ? value : s)) })
+                field.set({
+                  ...data,
+                  services: services.map((s) => (s.id === current.id ? value : s)),
+                })
               }
               remove={() => void remove(current)}
               duplicate={() =>
@@ -289,7 +286,6 @@ function ServiceEditor({
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [ids, setIds] = useState<string[]>([]);
-  const [selected, setSelected] = useState<string[]>([]);
   const [input, setInput] = useState("");
   const [query, setQuery] = useState("");
   const { name, protocol, baseUrl, models, hasKey, apiKey } = service;
@@ -300,30 +296,6 @@ function ServiceEditor({
   const ready = !disabled && valid && !needsKey;
   const id = input.trim();
   const canAdd = !!id && !/[{}]/.test(id) && !models.some((m) => m.id === id && m.protocol === protocol);
-  // The Model ID field also narrows a long fetched list.
-  const filter = id.toLowerCase();
-  const available = ids.filter(
-    (modelId) =>
-      !models.some((m) => m.id === modelId && m.protocol === protocol) && modelId.toLowerCase().includes(filter),
-  );
-  const allSelected = available.length > 0 && available.every((modelId) => selected.includes(modelId));
-  const count = selected.length;
-  const toggleAll = () => setSelected(allSelected ? [] : available);
-  const addSelected = () => {
-    const next = [...models];
-    for (const modelId of selected) {
-      if (!next.some((m) => m.id === modelId && m.protocol === protocol))
-        next.push({ id: modelId, enabled: true, protocol });
-    }
-    patch({ models: next });
-    setSelected([]);
-    setInput("");
-  };
-  const addSingle = () => {
-    patch({ models: [...models, { id, enabled: true, protocol }] });
-    setInput("");
-    setQuery("");
-  };
   const patch = (changes: Partial<AiService>) => {
     if (!changes.models && changes.name === undefined) {
       setIds([]);
@@ -353,7 +325,6 @@ function ServiceEditor({
       } else {
         const result = await modelServices.test(service);
         setIds(result);
-        setSelected([]);
         setStatus(tx`Connected. Models found: ${result.length}`);
       }
     } catch {
@@ -412,7 +383,7 @@ function ServiceEditor({
         />
         {baseUrl && !valid && (
           <span role="alert" className={styles.hint}>
-            <T>Use HTTPS or local/LAN HTTP. Omit credentials, query and fragment.</T>
+            <T>Use HTTPS or local HTTP. Omit credentials, query and fragment.</T>
           </span>
         )}
         <label htmlFor="service-key">
@@ -499,49 +470,28 @@ function ServiceEditor({
             {busy ? "Testing…" : "Test Connection"}
           </Button>
         </div>
-        {available.length > 0 && (
-          <div className={styles.available}>
-            <div className={styles.availableHeader}>
-              <span className={styles.hint}>
-                <T>Select models to add</T>
-              </span>
-              <Button size="small" variant="ghost" disabled={disabled} onClick={toggleAll}>
-                {allSelected ? tx("Clear") : tx("Select All")}
-              </Button>
-            </div>
-            <div className={styles.availableList} role="list">
-              {available.map((modelId) => (
-                <Checkbox
-                  key={modelId}
-                  checked={selected.includes(modelId)}
-                  disabled={disabled}
-                  onChange={(checked) =>
-                    setSelected(checked ? [...selected, modelId] : selected.filter((s) => s !== modelId))
-                  }
-                  label={
-                    <span className={styles.modelId} title={modelId}>
-                      {modelId}
-                    </span>
-                  }
-                />
-              ))}
-            </div>
-            <Button variant="primary" disabled={disabled || selected.length === 0} onClick={addSelected}>
-              {tx`Add selected (${count})`}
-            </Button>
-          </div>
-        )}
         <div className={styles.line}>
-          <Input
+          <EditableCombo
             aria-label="Model ID"
-            mono
-            disabled={disabled}
-            value={input}
             placeholder="Enter a model ID or select a listed model"
-            invalid={!!id && !canAdd}
-            onChange={(e) => setInput(e.target.value)}
+            liveEdit
+            value={input}
+            disabled={disabled}
+            onChange={setInput}
+            options={ids.map((value) => ({
+              value,
+              label: value,
+              verbatim: true,
+            }))}
           />
-          <Button disabled={disabled || !canAdd} onClick={addSingle}>
+          <Button
+            disabled={disabled || !canAdd}
+            onClick={() => {
+              patch({ models: [...models, { id, enabled: true, protocol }] });
+              setInput("");
+              setQuery("");
+            }}
+          >
             Add model
           </Button>
         </div>
@@ -557,7 +507,9 @@ function ServiceEditor({
             (s) => s.protocol === m.protocol && (s.model === m.id || Object.values(s.overrides).includes(m.id)),
           );
           const edit = (changes: Partial<AiModel>) =>
-            patch({ models: models.map((other) => (other === m ? { ...m, ...changes } : other)) });
+            patch({
+              models: models.map((other) => (other === m ? { ...m, ...changes } : other)),
+            });
           return (
             <div className={styles.model} key={m.protocol + ":" + m.id}>
               <Checkbox

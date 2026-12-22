@@ -9,7 +9,6 @@ import type {
   AgentTokens,
   AgentUsage,
 } from "@/bindings";
-import { hostSupports } from "@/platform/hostCommands";
 import { call, commands } from "@/platform/ipc";
 import { useTx } from "@/platform/i18n";
 import { reducedMotion } from "@/platform/motion";
@@ -176,10 +175,9 @@ function SessionInfoDetails({
   const info = useAgents((s) => (reportKey ? s.limitInfo.get(reportKey) : undefined));
   const requestKey = limitKey(task.provider, task.id, task.model);
   const [completed, setCompleted] = useState<string>();
-  const canRead = refreshLimits && hostSupports("agent_refresh_usage_limits");
-  const readingLimits = canRead && completed !== requestKey;
+  const readingLimits = refreshLimits && completed !== requestKey;
   useEffect(() => {
-    if (!canRead) return;
+    if (!refreshLimits) return;
     // Take one snapshot when opening or changing model. A report arriving later
     // must not cause another request, even if its reset time already passed.
     const state = useAgents.getState();
@@ -197,7 +195,7 @@ function SessionInfoDetails({
     return () => {
       current = false;
     };
-  }, [canRead, requestKey, task.id, task.provider]);
+  }, [refreshLimits, requestKey, task.id, task.provider]);
 
   const canQueryBreakdown = Boolean(usage && task.capabilities?.contextUsage && task.status !== "archived");
   const [report, setReport] = useState<AgentContextUsage | null>(null);

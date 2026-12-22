@@ -5,21 +5,13 @@
  */
 import { writeClipboardText } from "@/platform/clipboard";
 import { noteCopySource } from "@/platform/clipboardSource";
-import type { Terminal, IDecoration, IDisposable, ILink, ILinkHandler, IMarker } from "@xterm/xterm";
+import type { Terminal, IDisposable, ILink, ILinkHandler, IMarker } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { ImageAddon } from "@xterm/addon-image";
 import { SearchAddon, type ISearchOptions } from "@xterm/addon-search";
 import screenCss from "./sessionScreen.css?inline";
 import { Channel } from "@tauri-apps/api/core";
-import {
-  call,
-  callDesktop,
-  commands,
-  isTauri,
-  type TerminalAttach,
-  type TerminalId,
-  type TerminalSessionInfo,
-} from "@/platform/ipc";
+import { call, callDesktop, commands, isTauri, type TerminalAttach, type TerminalId } from "@/platform/ipc";
 import { openExternalUrl } from "@/platform/openUrl";
 import { tx } from "@/platform/i18n";
 import {
@@ -54,12 +46,9 @@ import { ownTerminalInput } from "./imeInput";
 import { resolvePath, type TerminalLink } from "./links";
 import { parseShellCommand } from "@/platform/commandLine";
 import { useProject } from "@/platform/project";
-import { commandSession } from "@/platform/hostCommands";
-import { hostOs, useRemote } from "@/platform/remote";
 import { usePlatform } from "@/platform/platformInfo";
 import { workflowSettings, type TerminalSettingsValid } from "@/platform/workflowSettings";
 import { editorPrefs } from "@/platform/editorSettings";
-import { playTone } from "@/platform/sound";
 import type { CompletionInfo } from "./completion";
 import { osc52Text } from "./osc52";
 import {
@@ -158,8 +147,7 @@ export interface SessionOptions {
     onExit?: (status: number | null, closed: boolean) => void;
     /**
      * The spawn opened the PTY in the desktop process (an SSH session: `ssh_open_terminal` is
-     * a desktop command). Even in a remote window the PTY's input, resize and close then go
-     * to the desktop (#9993), not to the remote server's terminal with the same id.
+     * a desktop command). The PTY's input, resize and close then go to the desktop.
      */
     desktopPty?: boolean;
   };
@@ -179,16 +167,30 @@ export interface SessionOptions {
 const MOUSE_MODES = new Set([9, 1000, 1001, 1002, 1003, 1005, 1006, 1015, 1016]);
 /** Bracketed paste and the alternate screen: DEC private modes of a program that reads the keyboard itself. */
 const INPUT_MODES = new Set([47, 1047, 1049, 2004]);
-const CLEAR_SCROLLBACK_MARKER = "\x1b]133;OpenIDEA;ClearScrollback\x07";
+const CLEAR_SCROLLBACK_MARKER = "\x1b]133;OpenData;ClearScrollback\x07";
 /** Shell integration binds this key to clearing the command line, in emacs and vi modes alike. */
 const CLEAR_LINE_KEY = "\x1b[9999~";
-/** `OSC 133;OpenIDEA;Env;NAME=value` at each prompt: the shell's `PATH` and Python environment. */
-const ENV_MARK = "OpenIDEA;Env;";
+/** `OSC 133;OpenData;Env;NAME=value` at each prompt: the shell's `PATH` and Python environment. */
+const ENV_MARK = "OpenData;Env;";
 const REPORTED_ENV = new Set(["PATH", "VIRTUAL_ENV", "CONDA_PREFIX"]);
+
+let audio: AudioContext | null = null;
 
 /** A short beep for BEL (Settings › Terminal › Audible bell). */
 function beep() {
-  playTone({ fadeSec: 0.12, durationSec: 0.13 });
+  try {
+    audio ??= new AudioContext();
+    const osc = audio.createOscillator();
+    const gain = audio.createGain();
+    osc.frequency.value = 880;
+    gain.gain.setValueAtTime(0.08, audio.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + 0.12);
+    osc.connect(gain).connect(audio.destination);
+    osc.start();
+    osc.stop(audio.currentTime + 0.13);
+  } catch {
+    /* no audio */
+  }
 }
 
 /** The terminal font for `t`, resolved against the current editor font (also used by embedded terminals). */
@@ -276,52 +278,19 @@ export async function resolveStartCwd(cwd: string, fallbackRoot: string | undefi
   return fallbackRoot;
 }
 
-/** The parts of xterm's internal decoration service {@link removeDecorationsByReference} relies on. */
-interface DecorationService {
-  _decorations: { _array: IDecoration[]; delete(decoration: IDecoration): boolean; _flushCleanupDeleted(): void };
-  _lineCache: { _decorationsByLine: Map<number, IDecoration[]> };
+/** The part of xterm's internal decoration list used to flush pending deletions. */
+interface SortedDecorations {
+  _flushCleanupDeleted?(): void;
 }
 
 /**
- * Makes xterm find a disposed decoration by reference when its lookup by marker line misses. The list is
- * sorted by that line, but a disposed marker's line turns -1: erasing the screen (`clear`) disposes the
- * markers first, and the search addon disposes one while its decoration's deletion is still pending
- * (#8547). The missed decoration kept colouring whatever was printed on its row next (#12283).
- */
-function removeDecorationsByReference(term: Terminal) {
-  const service = (term as unknown as { _core?: { _decorationService?: Partial<DecorationService> } })._core
-    ?._decorationService;
-  const list = service?._decorations;
-  const byLine = service?._lineCache?._decorationsByLine;
-  if (!list?._flushCleanupDeleted || !list._array || !byLine) return;
-  const remove = list.delete.bind(list);
-  list.delete = (decoration) => {
-    let removed = remove(decoration);
-    // Flush each deletion while its marker still has its line.
-    list._flushCleanupDeleted();
-    const index = removed ? -1 : list._array.indexOf(decoration);
-    if (index >= 0) {
-      list._array.splice(index, 1);
-      removed = true;
-    }
-    // The row xterm filed it under can be out of date too, after lines were inserted or deleted.
-    for (const [line, row] of byLine) {
-      const at = row.indexOf(decoration);
-      if (at >= 0) row.splice(at, 1);
-      if (!row.length) byLine.delete(line);
-    }
-    return removed;
-  };
-}
-
-/**
- * What disposing a session does to its PTY: `true` ends it, `false` leaves it running (a remote
- * daemon's, reattached later), `"release"` hands it to the project's other windows when the
- * project stays open in one (a desktop and a paired phone), else ends it.
+ * What disposing a session does to its PTY: `true` ends it, `false` leaves it running,
+ * `"release"` hands it to the project's other windows when the project stays open in one,
+ * else ends it.
  */
 export type Dispose = boolean | "release";
 
-/** `desktop`: the PTY lives in the desktop process (an SSH session), not the remote server (#9993). */
+/** `desktop`: the PTY lives in the desktop process (an SSH session). */
 function endPty(id: number, how: Dispose, desktop = false) {
   if (how === "release") {
     void (desktop ? callDesktop("term_release", { id }).catch(() => {}) : commands.termRelease(id));
@@ -329,13 +298,6 @@ function endPty(id: number, how: Dispose, desktop = false) {
     void (desktop ? callDesktop("term_kill", { id }).catch(() => {}) : commands.termKill(id));
   }
 }
-
-export interface TerminalFontZoomState {
-  size: number;
-  offset: number;
-}
-
-let activeTerminalZoomIndicator: { session: TerminalSession; dismiss: () => void } | null = null;
 
 export class TerminalSession {
   readonly key: string;
@@ -345,7 +307,6 @@ export class TerminalSession {
   private readonly searchAddon = new SearchAddon({ highlightLimit: 2000 });
   private searchDecorations: ISearchOptions["decorations"] | null = null;
   private readonly searchListeners = new Set<(r: TerminalSearchResult) => void>();
-  private readonly fontZoomListeners = new Set<(zoom: TerminalFontZoomState | null) => void>();
   private selectingSearchMatch = false;
   private searchSelection = false;
   private readonly linkHighlights: LinkHighlightController;
@@ -356,7 +317,7 @@ export class TerminalSession {
   /** The shell's `PATH`, `VIRTUAL_ENV` and `CONDA_PREFIX`, as shell integration reports them. */
   private shellEnv: Record<string, string> = {};
   private opts: SessionOptions;
-  /** The PTY was spawned by the desktop process (an SSH session): its controls bypass remote routing. */
+  /** The PTY was spawned by the desktop process (an SSH session). */
   get desktopPty() {
     return this.opts.command?.desktopPty === true || this.opts.attachDesktopPty === true;
   }
@@ -472,12 +433,19 @@ export class TerminalSession {
     // Promote active search decorations to the top layer so xterm's DOM renderer
     // keeps activeMatchBackground above `.xterm-selection` when FindBar holds focus.
     const registerDecoration = this.term.registerDecoration.bind(this.term);
-    removeDecorationsByReference(this.term);
+    // xterm deletes decorations lazily from a list sorted by marker line, and the search addon disposes a
+    // decoration's marker right after the decoration: the pending entry's line turns -1, the list is no
+    // longer sorted, and the next deletion before the flush misses, so that match stays painted after
+    // the search is closed (#8547). Flush each deletion while its marker still has its line.
+    const decorations = (
+      this.term as unknown as { _core?: { _decorationService?: { _decorations?: SortedDecorations } } }
+    )._core?._decorationService?._decorations;
     this.term.registerDecoration = (options) => {
       const active = this.searchDecorations?.activeMatchBackground;
       const isActive = !!active && options.backgroundColor?.toLowerCase() === active.toLowerCase();
       const d = registerDecoration(isActive ? { ...options, layer: "top" } : options);
       if (d && isActive) d.onRender((el) => el.classList.add(ACTIVE_SEARCH_DECORATION_CLASS));
+      d?.onDispose(() => decorations?._flushCleanupDeleted?.());
       return d;
     };
     const runSearch =
@@ -638,18 +606,16 @@ export class TerminalSession {
   };
 
   private clipboardTarget = () => {
-    const remote = commandSession();
     const id = this.ptyId;
     if (id === null || this.disposed) return null;
     const generation = this.generation;
     return {
       id,
       desktopPty: this.desktopPty,
-      supported: this.desktopPty || !remote || remote.commands.includes("term_store_image"),
-      remote: !!remote,
+      supported: true,
+      remote: false,
       shell: this.snapshot.title,
-      current: () =>
-        !this.disposed && this.ptyId === id && this.generation === generation && commandSession() === remote,
+      current: () => !this.disposed && this.ptyId === id && this.generation === generation,
     };
   };
 
@@ -689,8 +655,6 @@ export class TerminalSession {
   /** Steps this terminal tab's font size by `delta` px (or resets to 0 when `delta === 0`). */
   stepFontSize(delta: number) {
     const base = fontFor(workflowSettings().terminal).size;
-    const beforeSize = this.term.options.fontSize;
-    const beforeZoom = this.fontZoom;
     if (delta === 0) {
       this.fontZoom = 0;
     } else {
@@ -702,32 +666,6 @@ export class TerminalSession {
       this.term.options.fontSize = targetSize;
       this.refit();
     }
-    if (delta === 0) {
-      this.emitFontZoom(null);
-    } else if (this.term.options.fontSize !== beforeSize || this.fontZoom !== beforeZoom) {
-      if (activeTerminalZoomIndicator && activeTerminalZoomIndicator.session !== this) {
-        activeTerminalZoomIndicator.dismiss();
-      }
-      activeTerminalZoomIndicator = { session: this, dismiss: () => this.emitFontZoom(null) };
-      this.emitFontZoom({ size: targetSize, offset: this.fontZoom });
-    }
-  }
-
-  onFontZoom(listener: (zoom: TerminalFontZoomState | null) => void): () => void {
-    this.fontZoomListeners.add(listener);
-    return () => {
-      this.fontZoomListeners.delete(listener);
-      if (this.fontZoomListeners.size === 0 && activeTerminalZoomIndicator?.session === this) {
-        activeTerminalZoomIndicator = null;
-      }
-    };
-  }
-
-  private emitFontZoom(state: TerminalFontZoomState | null) {
-    if (state === null && activeTerminalZoomIndicator?.session === this) {
-      activeTerminalZoomIndicator = null;
-    }
-    for (const listener of this.fontZoomListeners) listener(state);
   }
 
   get state(): SessionSnapshot {
@@ -931,8 +869,7 @@ export class TerminalSession {
 
   /** xterm's data event, with one IME commit's repeated emissions collapsed. */
   private fromTerminal(data: string) {
-    const text = this.ime.remaining(data);
-    if (text && this.ime.accept(text)) this.input(text);
+    if (this.ime.accept(data)) this.input(data);
   }
 
   private writePtyOutput(chunk: string) {
@@ -1038,7 +975,7 @@ export class TerminalSession {
           title: attached.session.title || "Local",
           cwd: attached.session.cwd || this.snapshot.cwd,
           appTitle: attached.session.appTitle ?? this.snapshot.appTitle,
-          // SSH tabs are the desktop PTYs a remote project can reattach.
+          // SSH tabs are the desktop PTYs.
           ssh: this.opts.attachDesktopPty,
           commandRunning: attached.session.commandRunning,
         });
@@ -1059,8 +996,7 @@ export class TerminalSession {
     this.opts.attachDesktopPty = false;
     try {
       const t = workflowSettings().terminal;
-      const [shellPath, ...shellArgs] = parseShellCommand(t.shellPath, hostOs() === "windows");
-      const interactive = !custom || !!custom.shell;
+      const [shellPath, ...shellArgs] = parseShellCommand(t.shellPath, usePlatform.getState().os === "windows");
       const shell = custom ? custom.program : shellPath;
       const args = custom ? custom.args : shellArgs;
       const cwd = await resolveStartCwd(this.opts.cwd, this.opts.fallbackRoot);
@@ -1076,8 +1012,7 @@ export class TerminalSession {
                 env: custom?.onExit ? { ...custom.env } : { ...t.env, ...custom?.env },
                 cols,
                 rows,
-                shellIntegration: interactive && t.shellIntegration,
-                useProjectSdks: interactive && t.useProjectSdks,
+                shellIntegration: (!custom || !!custom.shell) && t.shellIntegration,
               },
               channel,
             ),
@@ -1128,22 +1063,8 @@ export class TerminalSession {
   }
 
   /** Called when the backend reports the PTY exited. */
-  async exited(code: number | null) {
+  exited(code: number | null) {
     if (this.disposed) return;
-    // Desktop and server exit events share one untagged id space. A sibling may
-    // even have been removed from the tab strip before its exit arrives.
-    const id = this.ptyId;
-    const remote = useRemote.getState().session;
-    if (id !== null && remote?.commands.includes("term_list")) {
-      try {
-        const live = this.desktopPty
-          ? await callDesktop<TerminalSessionInfo[]>("term_list", {})
-          : await commands.termList();
-        if (this.disposed || this.ptyId !== id || live.some((pty) => pty.id === id)) return;
-      } catch {
-        return;
-      }
-    }
     this.ptyId = null;
     this.opts.command?.onExit?.(code, false);
     this.pendingInput = "";
@@ -1394,7 +1315,7 @@ export class TerminalSession {
   dispose(kill: Dispose = true) {
     if (this.disposed) return;
     this.disposed = true;
-    // Only the server keeps its PTYs when leaving a remote project.
+    // A desktop-spawned PTY is released, not left running without an owner.
     if (this.desktopPty && !kill) kill = "release";
     this.onDispose = kill;
     if (kill && (this.snapshot.status === "running" || this.snapshot.status === "starting"))
@@ -1410,8 +1331,6 @@ export class TerminalSession {
     // A session with an owner (`onExit`) is ended by that owner.
     if (this.ptyId !== null && !this.opts.command?.onExit) endPty(this.ptyId, kill, this.desktopPty);
     this.ptyId = null;
-    this.emitFontZoom(null);
-    this.fontZoomListeners.clear();
     this.disposables.forEach((d) => d.dispose());
     this.term.dispose();
     this.host.remove();

@@ -1,4 +1,6 @@
 //! Automatic runtime provisioning belongs to the host, not SDK discovery.
+#![allow(dead_code)]
+
 use ide_core::{CancellationToken, IdeEvent, SharedSink, TaskId};
 use ide_language::LanguageServerConfig;
 use ide_sdk::java::{jdtls_jdks, jdtls_min_java, jdtls_runtime, language_server_runtimes_dir};

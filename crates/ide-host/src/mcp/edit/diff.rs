@@ -16,6 +16,28 @@ const MIN_HUNK_LINES: usize = 2;
 /// diff is not computed: the file is reported as too large to diff.
 const MAX_EDIT_DISTANCE: usize = 2000;
 
+/// A review must contain every changed line. Large edits can be submitted as smaller patches.
+pub(super) fn review_diff(path: &str, before: &str, after: &str) -> ide_core::IdeResult<Option<String>> {
+    if before == after {
+        return Ok(None);
+    }
+    let too_large = || ide_core::IdeError::invalid("The SQL change is too large to review; submit a smaller patch");
+    if before.len().saturating_add(after.len()) > 256 * 1024 {
+        return Err(too_large());
+    }
+    let diff =
+        file_diff(&ChangedFileText { path: path.into(), before: Some(before.into()), after: Some(after.into()) })
+            .ok_or_else(too_large)?;
+    if diff.hunks.is_empty() || diff.line_count() > MAX_DIFF_LINES {
+        return Err(too_large());
+    }
+    let mut lines = diff.header;
+    for hunk in diff.hunks {
+        lines.extend(hunk.render(hunk.body.len()));
+    }
+    Ok(Some(lines.join("\n")))
+}
+
 /// One file a tool processed: the requested path, the text before and after.
 /// `None` texts are reported as unavailable, never as "nothing changed".
 pub struct ChangedFileText {

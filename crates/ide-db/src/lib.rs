@@ -12,13 +12,14 @@ mod local_settings;
 mod manual_session;
 mod route;
 mod tunnel_approval;
-pub use jdbc::{DbJdbcDriver, jdbc_driver_classes};
+pub use jdbc::{DbJdbcDriver, JdbcRuntime, LocateJdbcRuntime, jdbc_driver_classes, set_jdbc_runtime};
 pub mod conn;
+pub mod export_stream;
 pub mod history;
 mod oracle;
 pub mod plan;
-pub mod plugin;
 pub mod secrets;
+pub mod sessions;
 mod snowflake;
 pub mod source;
 pub mod split;
@@ -31,8 +32,10 @@ pub mod workspace_input;
 
 pub use catalog::{CatalogDatabase, CatalogSchema, SourceCatalog};
 pub use conn::{Held, Pool, QueryResult, ResultColumn, TruncatedCell};
+pub use export_stream::{DbExportFormat, DbExportProgress, DbExportResult, DbExportStreamOptions};
 pub use history::HistoryEntry;
 pub use plan::{PlanNode, PlanProperty};
+pub use sessions::DbActiveSession;
 pub use source::{
     DataSource, DbAuth, DbColor, DbDriver, DbDuckLake, DbDuckLakeKind, DbExternalTunnel, DbIntrospection, DbOptions,
     DbProperty, DbSchemaSelection, DbSnowflake, DbSnowflakeAuth, DbSourceFolder, DbSsh, DbSshAuth, DbSslMode, DbTxMode,
@@ -353,43 +356,6 @@ pub struct ForeignKey {
     pub ref_schema: String,
     pub ref_table: String,
     pub ref_columns: Vec<String>,
-    /// The constraint's name. Only table details read it, and SQLite's keys have none.
-    #[serde(default)]
-    #[specta(optional)]
-    pub name: Option<String>,
-    /// Only table details read the actions; `None` there means the engine doesn't report one.
-    #[serde(default)]
-    #[specta(optional)]
-    pub on_delete: Option<DbReferentialAction>,
-    #[serde(default)]
-    #[specta(optional)]
-    pub on_update: Option<DbReferentialAction>,
-}
-
-/// What a foreign key does to the referencing rows when the referenced row is deleted or updated.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub enum DbReferentialAction {
-    NoAction,
-    Restrict,
-    Cascade,
-    SetNull,
-    SetDefault,
-}
-
-impl DbReferentialAction {
-    /// PostgreSQL's `pg_constraint` letters, and the rule names of the other catalogs
-    /// (`SET NULL`, SQL Server's `SET_NULL`).
-    fn from_catalog(v: Option<&str>) -> Option<Self> {
-        match v?.trim().to_ascii_uppercase().replace('_', " ").as_str() {
-            "A" | "NO ACTION" => Some(Self::NoAction),
-            "R" | "RESTRICT" => Some(Self::Restrict),
-            "C" | "CASCADE" => Some(Self::Cascade),
-            "N" | "SET NULL" => Some(Self::SetNull),
-            "D" | "SET DEFAULT" => Some(Self::SetDefault),
-            _ => None,
-        }
-    }
 }
 
 /// The schema model SQL completion and resolution work from.
@@ -441,8 +407,6 @@ pub struct DbManager {
     local_external_tunnels: bool,
     /// App-wide SSH connections and host-key trust.
     ssh: Arc<SshManager>,
-    /// JDKs for custom JDBC drivers, asked on every connect ([`DbManager::with_jdbc_jdks`]).
-    jdbc_jdks: jdbc::JdkCandidates,
     saved_passwords: Arc<SecretStore>,
     /// Directory of the global data sources and their saved passwords ([`DbManager::with_global_sources`]).
     global: Option<(PathBuf, Arc<SecretStore>)>,
@@ -552,8 +516,7 @@ fn flag(v: &Option<String>) -> bool {
 
 /// Groups [`sql::foreign_keys`] rows into keys; a missing ref column (SQLite's
 /// implicit primary key reference) takes the referenced table's primary key.
-/// [`sql::table_foreign_keys`] rows add the actions, and `named` keeps the constraint name.
-fn group_foreign_keys(rows: Vec<Vec<Option<String>>>, tables: &[CompletionTable], named: bool) -> Vec<ForeignKey> {
+fn group_foreign_keys(rows: Vec<Vec<Option<String>>>, tables: &[CompletionTable]) -> Vec<ForeignKey> {
     let mut out: Vec<(String, ForeignKey)> = Vec::new();
     for r in rows {
         let mut it = r.into_iter();
@@ -563,23 +526,12 @@ fn group_foreign_keys(rows: Vec<Vec<Option<String>>>, tables: &[CompletionTable]
         else {
             continue;
         };
-        let (on_delete, on_update) = (next(), next());
         let ref_schema = ref_schema.unwrap_or_else(|| schema.clone());
         let same = |(c, k): &(String, ForeignKey)| *c == constraint && k.schema == schema && k.table == table;
         if !out.last().is_some_and(same) {
             out.push((
                 constraint.clone(),
-                ForeignKey {
-                    schema,
-                    table,
-                    columns: Vec::new(),
-                    ref_schema,
-                    ref_table,
-                    ref_columns: Vec::new(),
-                    name: named.then_some(constraint),
-                    on_delete: DbReferentialAction::from_catalog(on_delete.as_deref()),
-                    on_update: DbReferentialAction::from_catalog(on_update.as_deref()),
-                },
+                ForeignKey { schema, table, columns: Vec::new(), ref_schema, ref_table, ref_columns: Vec::new() },
             ));
         }
         let key = &mut out.last_mut().expect("pushed above").1;
@@ -730,23 +682,12 @@ impl DbManager {
             routes: Mutex::default(),
             local_external_tunnels: false,
             ssh,
-            jdbc_jdks: Arc::new(|| ide_sdk::java::installed_jdks().to_vec()),
             session_passwords: Mutex::default(),
             on_disk: Mutex::default(),
             sessions: Mutex::default(),
             cursors: conn::Cursors::default(),
             workspace_run: tokio::sync::Mutex::new(()),
         }
-    }
-
-    /// Which JDKs custom JDBC drivers try, best first; by default the installed ones.
-    pub fn with_jdbc_jdks(mut self, candidates: impl Fn() -> Vec<ide_sdk::java::Jdk> + Send + Sync + 'static) -> Self {
-        self.jdbc_jdks = Arc::new(candidates);
-        self
-    }
-
-    pub(crate) fn jdk_candidates(&self) -> jdbc::JdkCandidates {
-        self.jdbc_jdks.clone()
     }
 
     /// Also lists the global data sources stored in `dir` (the app data directory).
@@ -773,7 +714,7 @@ impl DbManager {
     }
 
     /// Where the saved passwords of data source `id` live: app-wide for a global one.
-    fn saved_for(&self, id: &str) -> &SecretStore {
+    fn saved_for(&self, id: &str) -> &Arc<SecretStore> {
         match &self.global {
             Some((_, store)) if self.sources().is_ok_and(|sources| sources.iter().any(|s| s.id == id && s.global)) => {
                 store
@@ -832,11 +773,8 @@ impl DbManager {
         for source in &sources {
             source.validate_duck_lake()?;
         }
-        if sources.iter().any(|s| s.global && s.plugin_owner.is_some()) {
-            return Err(IdeError::invalid("plugin-owned data sources must stay project-scoped"));
-        }
         let old = {
-            let _guard = plugin::EDIT.lock();
+            let _guard = source::EDIT.lock();
             let old = self.sources().unwrap_or_default();
             for source in sources.iter_mut().filter(|s| s.driver == DbDriver::Jdbc && s.duck_lake.is_none()) {
                 // Retain the credential scope even when URL-only settings supplied the old authenticator.
@@ -910,7 +848,7 @@ impl DbManager {
 
     /// Updates one scope of a source's visibility against its latest saved rules.
     pub fn save_source_visibility(&self, id: &str, available: &[String], change: DbVisibilityChange) -> IdeResult<()> {
-        let _guard = plugin::EDIT.lock();
+        let _guard = source::EDIT.lock();
         let mut sources = source::load(&self.root)?;
         let scoped_global = self.global.as_ref().filter(|_| !sources.iter().any(|source| source.id == id));
         if let Some((dir, _)) = scoped_global {
@@ -973,8 +911,8 @@ impl DbManager {
             return reject_duck_lake_password(password.as_deref());
         }
         let (store, key) = match source.as_ref() {
-            Some(source) => (self.store_of(source), self.password_key(source)),
-            None => (&self.saved_passwords, id.to_owned()),
+            Some(source) => (Arc::clone(self.store_of(source)), self.password_key(source)),
+            None => (Arc::clone(&self.saved_passwords), id.to_owned()),
         };
         self.remember(store, key, password, save).await
     }
@@ -991,10 +929,19 @@ impl DbManager {
             let save = self.ssh.config(&c).map(|c| c.save_secret).unwrap_or(save);
             return self.ssh.set_secret(&c, secret, save);
         }
-        self.remember(self.saved_for(id), secrets::ssh_key(id), secret, save).await
+        match self.remember(Arc::clone(self.saved_for(id)), secrets::ssh_key(id), secret, save).await {
+            Err(e) if e.kind == ErrorKind::Unavailable => Ok(()),
+            result => result,
+        }
     }
 
-    async fn remember(&self, store: &SecretStore, key: String, secret: Option<String>, save: bool) -> IdeResult<()> {
+    async fn remember(
+        &self,
+        store: Arc<SecretStore>,
+        key: String,
+        secret: Option<String>,
+        save: bool,
+    ) -> IdeResult<()> {
         match &secret {
             Some(p) => {
                 self.session_passwords.lock().insert(key.clone(), p.clone());
@@ -1003,18 +950,18 @@ impl DbManager {
                 self.session_passwords.lock().remove(&key);
             }
         }
-        let result = match (secret, save) {
-            (Some(p), true) => store.set(&key, &p),
+        tokio::task::spawn_blocking(move || match (secret, save) {
+            (Some(p), true) => store.set(&key, &p).map_err(|e| {
+                tracing::warn!("could not save the password: {}", e.message);
+                IdeError::unavailable(format!("The credential was kept for this session only. {}", e.message))
+            }),
             _ => {
                 store.delete(&key);
                 Ok(())
             }
-        };
-        if let Err(e) = result {
-            // The session copy still works; the user is asked again next time.
-            tracing::warn!("could not save the password: {}", e.message);
-        }
-        Ok(())
+        })
+        .await
+        .map_err(|e| IdeError::internal(e.to_string()))?
     }
 
     async fn secret(&self, source: &DataSource, key: String, saved: bool) -> Option<String> {
@@ -1670,7 +1617,7 @@ impl DbManager {
             }
         }
         let fk_rows = fk_rows?;
-        let mut foreign_keys = group_foreign_keys(fk_rows, &[], driver != DbDriver::Sqlite);
+        let mut foreign_keys = group_foreign_keys(fk_rows, &[]);
         // SQLite keys that reference the primary key implicitly: look it up.
         for k in foreign_keys.iter_mut().filter(|k| k.ref_columns.is_empty()) {
             k.ref_columns = pool
@@ -2105,7 +2052,7 @@ impl DbManager {
                 Vec::new()
             })
         };
-        let foreign_keys = group_foreign_keys(fk_rows, &tables, false);
+        let foreign_keys = group_foreign_keys(fk_rows, &tables);
         Ok(CompletionModel { default_schema, tables, foreign_keys })
     }
 
@@ -2134,18 +2081,38 @@ impl DbManager {
         max_rows: usize,
         cancel: &CancellationToken,
     ) -> IdeResult<QueryResult> {
-        // Refuse a driver without a read-only session before opening (and connecting) its pool.
         let source = self.source(id)?;
+        self.execute_reviewed_read_only_query(id, &source, statement, max_rows, cancel).await
+    }
+
+    /// Runs against the source settings selected for this query. A cached connection or a source
+    /// reconfigured while the confirmation was open may describe a different database.
+    pub async fn execute_reviewed_read_only_query(
+        &self,
+        id: &str,
+        source: &DataSource,
+        statement: &str,
+        max_rows: usize,
+        cancel: &CancellationToken,
+    ) -> IdeResult<QueryResult> {
+        // Refuse a driver without a read-only session before opening (and connecting) its pool.
         if !matches!(source.driver, DbDriver::Sqlite | DbDriver::Postgres | DbDriver::Mysql | DbDriver::Oracle) {
             return Err(conn::read_only_unsupported(source.driver));
         }
-        self.connection_cancellable(id, cancel).await?.pool.execute_read_only(statement, max_rows, cancel).await
+        let stale = || IdeError::new(ErrorKind::OutOfSync, "The data source changed; review the query again");
+        if !self.source(id)?.same_except_visibility(source) {
+            return Err(stale());
+        }
+        let connection = self.connection(id).await?;
+        if !connection.source.same_except_visibility(source) {
+            return Err(stale());
+        }
+        connection.pool.execute_read_only(statement, max_rows, cancel).await
     }
 
     /// Refuses transaction control anywhere in a guarded console script before running its first statement.
     pub async fn validate_script(&self, id: &str, statements: &[split::SqlStatement]) -> IdeResult<()> {
-        let cancel = CancellationToken::new();
-        self.validate_console_script(id, statements, None, &cancel).await
+        self.validate_console_script(id, statements, None).await
     }
 
     pub async fn validate_console_script(
@@ -2153,11 +2120,10 @@ impl DbManager {
         id: &str,
         statements: &[split::SqlStatement],
         console: Option<ConsoleId<'_>>,
-        cancel: &CancellationToken,
     ) -> IdeResult<()> {
         if statements.len() > 1
             && self.source(id).is_ok_and(|s| s.driver == DbDriver::Postgres && s.read_only)
-            && self.connection_cancellable(id, cancel).await?.pool.transaction_read_only()
+            && self.pool(id).await?.transaction_read_only()
         {
             for statement in statements {
                 if let Err(error) = conn::validate_pg_read_only(&statement.text) {
@@ -2373,7 +2339,7 @@ impl DbManager {
         console: Option<ConsoleId<'_>>,
         paging: bool,
     ) -> IdeResult<QueryResult> {
-        let connection = self.connection_cancellable(id, cancel).await?;
+        let connection = self.connection(id).await?;
         let pool = connection.pool;
         let expected_manual = console.and_then(|console| console.expected_manual);
         if expected_manual.is_some() && !matches!(&*pool, Pool::Postgres(_)) {
@@ -2423,7 +2389,7 @@ impl DbManager {
                             "This read-only result is no longer open at this page. Run the query again.",
                         ));
                     }
-                    let mut held = cancellable(cancel, Held::acquire(&pool)).await?;
+                    let mut held = Held::acquire(&pool).await?;
                     held.apply_context(schema).await?;
                     self.cursors.start(held, pool.clone(), key, skip, max_rows, cancel).await
                 }
@@ -2435,7 +2401,7 @@ impl DbManager {
                 return pool.execute_from(statement, skip, max_rows, cancel).await;
             }
             // Like `Pool::execute_from`, with the schema applied to the connection first.
-            let mut conn = cancellable(cancel, Held::acquire(&pool)).await?;
+            let mut conn = Held::acquire(&pool).await?;
             let r = match conn.apply_context(schema).await {
                 Ok(()) => conn.execute_from(&pool, statement, skip, max_rows, cancel).await,
                 Err(e) => Err(e),
@@ -2444,7 +2410,7 @@ impl DbManager {
                 conn.discard().await;
                 return Err(IdeError::cancelled());
             }
-            conn.release_after(statement, pool.driver(), r.as_ref().is_ok_and(|result| result.has_more)).await;
+            conn.release_after(statement, pool.driver()).await;
             return r;
         };
         if pool.driver() == DbDriver::Clickhouse {
@@ -2623,13 +2589,6 @@ impl DbManager {
             .collect::<IdeResult<Vec<_>>>()?;
         pool.transaction(&statements).await
     }
-
-    async fn connection_cancellable(&self, id: &str, cancel: &CancellationToken) -> IdeResult<route::Connection> {
-        if let Some(connection) = self.opened_connection(id).filter(|c| !c.is_closed()) {
-            return Ok(connection);
-        }
-        cancellable(cancel, self.connection(id)).await
-    }
 }
 
 /// The columns of `table` whose bytes the grid shows as `0x…` hex, looked up only when an edit
@@ -2660,17 +2619,6 @@ async fn binary_columns(
             it.next().flatten().is_some_and(|t| sql::binary_column(driver, &t)).then_some(name)
         })
         .collect())
-}
-
-async fn cancellable<T>(
-    cancel: &CancellationToken,
-    fut: impl std::future::Future<Output = IdeResult<T>>,
-) -> IdeResult<T> {
-    tokio::select! {
-        biased;
-        () = cancel.cancelled() => Err(IdeError::cancelled()),
-        result = fut => result,
-    }
 }
 
 #[cfg(test)]
@@ -2781,7 +2729,6 @@ mod tests {
         for bad in [
             DataSource { ssl: DbSslMode::VerifyFull, ..source.clone() },
             DataSource { url_only: true, ..source.clone() },
-            DataSource { plugin_owner: Some("sample".into()), ..source.clone() },
             DataSource { driver: DbDriver::Jdbc, ..source.clone() },
             DataSource { driver: DbDriver::Sqlite, ..source.clone() },
             DataSource { driver: DbDriver::Snowflake, ..source.clone() },
@@ -2794,6 +2741,22 @@ mod tests {
         {
             assert!(db.external_config(&DataSource { driver, ..source.clone() }).is_ok(), "{driver:?}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_failed_password_save_is_reported_and_keeps_the_session_copy() -> IdeResult<()> {
+        let tmp = tempfile::tempdir()?;
+        let db = manager(tmp.path());
+        // An unreadable index makes persistence fail even with a working credential store.
+        std::fs::create_dir_all(tmp.path().join("data/db-passwords.json"))?;
+        let error = db.set_password("s1", Some("fixture-password".into()), true).await.unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Unavailable);
+        assert!(error.message.contains("kept for this session only"));
+        let source =
+            DataSource { id: "s1".into(), driver: DbDriver::Postgres, save_password: true, ..Default::default() };
+        assert_eq!(db.password(&source).await.as_deref(), Some("fixture-password"));
+        assert_eq!(manager(tmp.path()).password(&source).await, None);
+        Ok(())
     }
 
     #[tokio::test]
@@ -2972,49 +2935,5 @@ mod tests {
         assert!(error.message.contains("table editing is unsupported"));
         assert!(!db.is_connected("clickhouse"));
         db.set_manual_commit("clickhouse", false).await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn cancelled_token_aborts_pending_connection_and_read_only_execution_immediately() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = listener.local_addr().unwrap().port();
-        // Accept sockets and never respond, simulating a stalled remote ClickHouse / Postgres handshake.
-        let _server = tokio::spawn(async move {
-            let mut held = Vec::new();
-            while let Ok((stream, _)) = listener.accept().await {
-                held.push(stream);
-            }
-        });
-        let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path().to_path_buf();
-        let ssh = Arc::new(SshManager::new(root.join("ssh-passwords.json")));
-        let db = DbManager::new(root.clone(), root.join("passwords.json"), root.join("history.json"), ssh);
-        db.save_sources(vec![DataSource {
-            id: "ch".into(),
-            name: "ch".into(),
-            driver: DbDriver::Clickhouse,
-            host: "127.0.0.1".into(),
-            port: Some(port),
-            ..Default::default()
-        }])
-        .await
-        .unwrap();
-        let cancel = CancellationToken::new();
-        let stopper = cancel.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_millis(30)).await;
-            stopper.cancel();
-        });
-        let started = std::time::Instant::now();
-        let error = db.execute_in_console("ch", "SELECT 1", 0, 100, &cancel, None, None).await.unwrap_err();
-        assert_eq!(error.kind, ErrorKind::Cancelled);
-        assert!(started.elapsed() < std::time::Duration::from_secs(1));
-
-        let pre_cancelled = CancellationToken::new();
-        pre_cancelled.cancel();
-        let started = std::time::Instant::now();
-        let error = cancellable(&pre_cancelled, std::future::pending::<IdeResult<()>>()).await.unwrap_err();
-        assert_eq!(error.kind, ErrorKind::Cancelled);
-        assert!(started.elapsed() < std::time::Duration::from_millis(100));
     }
 }

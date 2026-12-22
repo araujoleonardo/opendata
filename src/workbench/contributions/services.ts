@@ -69,13 +69,6 @@ export interface ServiceProviderContribution {
   /** Inline quick-action buttons shown directly on a tree row. */
   rowActions?(item: ServiceTreeItem): ServiceItemAction[];
   menu?(item: ServiceTreeItem): MenuItem[];
-  /**
-   * Several selected nodes, all of this provider: toolbar buttons and menu entries that
-   * replace the same-keyed ones merged from each node's own, so that one dialog covers
-   * them all (a merged entry would open one per node, and a merged `…` entry is disabled).
-   */
-  batchActions?(items: ServiceTreeItem[]): ServiceItemAction[];
-  batchMenu?(items: ServiceTreeItem[]): MenuItem[];
   /** The service a node stands for, as other contributors see it (plugins' Services menus); null for groups. */
   context?(item: ServiceTreeItem): ServiceContext | null;
   /** Double click / Enter. */
@@ -174,8 +167,7 @@ export interface DatabaseSearchObject {
 }
 
 export interface DatabaseSearchIndex {
-  /** Reads the tables of connected sources first; never connects one. */
-  objects(): Promise<DatabaseSearchObject[]>;
+  objects: DatabaseSearchObject[];
   consoleFolderLabel(folder: string): string | undefined;
 }
 
@@ -206,27 +198,6 @@ export interface AgentsService {
 let agentsServiceImpl: AgentsService | undefined;
 export const provideAgentsService = (s: AgentsService | undefined) => void (agentsServiceImpl = s);
 export const maybeAgentsService = (): AgentsService | undefined => agentsServiceImpl;
-
-/** Active HTTP Client environment per file, provided by the HTTP Client feature. */
-export interface HttpClientEnvironmentService {
-  environmentsByFile(): Record<string, string>;
-  setEnvironment(path: string, environment: string | null): void;
-}
-
-let httpClientEnvironmentServiceImpl: HttpClientEnvironmentService | undefined;
-export const provideHttpClientEnvironmentService = (s: HttpClientEnvironmentService | undefined) =>
-  void (httpClientEnvironmentServiceImpl = s);
-export const maybeHttpClientEnvironmentService = (): HttpClientEnvironmentService | undefined =>
-  httpClientEnvironmentServiceImpl;
-
-const httpEnvironmentListeners = new Set<(path: string, environment: string | null) => void>();
-export function onHttpEnvironmentChanged(listener: (path: string, environment: string | null) => void): () => void {
-  httpEnvironmentListeners.add(listener);
-  return () => void httpEnvironmentListeners.delete(listener);
-}
-export function notifyHttpEnvironmentChanged(path: string, environment: string | null): void {
-  for (const listener of httpEnvironmentListeners) listener(path, environment);
-}
 
 /** Reading Remote Host files directly into memory, provided by the deployment feature. */
 export interface RemoteHostService {

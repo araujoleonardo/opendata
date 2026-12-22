@@ -29,9 +29,7 @@ import { executeAction } from "@/platform/actions";
 import { choosePath, chooseSavePath } from "@/platform/choosePath";
 import { tx, txPart, useTx, useTxTemplate } from "@/platform/i18n";
 import { useProject } from "@/platform/project";
-import { hostSupports } from "@/platform/hostCommands";
-import { hasMachineRoute } from "@/platform/tauriCore";
-import { hostOs, useRemote } from "@/platform/remote";
+import { usePlatform } from "@/platform/platformInfo";
 import { sshLabel as configLabel } from "@/platform/remoteSettings";
 import { useWorkflowSettings } from "@/platform/workflowSettings";
 import { Button, Checkbox, Dialog, IconButton, Input, Select, Tabs, T, type SelectOption } from "@/ui";
@@ -589,7 +587,6 @@ export function SourceDialog({
         ? lake.value
         : null;
   const lakeDataPath = lake.dataPath ? duckLakePath(lake.dataPath, projectRoot) : null;
-  const remote = useRemote((st) => st.session !== null);
   const nativeUrl = nativeSource?.urlOnly ? parseSourceUrl(nativeSource.url ?? "") : null;
   const nativeOptions = nativeSource?.options;
   const reviewSessionSettings =
@@ -659,8 +656,7 @@ export function SourceDialog({
   const oracle = s.driver === "oracle";
   const snowflake = s.driver === "snowflake";
   // Same drivers an SSH tunnel carries: a helper such as `kubectl port-forward` forwards a TCP port.
-  const externalAvailable =
-    !sqlite && !snowflake && !jdbc && isTauri() && !remote && !hasMachineRoute() && !s.pluginOwner;
+  const externalAvailable = !sqlite && !snowflake && !jdbc && isTauri();
   const sf: DbSnowflake = { ...blankSnowflake(), ...s.snowflake };
   const urlOnly = !sqlite && !jdbc && !!s.urlOnly;
   const parsedUrl = urlOnly ? parseSourceUrl(s.url ?? "") : null;
@@ -671,7 +667,8 @@ export function SourceDialog({
   };
   const browserSignIn = snowflake && snowflakeAuth === "browser";
   // SQL Server integrated security runs where the connection is made: offered on a Windows host.
-  const sqlServerAuth = s.driver === "sqlServer" && (hostOs() === "windows" || s.auth === "windows");
+  const hostOs = usePlatform((p) => p.os);
+  const sqlServerAuth = s.driver === "sqlServer" && (hostOs === "windows" || s.auth === "windows");
   const windowsAuth = sqlServerAuth && s.auth === "windows";
   const urlValid = !!parsedUrl && parsedUrl.source.driver === s.driver;
   const host = urlOnly ? (parsedUrl?.source.host ?? "") : (s.host ?? "");
@@ -827,8 +824,6 @@ export function SourceDialog({
           duckLake: lakeMode ? { kind: lake.kind, value: lakeValue ?? "", dataPath: lakeDataPath } : null,
           ...(lakeMode && { readOnly: true, user: "", savePassword: false, properties: [], externalTunnel: null }),
           ssh: null,
-          // DuckLake has no Advanced tab, so a hidden JDK home must not stick.
-          jdkHome: lakeMode ? "" : (s.jdkHome ?? "").trim(),
           options: {
             ...options,
             transaction: "auto" as const,
@@ -1026,9 +1021,6 @@ export function SourceDialog({
     setBusy("connecting");
     try {
       const source = { ...draft, properties: draft.properties?.filter((p) => p.name?.trim()) ?? [] };
-      // An older host can discard DuckLake settings when saving a regular source.
-      if (source.duckLake && !hostSupports("db_approve_ducklake_source"))
-        throw new Error(tx("Update the remote OpenIDEA server to save DuckLake data sources."));
       if (source.duckLake) await call(commands.dbApproveDucklakeSource(source));
       else if (jdbc && !source.global) await call(commands.dbApproveJdbcSource(source));
       if (source.externalTunnel) await call(commands.dbApproveExternalTunnel(source));
@@ -1039,16 +1031,7 @@ export function SourceDialog({
       );
       if (useDatabase.getState().dialog === dialog) closeDialog();
     } catch (e) {
-      const unsupported =
-        draft.duckLake &&
-        e instanceof IpcError &&
-        e.kind === "protocol" &&
-        e.message === "command db_approve_ducklake_source is not available remotely";
-      const text = unsupported
-        ? tx("Update the remote OpenIDEA server to save DuckLake data sources.")
-        : e instanceof Error
-          ? e.message
-          : String(e);
+      const text = e instanceof Error ? e.message : String(e);
       setTest({ ok: false, text });
     } finally {
       setBusy(null);
@@ -2278,28 +2261,6 @@ export function SourceDialog({
       <span className={styles.formHint}>
         <T>{props.hint}</T>
       </span>
-      {jdbc && (
-        // The panel around `.formWide` already pads, so the grid must not pad again.
-        <div className={`${styles.form} ${styles.formFlush}`}>
-          <FileField
-            id="db-jdk-home"
-            label="JDK home:"
-            title="Choose JDK Home"
-            browseLabel="Browse for JDK home"
-            placeholder={tx("Detect automatically")}
-            value={s.jdkHome ?? ""}
-            directory
-            onChange={(jdkHome) => set({ jdkHome })}
-          />
-          <span />
-          <span className={styles.formHint}>
-            <T>
-              Runs the JDBC driver on Java 17 or newer. Empty: the project JDK, then the language server JDK, then an
-              installed one.
-            </T>
-          </span>
-        </div>
-      )}
     </div>
   );
 
@@ -2364,12 +2325,7 @@ export function SourceDialog({
             />
             {/* IDEA's Make Global: stored with the IDE and listed in every project. */}
             <span title={tx("Available in all projects")}>
-              <Checkbox
-                checked={!!s.global}
-                disabled={!!s.pluginOwner}
-                onChange={(global) => set({ global })}
-                label="Global"
-              />
+              <Checkbox checked={!!s.global} onChange={(global) => set({ global })} label="Global" />
             </span>
           </div>
           <span />

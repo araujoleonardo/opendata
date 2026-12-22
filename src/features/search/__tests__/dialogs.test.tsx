@@ -927,7 +927,7 @@ describe("Recent Files window chrome", () => {
     fireEvent.pointerDown(header, { button: 0, clientX: 10, clientY: 10 });
     fireEvent.pointerMove(window, { buttons: 1, clientX: 60, clientY: 40 });
     fireEvent.pointerUp(window);
-    expect([dialog.style.left, dialog.style.top]).toEqual(["80px", "30px"]);
+    expect(dialog.style.translate).not.toBe("");
 
     fireEvent.pointerDown(screen.getByRole("separator", { name: "Resize" }), {
       button: 0,
@@ -1041,7 +1041,7 @@ describe("Find in Files dialog", () => {
 });
 
 it("restarts a custom query restored before its debounce expires", async () => {
-  let resolve!: (page: import("@/bindings").PluginSearchPage) => void;
+  let resolve!: (page: import("@/workbench/contributions/shellServices").PluginSearchPage) => void;
   const search = vi
     .fn()
     .mockImplementationOnce(

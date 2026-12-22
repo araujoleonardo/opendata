@@ -6,7 +6,7 @@ import { t, tx } from "@/platform/i18n";
 import { BarButton, Dialog, Icon, IconButton, List, SplitGroup, SplitHandle, SplitPanel, T } from "@/ui";
 import { confirm } from "@/workbench/messages";
 import { promptInput } from "@/workbench/inputDialogs";
-import { deleteMacro, deleteMacroStep, describeStep, renameMacro, useMacros } from "./model";
+import { deleteMacro, describeStep, renameMacro, useMacros } from "./model";
 import styles from "./macros.module.css";
 
 const useEditOpen = create<{ open: boolean }>(() => ({ open: false }));
@@ -40,10 +40,7 @@ export function MacrosDialogHost() {
 function EditMacrosDialog({ onClose }: { onClose: () => void }) {
   const saved = useMacros((s) => s.saved);
   const [active, setActive] = useState(0);
-  const [activeStep, setActiveStep] = useState(0);
   const macro = saved[Math.min(active, saved.length - 1)];
-  const steps = macro?.steps ?? [];
-  const step = Math.min(activeStep, steps.length - 1);
 
   const rename = async () => {
     if (!macro) return;
@@ -70,10 +67,8 @@ function EditMacrosDialog({ onClose }: { onClose: () => void }) {
         ok: "Delete",
         icon: "warning",
       })
-    ) {
+    )
       deleteMacro(macro.name);
-      setActiveStep(0);
-    }
   };
 
   return (
@@ -107,10 +102,7 @@ function EditMacrosDialog({ onClose }: { onClose: () => void }) {
               items={saved}
               getKey={(m) => m.name}
               activeIndex={Math.min(active, saved.length - 1)}
-              onActiveChange={(i) => {
-                setActive(i);
-                setActiveStep(0);
-              }}
+              onActiveChange={setActive}
               autoFocus
               className={styles.list}
               aria-label="Macros"
@@ -128,32 +120,17 @@ function EditMacrosDialog({ onClose }: { onClose: () => void }) {
           </SplitPanel>
           <SplitHandle aria-label={tx("Macros")} />
           <SplitPanel id="macro-steps" defaultSize="50%" minSize="25%">
-            <div className={styles.toolbar} role="toolbar" aria-label={tx("Recorded steps")}>
-              <IconButton
-                icon="minus"
-                title="Remove Step"
-                size="small"
-                disabled={!macro || step < 0}
-                onClick={() => macro && deleteMacroStep(macro.name, step)}
-              />
-            </div>
-            <List
-              items={steps}
-              // Recorded steps repeat; position is the identity.
-              getKey={(_, i) => String(i)}
-              activeIndex={step}
-              onActiveChange={setActiveStep}
-              className={styles.list}
-              aria-label={tx("Recorded steps")}
-              renderItem={(s) => {
-                const text = describeStep(s, actionTitle);
-                return (
-                  <div className={styles.row} title={text}>
-                    {text}
-                  </div>
-                );
-              }}
-            />
+            <ol className={styles.steps} aria-label={tx("Recorded steps")}>
+              {macro?.steps.map((step, i) => (
+                <li
+                  // oxlint-disable-next-line react/no-array-index-key -- recorded steps repeat; position is the identity
+                  key={i}
+                  className={styles.step}
+                >
+                  {describeStep(step, actionTitle)}
+                </li>
+              ))}
+            </ol>
           </SplitPanel>
         </SplitGroup>
       </div>
